@@ -32,7 +32,7 @@
 		"@modelcontextprotocol/client": "2.4.0",
 		"@ractive-ch/tab-mcp": "0.13.3",
 		"@types/bun": "1.4.4",
-		"@types/chrome": "0.3.7",
+		"@types/chrome": "0.3.8",
 		"ajv": "8.20.0",
 		"happy-dom": "21.0.4",
 		"openapi-typescript": "7.13.0",
