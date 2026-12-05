@@ -387,6 +387,11 @@ export interface ReviewItem {
 	rect: Rect | null;
 	/** The shown candidate is a confident, unambiguous match. */
 	found: boolean;
+	/**
+	 * Its element was not found: drawn where it was when it was marked, dashed,
+	 * its pin hollow as the panel's number for a mark not found (DEC-086).
+	 */
+	lost?: boolean;
 	focused: boolean;
 	/** Its status: a verified or dismissed mark is drawn faded, so the others stand out. */
 	status: MarkStatus;
@@ -1154,6 +1159,7 @@ export class Overlay {
 				"data-review": item.number,
 				"data-status": item.status,
 				...(settled ? { "data-resolved": "" } : {}),
+				...(item.lost ? { "data-lost": "" } : {}),
 			});
 			if (item.focused && item.rect !== null) {
 				const box = {
@@ -1206,7 +1212,7 @@ export class Overlay {
 				inkGroups.push(inkGroup);
 			}
 			if (item.shape.kind !== "unknown")
-				group.append(this.#badge(item, colour, item.pin));
+				group.append(this.#badge(item, colour, item.pin, item.lost));
 			if (item.clip !== undefined)
 				group.replaceChildren(this.#clipped(item.clip, [...group.childNodes]));
 			return group;
@@ -1310,23 +1316,50 @@ export class Overlay {
 		mark: RenderedMark,
 		colour: string = MARK_COLOUR,
 		at: Point = pinPosition(mark),
+		hollow = false,
 	): SVGElement {
 		const doc = this.doc;
-		const g = svg(doc, "g", { "data-number": mark.number });
+		const g = svg(doc, "g", {
+			"data-number": mark.number,
+			...(hollow ? { "data-hollow": "" } : {}),
+		});
+		const r = badgeRadius(mark.shape);
 		g.append(
-			svg(doc, "circle", {
-				cx: at.x,
-				cy: at.y,
-				r: badgeRadius(mark.shape),
-				fill: colour,
-				stroke: L.casing,
-				"stroke-width": 2,
-			}),
+			...(hollow
+				? // Not found: a ring in its colour on paper, the panel's look (DEC-086).
+					[
+						svg(doc, "circle", {
+							cx: at.x,
+							cy: at.y,
+							r,
+							fill: L.casing,
+							stroke: L.casing,
+							"stroke-width": 2,
+						}),
+						svg(doc, "circle", {
+							cx: at.x,
+							cy: at.y,
+							r: r - 1.5,
+							fill: "none",
+							stroke: colour,
+							"stroke-width": 2.5,
+						}),
+					]
+				: [
+						svg(doc, "circle", {
+							cx: at.x,
+							cy: at.y,
+							r,
+							fill: colour,
+							stroke: L.casing,
+							"stroke-width": 2,
+						}),
+					]),
 		);
 		const text = svg(doc, "text", {
 			x: at.x,
 			y: at.y,
-			fill: "#fff",
+			fill: hollow ? colour : "#fff",
 			"font-size": pinFontSize(mark.number),
 			"font-weight": 700,
 			"font-family": "system-ui, sans-serif",

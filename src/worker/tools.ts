@@ -1826,7 +1826,7 @@ export function createTools(deps: ToolDeps): ModelContextTool[] {
 		name: "highlight",
 		title: "Show a mark's element",
 		description:
-			"Scroll the page in front to one mark's element and show it; candidate picks another of the candidates load_case reported (0 is the best). The result says the mark's page and whether the tab in front shows it (page, onThisPage). A mark is on the page in front when that page has the same path and hash route as the mark's page, whatever the host; otherwise it is not looked for (onThisPage false; lost, or no-element for a mark drawn on no element): open the mark's page. Loads the case first when needed.",
+			"Scroll the page in front to one mark's element and show it; candidate picks another of the candidates load_case reported (0 is the best). The result says the mark's page and whether the tab in front shows it (page, onThisPage). A mark is on the page in front when that page has the same path and hash route as the mark's page, whatever the host; otherwise it is not looked for (onThisPage false; lost, or no-element for a mark drawn on no element): open the mark's page. A mark of the page in front that is lost there (its element not found), like one drawn on no element, is scrolled to and drawn where it was when it was marked, dashed. Loads the case first when needed.",
 		inputSchema: {
 			type: "object",
 			properties: {

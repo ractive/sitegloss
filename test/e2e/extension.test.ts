@@ -908,6 +908,14 @@ inFullSet("loading in another environment", () => {
 			await v2.page.waitFor(
 				`Math.abs(document.querySelector("[data-truth=contact]").getBoundingClientRect().top - innerHeight / 2) < innerHeight / 2`,
 			);
+			// The footer's mark, not found, has Show too: drawn where it was,
+			// dashed, its pin hollow (DEC-086).
+			await h.control.eval(
+				`document.querySelectorAll(".mark")[3].querySelector("[data-action=show][data-where-it-was]").click()`,
+			);
+			await v2.page.waitFor(
+				`${shadow("svg.marks")}.querySelector('[data-review="4"][data-lost] [data-hollow]') !== null`,
+			);
 
 			// Marks drawn while a case is loaded: its outlines stay out of the screenshot.
 			await showToolbar(h, v2.page, v2.tabId);

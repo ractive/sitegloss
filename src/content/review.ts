@@ -1025,7 +1025,12 @@ export class Reviewer {
 				inline: "nearest",
 				behavior: "instant",
 			});
-		else if (entry.match.status === "no-element") this.#scrollTo(entry.mark);
+		// No element: where it was when it was marked (DEC-086 for one not found).
+		else if (
+			entry.match.status === "no-element" ||
+			entry.match.status === "lost"
+		)
+			this.#scrollTo(entry.mark);
 		this.overlay.setReviewing(true);
 		this.#render();
 		return entry.match;
@@ -1044,7 +1049,7 @@ export class Reviewer {
 		return { element: this.#element(entry), match: entry.match };
 	}
 
-	/** Bring a mark without an element to the middle of the window. */
+	/** Bring a mark without an element, or one not found, to the middle of the window where it was. */
 	#scrollTo(mark: Mark): void {
 		const win = this.overlay.doc.defaultView;
 		if (win === null || this.#whereItWas(mark) === undefined) return;
@@ -1631,7 +1636,10 @@ export class Reviewer {
 		};
 	}
 
-	/** A mark without an element, where it was; its page may be another route. */
+	/**
+	 * A mark without an element, or one whose element was not found (shown,
+	 * DEC-086), where it was; its page may be another route.
+	 */
 	#whereItWas(mark: Mark): ReviewItem | undefined {
 		// Only on its own page: a case spans pages (DEC-038).
 		if (!this.#own(mark)) return undefined;
@@ -1673,6 +1681,17 @@ export class Reviewer {
 		this.#entries.forEach((entry, at) => {
 			if (entry.match.status === "no-element") {
 				drawn[at] = this.#whereItWas(entry.mark);
+				return;
+			}
+			// Not found on its own page: where it was, only while it is the
+			// mark shown (its Show, its pin), so a page is not strewn with
+			// marks at old places (DEC-086).
+			if (entry.match.status === "lost" && this.#element(entry) === undefined) {
+				const was =
+					entry.mark.id === this.#focused
+						? this.#whereItWas(entry.mark)
+						: undefined;
+				if (was !== undefined) drawn[at] = { ...was, lost: true };
 				return;
 			}
 			// A highlight found around its element: where its text is (DEC-083).

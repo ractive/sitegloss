@@ -59,6 +59,7 @@ interface Item {
 	number: number;
 	shape: Shape;
 	found: boolean;
+	lost?: boolean;
 	focused: boolean;
 }
 
@@ -305,14 +306,19 @@ describe("elements replaced after loading", () => {
 		expect(overlay.items).toEqual([]);
 	});
 
-	test("gone for good: showing says so", async () => {
+	test("gone for good: showing says so, and draws it where it was (DEC-086)", async () => {
 		doc.body.innerHTML = PAGE;
 		await reviewer.load(caseOf($("button")));
 		$("button").remove();
 		const match = reviewer.show("m1");
 		expect(match?.status).toBe("lost");
 		expect(match?.candidates).toEqual([]);
-		expect(overlay.items.length).toBe(0);
+		expect(overlay.items).toHaveLength(1);
+		expect(overlay.items[0]).toMatchObject({
+			lost: true,
+			found: false,
+			focused: true,
+		});
 		expect(bar()).toContain("0 of 1 found");
 	});
 
@@ -1242,6 +1248,45 @@ describe("a case of several pages on the page in front (DEC-038)", () => {
 		await until(() => overlay.items.length > 0);
 		expect(overlay.items.map((i) => i.number)).toEqual([2]);
 		expect(overlay.items[0]?.found).toBe(true);
+	});
+
+	test("a mark not found on its page is drawn where it was only while shown, and on its element once it comes (DEC-086)", async () => {
+		const c = shell();
+		doc.body.innerHTML = `${HEADER}${CART_PAGE}`;
+		await reviewer.load(c);
+		route("/kk/pay", `<main><p>Lädt…</p></main>`);
+		expect(statuses((await reviewer.matches(c.id))?.matches)).toEqual([
+			"lost",
+			"lost",
+		]);
+		// Not strewn over the page at old places.
+		expect(overlay.items).toHaveLength(0);
+		const win = doc.defaultView as unknown as Window;
+		const scrolled: ScrollToOptions[] = [];
+		win.scrollTo = ((to: ScrollToOptions) => {
+			scrolled.push(to);
+		}) as typeof win.scrollTo;
+		reviewer.show("m2");
+		// Its box was 0, 0, 100×20 on a shot not scrolled.
+		expect(scrolled.at(-1)?.top).toBe(10 - win.innerHeight / 2);
+		expect(overlay.items).toHaveLength(1);
+		expect(overlay.items[0]).toMatchObject({
+			number: 2,
+			lost: true,
+			found: false,
+			focused: true,
+		});
+		// Another mark shown (here one of another page, drawn nowhere): it goes.
+		reviewer.show("m1");
+		expect(scrolled).toHaveLength(1);
+		expect(overlay.items).toHaveLength(0);
+		reviewer.show("m2");
+		// Its element after all, at a late look: on it, nothing left where it was.
+		$("main").outerHTML = PAY_PAGE;
+		await until(() => overlay.items[0]?.found === true);
+		expect(overlay.items).toHaveLength(1);
+		expect(overlay.items[0]?.focused).toBe(true);
+		expect(overlay.items[0]?.lost).toBeUndefined();
 	});
 
 	test("a mark is looked for and drawn only on its own page, also once the page in front joins the case", async () => {

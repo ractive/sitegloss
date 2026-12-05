@@ -577,6 +577,33 @@ describe("a mark's status and actions", () => {
 			["m1", 0],
 			["m2", 0],
 		]);
+		// Not found on the page in front: Show goes to where it was (DEC-086).
+		const lost: MarkMatch = { ...noElement, status: "lost" };
+		render(
+			withImages(
+				true,
+				new Map([
+					["m1", found],
+					["m2", lost],
+				]),
+			),
+			actions,
+		);
+		expect(show("m2")?.getAttribute("aria-label")).toBe(
+			"Show where mark 2 was on the page",
+		);
+		expect(show("m2")?.title).toBe(
+			"Mark 2 was not found on this page. Show scrolls to where it was when it was marked.",
+		);
+		expect(row("m2").querySelector(".match .status")?.textContent).toBe(
+			"Not found on this page",
+		);
+		expect(row("m2").querySelector(".match .where-it-was")?.textContent).toBe(
+			"Show scrolls to where it was when it was marked and draws it there, dashed.",
+		);
+		expect(row("m1").querySelector(".where-it-was")).toBeNull();
+		show("m2")?.click();
+		expect(shown.at(-1)).toEqual(["m2", 0]);
 		// A picture's tile opens it larger in a tab of its own (DEC-061).
 		const crop = row("m1").querySelector(
 			"button.tile",

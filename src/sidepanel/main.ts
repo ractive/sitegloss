@@ -409,7 +409,7 @@ async function showPending(): Promise<void> {
 	const n = shown.number;
 	p.say?.(
 		shown.status === "lost"
-			? `Mark ${n} was not found on this page.`
+			? `Mark ${n} was not found on this page. It is drawn where it was when it was marked.`
 			: `Showing mark ${n}.`,
 	);
 }
