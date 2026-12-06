@@ -231,9 +231,16 @@ svg.marks, svg.strokes { position: fixed; inset: 0; width: 100%; height: 100%; o
 }
 .reviewbar .grip:focus-visible { outline: 2px solid ${L.barText}; outline-offset: 1px; }
 /* Hidden marks: the logo alone, which brings them back, where the bar was. */
-.reviewbar.pill { padding: 4px; gap: 0; }
+.reviewbar.pill { padding: 4px; gap: 2px; }
 .reviewbar.pill button.show-marks { padding: 3px 4px; border-color: transparent; }
 .reviewbar.pill .ring { margin: 0 4px; }
+/* The × (DEC-088): second to the logo and the bar's buttons, quiet until pointed at. */
+.reviewbar button.close {
+	min-width: 28px; padding: 3px 0; justify-content: center;
+	border-color: transparent; color: ${L.barMuted}; font: 400 18px/1 system-ui, sans-serif;
+}
+.reviewbar.pill button.close { min-width: 24px; min-height: 24px; font-size: 16px; }
+.reviewbar button.close:hover, .reviewbar button.close:focus-visible { color: ${L.barText}; border-color: ${L.barText}; }
 /* The count says what the bar is for: a long title gives way. */
 .reviewbar .text { display: flex; gap: 8px; min-width: 0; }
 .reviewbar .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ${L.barMuted}; }
@@ -269,6 +276,7 @@ svg.marks, svg.strokes { position: fixed; inset: 0; width: 100%; height: 100%; o
 	}
 	.toolbar button:disabled { border-color: GrayText; color: GrayText; opacity: 1; }
 	.toolbar button:focus-visible, .reviewbar button:focus-visible { outline-color: Highlight; }
+	.reviewbar button.close { border-color: CanvasText; color: CanvasText; }
 	.popover textarea, .popover input.note { border: 1px solid CanvasText; }
 	.ring { stroke: CanvasText; }
 }
@@ -426,6 +434,20 @@ export function reviewStroke(
 			? {}
 			: { "stroke-dasharray": "8 5", "stroke-linecap": "butt" }),
 	};
+}
+
+/**
+ * Whether a press here may move the bar (DEC-061): its body, its handle and
+ * the pill's logo; its other buttons are only pressed, the × on the pill too
+ * (DEC-088).
+ */
+export function startsDrag(target: Element | null): boolean {
+	const button = target?.closest("button");
+	return (
+		!button ||
+		button.classList.contains("grip") ||
+		button.classList.contains("show-marks")
+	);
 }
 
 /** What the page must not see: a click on the overlay is no click outside its menu. */
@@ -736,16 +758,7 @@ export class Overlay {
 		bar.addEventListener("pointerdown", (e) => {
 			// One pointer at a time: a second finger is no second drag.
 			if (e.button !== 0 || !e.isPrimary) return;
-			const target = e.target as Element | null;
-			const button = target?.closest("button");
-			// The bar's buttons are pressed, not dragged; the pill and the
-			// handle are both.
-			if (
-				button &&
-				!bar.classList.contains("pill") &&
-				!button.classList.contains("grip")
-			)
-				return;
+			if (!startsDrag(e.target as Element | null)) return;
 			// A press whose release was lost is over now.
 			stop();
 			drag = {

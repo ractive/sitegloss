@@ -478,6 +478,23 @@ describe("the toolbar's layout is measured, not guessed from the page's width", 
 		overlay.setReviewing(false);
 	});
 
+	test("a press moves the bar from its body, its handle or the pill's logo; the × and the other buttons are only pressed (DEC-088)", () => {
+		const bar = document.createElement("div");
+		const button = (className: string) => {
+			const b = document.createElement("button");
+			b.className = className;
+			const inner = document.createElement("span");
+			b.append(inner);
+			bar.append(b);
+			return inner as unknown as Element;
+		};
+		expect(o.startsDrag(bar as unknown as Element)).toBe(true);
+		expect(o.startsDrag(button("grip"))).toBe(true);
+		expect(o.startsDrag(button("show-marks"))).toBe(true);
+		expect(o.startsDrag(button("close"))).toBe(false);
+		expect(o.startsDrag(button(""))).toBe(false);
+	});
+
 	test("a window that shrinks moves the bar in; grown back, the bar is where the person left it (DEC-064's review)", () => {
 		overlay.setReviewing(true);
 		const width = window.innerWidth;

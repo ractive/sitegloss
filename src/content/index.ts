@@ -277,6 +277,14 @@ function start(): void {
 		if (hidden && c !== undefined && adder.state().target?.caseId === c.id)
 			void adder.end(c.id);
 	};
+	// The bar's ×: as Hide, an adding to the case ends (what is typed is kept),
+	// and the panel hears it (DEC-088).
+	reviewer.onTakeOff = (c) => {
+		if (adder.state().target?.caseId === c.id) void adder.end(c.id);
+		const message: Broadcast = { type: "case:taken-off", caseId: c.id };
+		// Nobody may be listening (side panel closed): that is fine.
+		chrome.runtime.sendMessage(message).catch(() => {});
+	};
 	// The bar is where the person left it, in every tab of this profile.
 	// The worker keeps it: this profile's storage is not a page's to reach.
 	overlay.onBarMoved = (place) =>

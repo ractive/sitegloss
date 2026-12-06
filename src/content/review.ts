@@ -357,6 +357,8 @@ export class Reviewer {
 		| undefined;
 	/** The marks were hidden or shown from the page (its bar or its pill). */
 	onHiddenChange: ((hidden: boolean) => void) | undefined;
+	/** The bar's × took this case off the page (DEC-088). */
+	onTakeOff: ((c: Case) => void) | undefined;
 
 	constructor(
 		overlay: Overlay,
@@ -406,6 +408,7 @@ export class Reviewer {
 	 */
 	hide(): void {
 		if (this.#case === undefined || this.#hidden) return;
+		this.#keepTyped();
 		this.#closeMark();
 		this.#hidden = true;
 		clearInterval(this.#timer);
@@ -1542,6 +1545,14 @@ export class Reviewer {
 	}
 
 	/** The popover goes, with what was typed in it. */
+	/**
+	 * A comment typed into a mark's popover is stored as a click beside it
+	 * stores it, before the bar's Hide or × closes it (DEC-088).
+	 */
+	#keepTyped(): void {
+		if (this.#open !== undefined) this.overlay.dismissPopover();
+	}
+
 	#closeMark(): void {
 		if (this.#open === undefined) return;
 		this.#open = undefined;
@@ -1784,7 +1795,8 @@ export class Reviewer {
 		text.append(title, sep, count);
 		const bar = this.overlay.reviewBar;
 		const c = this.#case;
-		// Hidden: the logo alone, which brings the marks back (DEC-061).
+		// Hidden: the logo alone, which brings the marks back (DEC-061), and
+		// the × that takes the case off this page (DEC-088).
 		if (this.#hidden) {
 			const name = `Show the marks of “${c?.title ?? ""}”`;
 			// The same pill while nothing changed: its focus and a press stay.
@@ -1806,7 +1818,7 @@ export class Reviewer {
 				this.reveal();
 				this.onHiddenChange?.(false);
 			});
-			bar.replaceChildren(show);
+			bar.replaceChildren(show, this.#closeButton(c?.title ?? ""));
 			return;
 		}
 		bar.classList.remove("pill");
@@ -1845,10 +1857,50 @@ export class Reviewer {
 				this.hide();
 				this.onHiddenChange?.(true);
 			});
-			bar.replaceChildren(grip, ring(doc), text, add, hide);
+			bar.replaceChildren(
+				grip,
+				ring(doc),
+				text,
+				add,
+				hide,
+				this.#closeButton(c?.title ?? ""),
+			);
 			return;
 		}
 		bar.querySelector('[data-role="review-status"]')?.replaceWith(text);
+		// A case renamed meanwhile: the × names it as it is now.
+		const close = bar.querySelector('[data-action="review-close"]');
+		if (close !== null) closeLabels(close, c?.title ?? "");
+	}
+
+	/** The bar's ×: the case off this page for good (DEC-088). */
+	#closeButton(title: string): HTMLButtonElement {
+		const close = this.overlay.doc.createElement("button");
+		close.type = "button";
+		close.className = "close";
+		close.dataset["action"] = "review-close";
+		closeLabels(close, title);
+		const x = this.overlay.doc.createElement("span");
+		x.setAttribute("aria-hidden", "true");
+		x.textContent = "×";
+		close.append(x);
+		close.addEventListener("click", () => this.takeOff());
+		return close;
+	}
+
+	/**
+	 * The bar's ×: the case, its marks and the bar leave this page, as the
+	 * panel's `case:clear` takes them off, and the panel is told, so it does
+	 * not draw them here again by itself (DEC-088). A comment open in a
+	 * mark's popover is stored as a close of it stores it; the page's own
+	 * `onTakeOff` ends an adding to the case, as Hide does.
+	 */
+	takeOff(): void {
+		const c = this.#case;
+		if (c === undefined) return;
+		this.#keepTyped();
+		this.clear();
+		this.onTakeOff?.(c);
 	}
 }
 
@@ -1860,4 +1912,13 @@ function drawnBounds(item: ReviewItem): Rect {
 	return item.pin === undefined
 		? cut
 		: union(cut, { x: item.pin.x, y: item.pin.y, width: 0, height: 0 });
+}
+
+/** What the bar's × says it does (DEC-088). */
+function closeLabels(close: Element, title: string): void {
+	close.setAttribute("aria-label", `Take “${title}” off this page`);
+	close.setAttribute(
+		"title",
+		`Take the case's marks and this bar off this page. Open the case in the Sitegloss ${PANEL} to show them again.`,
+	);
 }

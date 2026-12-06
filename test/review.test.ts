@@ -262,6 +262,65 @@ describe("elements replaced after loading", () => {
 		reviewer.onAddMarks = undefined;
 	});
 
+	test("the bar's × takes the case off this page, from the bar and from the pill; the page is told (DEC-088)", async () => {
+		doc.body.innerHTML = PAGE;
+		const c = caseOf($("button"));
+		const off: string[] = [];
+		reviewer.onTakeOff = (x) => void off.push(x.id);
+		const close = () =>
+			overlay.reviewBar.querySelector(
+				'[data-action="review-close"]',
+			) as HTMLButtonElement | null;
+		await reviewer.load(c);
+		// Last on the bar, a button of its own, said in words.
+		expect(overlay.reviewBar.lastElementChild).toBe(close());
+		expect(close()?.type).toBe("button");
+		expect(close()?.getAttribute("aria-label")).toBe(
+			`Take “${c.title}” off this page`,
+		);
+		expect(close()?.title).toBe(
+			"Take the case's marks and this bar off this page. Open the case in the Sitegloss side panel to show them again.",
+		);
+		// Renamed: it names the case as it is now.
+		await reviewer.update({ ...c, title: "Renamed" });
+		expect(close()?.getAttribute("aria-label")).toBe(
+			"Take “Renamed” off this page",
+		);
+		// A comment typed into a mark's popover is stored, as a click beside it does.
+		reviewer.pick(1);
+		textField(overlay.popover).value = "Still too pale";
+		close()?.click();
+		expect(off).toEqual([c.id]);
+		expect(reviewer.caseId).toBeUndefined();
+		expect(overlay.reviewing).toBe(false);
+		expect(overlay.marksHidden).toBe(false);
+		expect(overlay.items).toHaveLength(0);
+		expect(asked.at(-1)).toMatchObject({
+			type: "mark:comment",
+			markId: "m1",
+			text: "Still too pale",
+		});
+		// The pill has it too, after its logo.
+		await reviewer.load(c);
+		reviewer.hide();
+		const pill = [...overlay.reviewBar.querySelectorAll("button")].map(
+			(b) => b.dataset["action"],
+		);
+		expect(pill).toEqual(["review-show", "review-close"]);
+		// Hide keeps what was typed too.
+		reviewer.reveal();
+		reviewer.pick(1);
+		textField(overlay.popover).value = "Hidden, kept";
+		reviewer.hide();
+		expect(asked.at(-1)).toMatchObject({ text: "Hidden, kept" });
+		close()?.click();
+		expect(off).toEqual([c.id, c.id]);
+		expect(reviewer.caseId).toBeUndefined();
+		expect(reviewer.hidden).toBe(false);
+		expect(overlay.marksHidden).toBe(false);
+		reviewer.onTakeOff = undefined;
+	});
+
 	test("a clear while the case is loading stops the load: nothing is drawn after it", async () => {
 		doc.body.innerHTML = PAGE;
 		const c = caseOf($("button"));
