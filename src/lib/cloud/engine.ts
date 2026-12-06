@@ -69,6 +69,8 @@ import {
 	type Rejected,
 	type Reread,
 	readAccount,
+	type ServerOps,
+	serverTakes,
 	type TeamMembers,
 	teamOf,
 } from "./book.ts";
@@ -171,6 +173,8 @@ const PERMISSION: Record<OpType, string> = {
 	"comment.create": "comment:create",
 	"comment.patch": "comment:create",
 	"comment.delete": "comment:create",
+	// DEC-087: whoever may ask about a mark in a comment may flag it.
+	"mark.attention": "comment:create",
 };
 
 /** What an operation was about, for the sentence that says it was not taken. */
@@ -190,6 +194,10 @@ function whatOf(op: Op): string {
 			return "A change to a mark was not taken";
 		case "mark.delete":
 			return "A mark could not be deleted for the team";
+		case "mark.attention":
+			return op.on
+				? "A mark's “needs attention” flag was not taken"
+				: "A mark's “needs attention” flag could not be cleared for the team";
 		case "case.close":
 			return "The case could not be closed for the team";
 		case "case.reopen":
@@ -276,8 +284,10 @@ const sentence = (op: Op, code: string, message: string) =>
 	`${whatOf(op)}: ${whyOf(code, message)}.`;
 
 /** What the user may do in the team, as one text: a change of it makes a case worth another look. */
-const permissionsKey = (team: Team): string =>
-	[...(team.permissions ?? [])].sort().join(" ");
+const permissionsKey = (team: Team, flags: boolean): string =>
+	[...(team.permissions ?? []), ...(flags ? ["+mark.attention"] : [])]
+		.sort()
+		.join(" ");
 
 /**
  * Nothing of the case could go at the last look, nothing changed since, and
@@ -881,7 +891,10 @@ export class CloudSync {
 		// The cases with changes the team does not have yet, and that can go:
 		// what "Up to date" may not hide. Held back as `#push` holds them back.
 		const team = teamOf(await this.account());
-		const mayKey = team === undefined ? undefined : permissionsKey(team);
+		const mayKey =
+			team === undefined
+				? undefined
+				: permissionsKey(team, await this.#takesFlags());
 		let waiting = 0;
 		for (const c of cases) {
 			const book = books.get(c.id);
@@ -971,6 +984,7 @@ export class CloudSync {
 				return;
 			}
 			await this.#members(api, team.id);
+			await this.#serverOps(api);
 			this.#read = undefined;
 			await this.#readThreadsOnce(team);
 			await this.#readHandOverOnce(team);
@@ -1117,6 +1131,32 @@ export class CloudSync {
 		);
 	}
 
+	/**
+	 * The operations the server takes (DEC-087), read from its API document
+	 * when what is stored is older than `ACCOUNT_FRESH_MS`: a server updated
+	 * meanwhile is known as such within minutes. Not reached or refused: what
+	 * is stored stays.
+	 */
+	async #serverOps(api: Api): Promise<void> {
+		const now = this.#now().getTime();
+		const stored = (await this.#deps.kv.get(KEYS.ops)) as ServerOps | undefined;
+		if (stored !== undefined && now - stored.at < ACCOUNT_FRESH_MS) return;
+		let types: string[] | undefined;
+		try {
+			types = await api.opTypes();
+		} catch (error) {
+			if (error instanceof ApiFailure) return;
+			throw error;
+		}
+		const next: ServerOps = { types: types ?? null, at: now };
+		await this.#deps.kv.set({ [KEYS.ops]: next });
+	}
+
+	/** Whether the server, as last read, takes a mark's flag (DEC-087). */
+	async #takesFlags(): Promise<boolean> {
+		return serverTakes(await this.#deps.kv.get(KEYS.ops), "mark.attention");
+	}
+
 	// --- sending ----------------------------------------------------------------------
 
 	/** Operations a run before this one wrote down and did not see confirmed. */
@@ -1146,7 +1186,7 @@ export class CloudSync {
 		};
 		const here = new Set(cases.map((c) => c.id));
 		const now = this.#now().getTime();
-		const mayKey = permissionsKey(team);
+		const mayKey = permissionsKey(team, await this.#takesFlags());
 		const todo: [Case, CaseBook][] = [];
 		let more = false;
 		for (const c of cases) {
@@ -1495,7 +1535,8 @@ export class CloudSync {
 	): Promise<boolean> {
 		const store = this.#deps.store;
 		const may = new Set(team.permissions ?? []);
-		const mayKey = permissionsKey(team);
+		const flags = await this.#takesFlags();
+		const mayKey = permissionsKey(team, flags);
 		/** What there is to say of this case after this look. */
 		const said: string[] = [];
 		/** Nothing goes: remembered, so the next run passes the case by. */
@@ -1553,6 +1594,7 @@ export class CloudSync {
 			() => placeholder,
 			() => `dry-${n++}`,
 			this.#me,
+			{ flags },
 		);
 		const heldBefore = new Set((given.rejected ?? []).map((r) => r.key));
 		const shotOf = reverse(dry.shots);
@@ -1648,6 +1690,7 @@ export class CloudSync {
 			(path) => refs.get(path) ?? (wanted.has(path) ? undefined : placeholder),
 			this.#newId,
 			this.#me,
+			{ flags },
 		);
 		// What the server refused before is not sent again as it was.
 		const keys = new Set(ops.map(opKey));

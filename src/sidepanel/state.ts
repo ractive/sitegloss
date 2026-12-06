@@ -5,16 +5,12 @@
  * of work for the same thing makes an older one drop its result (`Latest`).
  */
 
-import {
-	type Case,
-	markFor,
-	type ResolveChoice,
-	type StatusGroup,
-} from "../lib/case.ts";
+import { type Case, markFor, type ResolveChoice } from "../lib/case.ts";
 import type { CloudStatus, SyncMode } from "../lib/cloud/book.ts";
 import type { CheckedExport } from "../lib/export.ts";
 import type { MarkMatch, OverlayState } from "../lib/messages.ts";
 import type { SyncStatus, SyncTargetKind } from "../lib/sync.ts";
+import type { MarkGroup } from "./attention.ts";
 import type { Copied } from "./next-step.ts";
 import type { ChosenPage } from "./page-filter.ts";
 import type { Size } from "./size.ts";
@@ -26,11 +22,14 @@ export interface MarkEdit {
 	 * another mark's while the form is open (the team's sync renumbers).
 	 */
 	mark: string;
-	/** Resolve… or Change…, Edit comment, or Reopen… with its note (DEC-023). */
-	mode: "resolve" | "comment" | "reopen";
+	/**
+	 * Resolve… or Change…, Edit comment, Reopen… with its note (DEC-023), or
+	 * Needs attention… with its note (DEC-087).
+	 */
+	mode: "resolve" | "comment" | "reopen" | "attention";
 	/** The status chosen (resolve). */
 	kind: ResolveChoice;
-	/** The note (resolve, reopen) or the comment (comment), as typed. */
+	/** The note (resolve, reopen, attention) or the comment (comment), as typed. */
 	text: string;
 }
 
@@ -207,7 +206,7 @@ export interface PanelState {
 	 * while there are any and no mark above `upTo` (the highest number when
 	 * it was pressed) was added.
 	 */
-	markFilter: { caseId: string; group: StatusGroup; upTo: number } | undefined;
+	markFilter: { caseId: string; group: MarkGroup; upTo: number } | undefined;
 	/**
 	 * The page filter of the open case's list (`page-filter.ts`): this page
 	 * (it follows the tab) or one page of the case; none: all pages.
@@ -326,6 +325,11 @@ export interface PanelState {
 		 * server last listed them; none: not known, or the server lists none.
 		 */
 		members: { id: string; name: string }[] | undefined;
+		/**
+		 * The team's server takes a mark's "needs attention" flag (DEC-087):
+		 * its API document lists `mark.attention`. Not known: no.
+		 */
+		flags: boolean;
 		/** The browser's sign-in window is open. */
 		signingIn: boolean;
 		/** What the panel itself could not do (the sign-in, the address). */
@@ -430,6 +434,7 @@ export const initialState = (): PanelState => ({
 		modes: {},
 		atTeam: {},
 		members: undefined,
+		flags: false,
 		signingIn: false,
 		problem: undefined,
 		live: undefined,

@@ -61,6 +61,17 @@
 	--warn: #625200;
 	--warn-bg: #f7efcd;
 	--warn-edge: #907900;
+	/* A mark that needs attention (DEC-087, the web app's): the sign's signal yellow,
+	   its dark yellow edge and its dark "!" (the same in both schemes); the badge's
+	   pale yellow (30 % of the yellow on the paper, in oklab), its text the warning's;
+	   a flagged row's ground (20 %), hovered (30 %) and while it is open (44 %) */
+	--flag: #ffd60a;
+	--flag-edge: #a87900;
+	--flag-mark: #211e13;
+	--flag-bg: #fdf0be;
+	--flag-row: #fdf3ce;
+	--flag-row-hover: #fdf0be;
+	--flag-row-open: #fdeba7;
 	/* Behind the questions' dialog: dims the panel (the web's overlay) */
 	--scrim: #211e1380;
 	/* A card's edge (the rule) and soft shadow (the web's --shadow-low); in dark the edge
@@ -129,6 +140,11 @@
 		--warn: #d5bd5d;
 		--warn-bg: #332b0a;
 		--warn-edge: #907900;
+		/* In dark a muted yellow: 30 % for the badge, 11, 17 and 25 % for a row */
+		--flag-bg: #544920;
+		--flag-row: #2d2918;
+		--flag-row-hover: #39331b;
+		--flag-row-open: #49411e;
 		--scrim: #181712cc;
 		--card-edge: #4b4940;
 		--shadow-card: 0 1px 2px #18171259, 0 6px 20px #18171266;
@@ -3230,6 +3246,125 @@ button.tile-add:hover:not(:disabled) {
 
 .mark-form textarea {
 	min-height: 64px;
+}
+
+/* --- a mark that needs attention (DEC-087) ------------------------------------- */
+
+/* The sign: filled signal yellow, a dark edge and "!", in both schemes alike. */
+.flag-sign {
+	display: block;
+	flex: none;
+}
+
+.flag-sign-body {
+	fill: var(--flag);
+	stroke: var(--flag-edge);
+	stroke-width: 1;
+}
+
+.flag-sign-mark {
+	fill: var(--flag-mark);
+}
+
+/* The one badge for it: a status pill's shape, the pale yellow, never cut. */
+.flag-badge {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--s1);
+	min-height: 20px;
+	padding: 0 var(--s2);
+	border-radius: var(--r-pill);
+	background: var(--flag-bg);
+	color: var(--warn);
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+/* On a case's card, among its counts: the cards' chip size. */
+.case-card .card-chips > .flag-badge {
+	min-height: 0;
+	padding: 0 6px;
+	background: var(--flag-bg);
+	color: var(--warn);
+}
+
+/* Beside My cases' count: the sign and the number. */
+.chip .flag-count {
+	min-height: 0;
+	margin-right: -6px;
+	padding: 0 6px;
+}
+
+/* The status filter's chip: its tint the pale yellow, pressed the yellow itself. */
+button.chip.flag-chip {
+	--tone: var(--warn);
+	--tint: var(--flag-bg);
+}
+
+button.chip.flag-chip[aria-pressed="true"],
+button.chip.flag-chip[aria-pressed="true"]:hover:not(:disabled) {
+	border-color: var(--flag-mark);
+	background: var(--flag);
+	color: var(--flag-mark);
+}
+
+/* On the yellow, the sign keeps a dark edge so it still shows. */
+button.chip.flag-chip[aria-pressed="true"] .flag-sign-body {
+	stroke: var(--flag-mark);
+	stroke-width: 1.6;
+}
+
+/*
+ * A flagged mark's whole row stands out (the web app's list): a pale yellow
+ * ground and a bar of the yellow at its start; a step stronger hovered, and
+ * clearly stronger while it is open. The exception, never every row.
+ */
+.mark[data-attention] {
+	background: var(--flag-row);
+	box-shadow: inset 3px 0 0 var(--flag);
+}
+
+/* The head's hover ground covers the row's: the bar is drawn on it too. */
+.mark[data-attention] .mark-head:has(.mark-toggle:hover) {
+	background: var(--flag-row-hover);
+	box-shadow: inset 3px 0 0 var(--flag);
+}
+
+.mark[data-attention][data-open] {
+	background: var(--flag-row-open);
+}
+
+.mark[data-attention][data-open] .mark-head:has(.mark-toggle:hover) {
+	background: none;
+	box-shadow: none;
+}
+
+/* The flag in the opened mark: who flagged it and when, the note, Clear flag. */
+.flag-block {
+	display: grid;
+	gap: var(--s1);
+	margin: 0 0 var(--s2);
+}
+
+.flag-head {
+	margin: 0;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--s1) var(--s2);
+}
+
+.flag-note {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.mark-form[data-form="attention"] fieldset {
+	display: grid;
 }
 
 /* --- its screenshots ----------------------------------------------------------- */

@@ -14,6 +14,7 @@ import {
 	markFor,
 	markKey,
 	validateCase,
+	withAttention,
 	withChoice,
 	withComment,
 	withImages,
@@ -349,6 +350,7 @@ describe("the status line, from the engine's real states (DEC-045)", () => {
 			modes: {},
 			atTeam: {},
 			members: undefined,
+			flags: false,
 			signingIn: false,
 			problem: undefined,
 			live,
@@ -3253,5 +3255,68 @@ describe("images added to a mark (DEC-058)", () => {
 			"i_tess_mine by nobody: image mine",
 		]);
 		expect(atServer().images).toHaveLength(6);
+	});
+});
+
+describe("a mark's flag with the team (DEC-087)", () => {
+	const flagOf = async (d: Device, n: number) =>
+		(await d.store.getCase("c_flow"))?.marks.find((a) => a.number === n)
+			?.attention;
+
+	test("a flag set on one device reaches the other with who set it; another edit, a resync and a settle keep the server's word", async () => {
+		await shared();
+		await change(tess, "c_flow", (c, now) =>
+			withAttention(c, "m1", { on: true, note: "Which total?" }, now),
+		);
+		await sync(tess, dana);
+		expect(await flagOf(dana, 1)).toMatchObject({
+			note: "Which total?",
+			user: TESS,
+		});
+		// Dana edits the comment: the flag is not touched.
+		await change(dana, "c_flow", (c, now) =>
+			withComment(c, "m1", "Total is cut off at 320 px", now),
+		);
+		await sync(tess, dana);
+		for (const d of [tess, dana])
+			expect(await flagOf(d, 1)).toMatchObject({ note: "Which total?" });
+		// The whole state read again: still there.
+		dana.kv.data.set(KEYS.whole, true);
+		await sync(dana);
+		expect(await flagOf(dana, 1)).toMatchObject({ note: "Which total?" });
+		// Settled: gone here at once, and at the server, with no clear sent.
+		await change(dana, "c_flow", (c, now) =>
+			withChoice(c, "m1", "fixed", "", now),
+		);
+		expect(await flagOf(dana, 1)).toBeUndefined();
+		dana.api.calls.length = 0;
+		await sync(dana, tess);
+		expect(await flagOf(tess, 1)).toBeUndefined();
+		expect(status(dana)?.problems ?? []).toEqual([]);
+	});
+
+	test("a server that does not take the flag: nothing of it is sent, the rest goes; once it does, the flag goes", async () => {
+		server.beforeAttention = true;
+		await shared();
+		await change(tess, "c_flow", (c, now) =>
+			withComment(
+				withAttention(c, "m2", { on: true, note: "Pale?" }, now),
+				"m1",
+				"Total cut off",
+				now,
+			),
+		);
+		await sync(tess);
+		expect(server.marksOf(server.caseOf("c_flow")?.id ?? "")[0]?.comment).toBe(
+			"Total cut off",
+		);
+		expect(server.marksOf("c_flow").some((m) => m.attention)).toBe(false);
+		expect(status(tess)?.problems ?? []).toEqual([]);
+		// The server is updated; the next look at what it takes finds out.
+		server.beforeAttention = false;
+		tess.clock.now = new Date(tess.clock.now.getTime() + 11 * 60_000);
+		await change(tess, "c_flow", (c, now) => withTitle(c, "Cart", now));
+		await sync(tess, dana);
+		expect(await flagOf(dana, 2)).toMatchObject({ note: "Pale?", user: TESS });
 	});
 });

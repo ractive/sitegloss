@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { type Case, MAX_COMMENT } from "../src/lib/case.ts";
-import type { MarkRequest } from "../src/lib/messages.ts";
+import { isMarkRequest, type MarkRequest } from "../src/lib/messages.ts";
 import { markChange } from "../src/sidepanel/mark-change.ts";
 import { sampleCase, withOneMark } from "./fixtures.ts";
 
@@ -63,4 +63,28 @@ test("Reopen… on a mark opened meanwhile stores nothing and says the note is n
 	expect(() =>
 		after(open, { type: "mark:reopen", ...ids, note: "Still pale" }),
 	).toThrow("Your note is not saved");
+});
+
+test("the popover's Needs attention… and Clear flag flag and clear the mark as the panel's buttons do (DEC-087)", () => {
+	const c = withOneMark(sampleCase("c_1"));
+	const flagged = after(c, {
+		type: "mark:attention",
+		...ids,
+		on: true,
+		note: " Which button? ",
+	});
+	expect(flagged.marks[0]?.attention).toMatchObject({ note: "Which button?" });
+	const cleared = after(flagged, {
+		type: "mark:attention",
+		...ids,
+		on: false,
+		note: "",
+	});
+	expect(cleared.marks[0]?.attention).toBeUndefined();
+	expect(
+		isMarkRequest({ type: "mark:attention", ...ids, on: "yes", note: "" }),
+	).toBe(false);
+	expect(
+		isMarkRequest({ type: "mark:attention", ...ids, on: true, note: "" }),
+	).toBe(true);
 });

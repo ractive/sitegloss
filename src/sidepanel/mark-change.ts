@@ -7,6 +7,7 @@
 import {
 	type Case,
 	MAX_COMMENT,
+	withAttention,
 	withChoice,
 	withComment,
 	withoutMark,
@@ -58,6 +59,17 @@ export function markChange(
 						current,
 						id,
 						{ note: request.note, refuseOpen: true },
+						now,
+					),
+				}),
+			};
+		case "mark:attention":
+			return {
+				change: (current, id) => ({
+					value: withAttention(
+						current,
+						id,
+						request.on ? { on: true, note: request.note } : { on: false },
 						now,
 					),
 				}),

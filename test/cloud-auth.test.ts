@@ -10,6 +10,7 @@ import {
 	httpApi,
 	MAX_IMAGE_BYTES,
 	MAX_JSON_BYTES,
+	opTypesIn,
 	SMALL_PAGE,
 	TOO_LARGE,
 } from "../src/lib/cloud/api.ts";
@@ -1018,6 +1019,37 @@ describe("the chosen server answers, nobody it points at", () => {
 			`/changes?since=7&limit=${SMALL_PAGE}`,
 			`/changes?limit=${SMALL_PAGE}`,
 		]);
+	});
+});
+
+describe("what the server takes (DEC-087)", () => {
+	test("its API document's operations: the gate of the flag reads mark.attention there", async () => {
+		const contract = (await Bun.file(
+			new URL("../src/lib/cloud/openapi-v1.json", import.meta.url),
+		).json()) as unknown;
+		const urls: string[] = [];
+		const api = (answer: () => Response) =>
+			httpApi({
+				server: SERVER,
+				token: async () => "a",
+				fetch: async (url) => {
+					urls.push(url);
+					return answer();
+				},
+			});
+		const types = await api(() => Response.json(contract)).opTypes();
+		expect(types).toContain("mark.attention");
+		expect(types).toContain("mark.patch");
+		expect(urls).toEqual([`${SERVER}/api/v1/openapi.json`]);
+		// A server without a document: none known.
+		expect(
+			await api(() => new Response("", { status: 404 })).opTypes(),
+		).toBeUndefined();
+		// What is not the schema's shape lists nothing.
+		expect(
+			opTypesIn({ components: { schemas: { Op: { oneOf: [{}] } } } }),
+		).toEqual([]);
+		expect(opTypesIn("nonsense")).toEqual([]);
 	});
 });
 

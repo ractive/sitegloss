@@ -41,7 +41,7 @@ export function caseInstructions(ref: CaseRef): string {
 		"   - Fix it in this repository.",
 		"   - It is about other code: leave that code alone and say in a comment on the mark where it belongs.",
 		'   - It should stay as it is: set it to "wontfix" with the reason.',
-		"   - It is unclear: ask in a comment on the mark, and tell me.",
+		"   - It is unclear: ask in a comment on the mark, flag it with set_mark_attention if you have that tool, and tell me.",
 		"3. Add one comment on the case: what changed, the branch or pull request, how to check it.",
 		'4. Then set each mark you fixed to "fixed" with a one-line note.',
 		'Never set a mark to "verified": the reporter does that.',

@@ -26,6 +26,7 @@ import {
 	type Case,
 	cutText,
 	MARK_CHANGED,
+	MAX_ATTENTION_NOTE,
 	MAX_COMMENT,
 	MAX_MARK_IMAGES,
 	MAX_REOPEN_NOTE,
@@ -34,6 +35,7 @@ import {
 	markFor,
 	markKey,
 	markStatus,
+	mayFlag,
 	onPageInFront,
 	pageKey,
 	RESOLUTION_LABEL,
@@ -228,12 +230,14 @@ interface OpenMark {
 	mark: string;
 	/** The case has more than one mark this could be: nothing is asked for it. */
 	lost?: boolean;
-	mode: "main" | "resolve" | "reopen";
+	mode: "main" | "resolve" | "reopen" | "attention";
 	/** The comment as the case has it, and as typed here. */
 	base: string;
 	draft: string;
 	/** The status its commands were drawn for. */
 	status: MarkStatus;
+	/** Whether the mark was flagged when its commands were drawn (DEC-087). */
+	flagged: boolean;
 	/** Of the view shown now. */
 	/** The comment's field: a frame of the extension's own (DEC-064). */
 	field: PageField | undefined;
@@ -345,6 +349,12 @@ export class Reviewer {
 	/** The bar's "Add marks": the page's own adding to the case (index.ts). */
 	onAddMarks: ((c: Case) => void) | undefined;
 	/**
+	 * Whether a mark's popover offers the flag's commands (DEC-087), as the
+	 * side panel said with the case: not where the team's server does not
+	 * take the flag.
+	 */
+	flags = true;
+	/**
 	 * The page refused a field's frame (DEC-064): the side panel opens the
 	 * mark's comment, resolve or reopen form. Called within the click.
 	 */
@@ -352,7 +362,7 @@ export class Reviewer {
 		| ((
 				caseId: string,
 				number: number,
-				what: "comment" | "resolve" | "reopen",
+				what: "comment" | "resolve" | "reopen" | "attention",
 		  ) => void)
 		| undefined;
 	/** The marks were hidden or shown from the page (its bar or its pill). */
@@ -1076,6 +1086,7 @@ export class Reviewer {
 			base: mark.comment,
 			draft: mark.comment,
 			status: markStatus(mark),
+			flagged: mark.attention !== undefined,
 			field: undefined,
 			problem: this.overlay.doc.createElement("p"),
 			controls: [],
@@ -1267,6 +1278,41 @@ export class Reviewer {
 				row("row", button("Cancel", "mark-back", back), done),
 			];
 			focus = note;
+		} else if (open.mode === "attention") {
+			label.append(pin, "Needs attention");
+			const help = doc.createElement("p");
+			help.className = "help";
+			help.textContent =
+				"Ask the question itself in a comment on the mark. Resolving the mark or closing the case clears the flag.";
+			const note = new PageField(doc, {
+				label: "Note (optional): why, in a few words",
+				description: help.textContent,
+				value: mark.attention?.note ?? "",
+				maxLength: MAX_ATTENTION_NOTE,
+			});
+			const flag = () =>
+				void this.#settle(open, {
+					type: "mark:attention",
+					caseId: now.c.id,
+					markId: mark.id,
+					on: true,
+					note: note.value,
+				});
+			note.onSubmit = flag;
+			note.onEscape = back;
+			note.onPanel = () => this.#toPanel(now.c.id, mark.number, "attention");
+			content = [
+				label,
+				note.element,
+				help,
+				problem,
+				row(
+					"row",
+					button("Cancel", "mark-back", back),
+					withSaveKey(button("Flag", "mark-attention-done", flag, true)),
+				),
+			];
+			focus = note;
 		} else {
 			label.append(pin, "Comment");
 			if (open.status !== "open") {
@@ -1322,6 +1368,32 @@ export class Reviewer {
 					),
 				);
 			}
+			// The flag (DEC-087), as the panel offers it: Needs attention… on an
+			// open or fixed mark of an open case, Clear flag on a flagged one;
+			// none where the team's server does not take it.
+			if (this.flags && mark.attention !== undefined)
+				commands.push(
+					button(
+						"Clear flag",
+						"mark-clear-flag",
+						() =>
+							void this.#settle(open, {
+								type: "mark:attention",
+								caseId: now.c.id,
+								markId: mark.id,
+								on: false,
+								note: "",
+							}),
+					),
+				);
+			else if (this.flags && mayFlag(now.c, mark))
+				commands.push(
+					button(
+						"Needs attention…",
+						"mark-attention",
+						() => void this.#form(open, "attention"),
+					),
+				);
 			// A picture of what the screenshot does not show (DEC-058): the
 			// panel's dialog, never a paste on the page.
 			// Apart from the status's commands, which are the panel's.
@@ -1412,8 +1484,11 @@ export class Reviewer {
 		return kept;
 	}
 
-	/** Resolve…, Change… or Reopen…: its form takes the popover. */
-	async #form(open: OpenMark, mode: "resolve" | "reopen"): Promise<void> {
+	/** Resolve…, Change…, Reopen… or Needs attention…: its form takes the popover. */
+	async #form(
+		open: OpenMark,
+		mode: "resolve" | "reopen" | "attention",
+	): Promise<void> {
 		if (open.busy || this.#open !== open) return;
 		if (!(await this.#keep(open))) return;
 		open.mode = mode;
@@ -1442,7 +1517,7 @@ export class Reviewer {
 	#toPanel(
 		caseId: string,
 		number: number,
-		what: "comment" | "resolve" | "reopen",
+		what: "comment" | "resolve" | "reopen" | "attention",
 	): void {
 		this.onPanel?.(caseId, number, what);
 		this.#closeMark();
@@ -1534,8 +1609,10 @@ export class Reviewer {
 			this.#fill(open);
 			return;
 		}
-		if (status === open.status) return;
+		const flagged = mark.attention !== undefined;
+		if (status === open.status && flagged === open.flagged) return;
 		open.status = status;
+		open.flagged = flagged;
 		// A request under way ends the popover or says why not; a form open
 		// is answered by the panel, which knows the mark as it is now.
 		if (open.mode === "main" && !open.busy) this.#fill(open);

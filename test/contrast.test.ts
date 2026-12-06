@@ -258,6 +258,25 @@ const USED: Row[] = [
 	// The banner's and a notice's own edge against their fill.
 	["--warn-edge", ["--warn-bg"], [3.7], [3.3], EDGE],
 	["--danger", ["--danger-bg"], [7.32], [7.35], EDGE],
+	// A mark that needs attention (DEC-087): the badge's words on its pale
+	// yellow, a flagged row's text and meta on its grounds, and the sign's dark
+	// "!" on the yellow (the same in both schemes).
+	["--warn", ["--flag-bg"], [6.74], [4.79], TEXT],
+	[
+		"--ink",
+		["--flag-row", "--flag-row-hover", "--flag-row-open"],
+		[14.99, 14.59, 13.98],
+		[12.77, 11.07, 8.95],
+		TEXT,
+	],
+	[
+		"--ink-2",
+		["--flag-row", "--flag-row-hover", "--flag-row-open"],
+		[6.94, 6.76, 6.47],
+		[7.81, 6.77, 5.47],
+		TEXT,
+	],
+	["--flag-mark", ["--flag"], [11.81], [11.81], TEXT],
 ];
 
 describe("the panel's tokens", () => {

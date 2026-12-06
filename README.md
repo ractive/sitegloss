@@ -301,6 +301,7 @@ The tools:
 | `add_mark` | Adds a mark on an element (by CSS selector); asks first |
 | `set_summary` | Records the summary for the developer: what should change overall, as agreed; asks first |
 | `set_mark_status` | Sets one or more marks fixed, verified (a fixed one, when you say so), won't fix or can't reproduce, or reopens them with a note; asks first |
+| `set_mark_attention` | Flags a mark as needing a person's attention, with a short note why, or clears the flag (an open or fixed mark of an open case; in a team's case, on a server that takes the flag); asks first |
 | `list_comments` | A case's thread or one mark's comments, oldest first, 50 at a time, each comment with who wrote it and whether it is the app's own |
 | `add_comment` | Adds a comment to the case's thread, about the case or one mark: what the app did, what it found out about a mark, or a question; asks first |
 | `edit_comment` | Changes one of the app's own comments; asks first |

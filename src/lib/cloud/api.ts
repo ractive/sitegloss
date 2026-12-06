@@ -103,6 +103,12 @@ export interface Api {
 	 * does not offer them (one from before assignees).
 	 */
 	members(teamId: string): Promise<Member[] | undefined>;
+	/**
+	 * The operations the server takes, by type, as its API document
+	 * (`/api/v1/openapi.json`) lists them (DEC-087): what a server from
+	 * before does not list, it refuses. None: it has no such document.
+	 */
+	opTypes(): Promise<string[] | undefined>;
 	ops(teamId: string, ops: readonly Op[]): Promise<OpsResponse>;
 	hasBlob(teamId: string, sha256: string): Promise<boolean>;
 	putBlob(teamId: string, sha256: string, image: Blob): Promise<void>;
@@ -239,6 +245,19 @@ export function httpApi(options: HttpApiOptions): Api {
 			const { members } = await json<{ members?: unknown }>(response);
 			return membersIn(members);
 		},
+		async opTypes() {
+			const response = await call("/api/v1/openapi.json", {}, [404]);
+			if (response.status === 404) return undefined;
+			const bytes = await bodyOf(response, MAX_CONTRACT_BYTES);
+			try {
+				return opTypesIn(JSON.parse(new TextDecoder().decode(bytes)));
+			} catch {
+				throw new ApiFailure(
+					"server",
+					"The server's answer could not be read.",
+				);
+			}
+		},
 		ops: async (teamId, ops) =>
 			json<OpsResponse>(
 				await call(`${team(teamId)}/ops`, {
@@ -284,6 +303,31 @@ export function membersIn(value: unknown): Member[] {
 		out.push({ id, name: name.slice(0, 200) });
 	}
 	return out;
+}
+
+/** The largest API document that is read (about 50 kB in November 2026). */
+export const MAX_CONTRACT_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The operation types an API document (OpenAPI 3.1, the server's
+ * `/api/v1/openapi.json`) lists in its `Op` schema (DEC-087): each of
+ * `components.schemas.Op.oneOf` names its type as a `const`. Anything else
+ * there is passed by; a document without the schema lists none.
+ */
+export function opTypesIn(document: unknown): string[] {
+	const at = (value: unknown, key: string): unknown =>
+		typeof value === "object" && value !== null && !Array.isArray(value)
+			? (value as Record<string, unknown>)[key]
+			: undefined;
+	const variants = at(at(at(document, "components"), "schemas"), "Op");
+	const oneOf = at(variants, "oneOf");
+	if (!Array.isArray(oneOf)) return [];
+	const types = new Set<string>();
+	for (const variant of oneOf.slice(0, 1000)) {
+		const type = at(at(at(variant, "properties"), "type"), "const");
+		if (typeof type === "string" && type.length <= 64) types.add(type);
+	}
+	return [...types].sort();
 }
 
 /** The most members a list keeps: a team larger than this is not listed whole. */

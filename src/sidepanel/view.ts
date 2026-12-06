@@ -12,6 +12,7 @@ import {
 	PANEL,
 } from "../lib/browser.ts";
 import {
+	type Attention,
 	appLabel,
 	assigneeOf,
 	byline,
@@ -22,8 +23,9 @@ import {
 	cleanTitle,
 	cutText,
 	type FindingApp,
+	flaggedCount,
 	GROUP_LABEL,
-	GROUP_OF,
+	MAX_ATTENTION_NOTE,
 	MAX_COMMENT,
 	MAX_MARK_IMAGES,
 	MAX_REOPEN_NOTE,
@@ -34,6 +36,7 @@ import {
 	markStatus,
 	marksByPage,
 	markUrl,
+	mayFlag,
 	onPageInFront,
 	pageInFront,
 	pageKey,
@@ -69,6 +72,15 @@ import {
 	verifyHereWay,
 	type Words,
 } from "./access.ts";
+import {
+	attentionLabel,
+	flagOffer,
+	groupCount,
+	inGroup,
+	type MarkGroup,
+	marksNeedAttention,
+	needAttention,
+} from "./attention.ts";
 import { pageCases } from "./closed.ts";
 import {
 	type CloudActions,
@@ -161,8 +173,16 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 	closeSettings(): void;
 	loadOntoTab(c: Case): void;
 	hideFromTab(c: Case): void;
-	/** Open a mark's form: settle it, edit its comment, or reopen it. */
-	editMark(c: Case, a: Mark, mode: "resolve" | "comment" | "reopen"): void;
+	/** Open a mark's form: settle it, edit its comment, reopen it, or flag it (DEC-087). */
+	editMark(
+		c: Case,
+		a: Mark,
+		mode: "resolve" | "comment" | "reopen" | "attention",
+	): void;
+	/** Needs attention…'s Flag: the mark is flagged with the note (DEC-087). */
+	flagMark(c: Case, a: Mark, note: string): void;
+	/** Clear flag on a flagged mark (DEC-087). */
+	clearFlag(c: Case, a: Mark): void;
 	typeMark(change: { kind?: ResolveChoice; text?: string }): void;
 	cancelMarkEdit(): void;
 	resolveMark(c: Case, a: Mark, kind: ResolveChoice, note: string): void;
@@ -174,7 +194,7 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 	/** "Reopen" in its form: the note says what is still wrong. */
 	reopenMark(c: Case, a: Mark, note: string): void;
 	/** A status chip: show only those marks; `undefined`: all of them. */
-	filterMarks(caseId: string, group: StatusGroup | undefined): void;
+	filterMarks(caseId: string, group: MarkGroup | undefined): void;
 	/** The page filter: this page, one page of the case; `undefined`: all pages. */
 	filterPage(caseId: string, choice: PageChoice | undefined): void;
 	saveComment(c: Case, a: Mark, text: string): void;
@@ -776,6 +796,8 @@ function caseChips(c: Case, state: string | undefined): HTMLElement {
 						` ${n[g]} ${GROUP_LABEL[g].toLowerCase()}`,
 					),
 				)),
+		// The marks flagged as needing attention (DEC-087), the web app's badge.
+		flaggedCount(c) > 0 ? attentionBadge(needAttention(flaggedCount(c))) : null,
 	);
 }
 
@@ -808,7 +830,8 @@ function cardName(
 		team ? "shared with the team" : undefined,
 		deviceOnly ? "on this device only" : undefined,
 	].filter(Boolean);
-	return `${c.title}${state.length > 0 ? `, ${state.join(", ")}` : ""}: ${count === 0 ? "no marks" : `${count} mark${count === 1 ? "" : "s"}, ${counts}`}, on ${pagesLine(c)}, changed ${formatDate(c.updatedAt)}${summaryStart(c) ? ", with a summary for the developer" : ""}`;
+	const flagged = flaggedCount(c);
+	return `${c.title}${state.length > 0 ? `, ${state.join(", ")}` : ""}: ${count === 0 ? "no marks" : `${count} mark${count === 1 ? "" : "s"}, ${counts}${flagged > 0 ? `, ${needAttention(flagged)}` : ""}`}, on ${pagesLine(c)}, changed ${formatDate(c.updatedAt)}${summaryStart(c) ? ", with a summary for the developer" : ""}`;
 }
 
 /**
@@ -990,7 +1013,16 @@ function renderCases(state: PanelState, actions: Actions): void {
 	casesList.replaceChildren(
 		...(mine === undefined || state.cases.length === 0
 			? []
-			: [mineFilter(state.mine, mineCount, actions)]),
+			: [
+					mineFilter(
+						state.mine,
+						mineCount,
+						actions,
+						mine === undefined
+							? 0
+							: open.filter(mine).reduce((n, c) => n + flaggedCount(c), 0),
+					),
+				]),
 		state.cases.length === 0
 			? h(
 					"div",
@@ -1051,7 +1083,13 @@ const emptyList = (cloud: PanelState["cloud"]): string[] =>
 	teamAssigns(cloud) ? EMPTY_LIST : EMPTY_LIST.slice(0, 1);
 
 /** "My cases" and how many (DEC-071): a chip to press, as the open case's status chips are. */
-function mineFilter(on: boolean, count: number, actions: Actions): HTMLElement {
+function mineFilter(
+	on: boolean,
+	count: number,
+	actions: Actions,
+	/** The marks flagged as needing attention in those cases (DEC-087). */
+	flagged = 0,
+): HTMLElement {
 	return h(
 		"div",
 		{
@@ -1073,6 +1111,19 @@ function mineFilter(on: boolean, count: number, actions: Actions): HTMLElement {
 			},
 			"My cases",
 			h("span", { class: "n" }, String(count)),
+			flagged === 0
+				? null
+				: h(
+						"span",
+						{ class: "flag-badge flag-count" },
+						attentionSign(13),
+						h("span", { "aria-hidden": "true" }, String(flagged)),
+						h(
+							"span",
+							{ class: "visually-hidden" },
+							`, ${marksNeedAttention(flagged)}`,
+						),
+					),
 		),
 	);
 }
@@ -2598,6 +2649,76 @@ function statusBar(c: Case): HTMLElement | null {
 	);
 }
 
+/**
+ * The flag's sign (DEC-087, the web app's): a filled signal-yellow triangle
+ * with a dark "!" and a dark yellow edge, the same in light and dark. A
+ * status sign, not an action's icon. Hidden from a screen reader: the words
+ * beside it say it.
+ */
+export function attentionSign(size = 14): SVGSVGElement {
+	const svg = document.createElementNS(SVG, "svg");
+	svg.setAttribute("viewBox", "0 0 20 20");
+	svg.setAttribute("width", String(size));
+	svg.setAttribute("height", String(size));
+	svg.setAttribute("aria-hidden", "true");
+	svg.setAttribute("class", "flag-sign");
+	for (const [tag, attrs] of [
+		[
+			"path",
+			{
+				d: "M8.6 2.8a1.6 1.6 0 0 1 2.8 0l7.1 12.6a1.6 1.6 0 0 1-1.4 2.4H2.9a1.6 1.6 0 0 1-1.4-2.4Z",
+				class: "flag-sign-body",
+				"stroke-linejoin": "round",
+			},
+		],
+		["path", { d: "M9 7h2l-.35 5.2h-1.3Z", class: "flag-sign-mark" }],
+		["circle", { cx: "10", cy: "14.6", r: "1.1", class: "flag-sign-mark" }],
+	] as const) {
+		const part = document.createElementNS(SVG, tag);
+		for (const [key, value] of Object.entries(attrs))
+			part.setAttribute(key, value);
+		svg.append(part);
+	}
+	return svg;
+}
+
+/** The one badge for "needs attention" (DEC-087): the sign and the words, in the pale yellow; never cut. */
+function attentionBadge(label: string, title?: string): HTMLElement {
+	return h(
+		"span",
+		{ class: "flag-badge", ...(title === undefined ? {} : { title }) },
+		attentionSign(13),
+		label,
+	);
+}
+
+/** "Needs attention 2" among the status chips, while a mark is flagged: it filters the list too (DEC-087). */
+function attentionChip(
+	c: Case,
+	filter: MarkGroup | undefined,
+	actions: Actions,
+): HTMLElement | null {
+	const n = groupCount(c, "attention");
+	if (n === 0) return null;
+	const on = filter === "attention";
+	return h(
+		"button",
+		{
+			type: "button",
+			class: "chip flag-chip",
+			"data-group": "attention",
+			"aria-pressed": String(on),
+			title: on
+				? "Show all marks again"
+				: "Show only the marks flagged as needing attention",
+			onclick: () => actions.filterMarks(c.id, on ? undefined : "attention"),
+		},
+		attentionSign(13),
+		" Needs attention ",
+		h("span", { class: "count" }, String(n)),
+	);
+}
+
 /** A chip's sign, beside its word: told apart without colour. */
 const CHIP_SIGN: Record<StatusGroup, string> = {
 	open: "●",
@@ -2613,7 +2734,7 @@ const CHIP_SIGN: Record<StatusGroup, string> = {
  */
 function statusBlock(
 	c: Case,
-	filter: StatusGroup | undefined,
+	filter: MarkGroup | undefined,
 	actions: Actions,
 	/** The page the list is filtered by: the counts are its marks'. */
 	page?: CasePage,
@@ -2647,6 +2768,7 @@ function statusBlock(
 					h("span", { class: "count" }, String(n[g])),
 				),
 			),
+			attentionChip(c, filter, actions),
 		),
 		n.open + n.toVerify === 0
 			? h(
@@ -3285,8 +3407,25 @@ function markActions(
 		linkTab: string | undefined;
 		unread: string | undefined;
 	} | null = null,
+	/** Whether the flag's commands are offered (DEC-087); none: as on a case of this browser. */
+	flags: ReturnType<typeof flagOffer> = { offered: true },
 ): HTMLElement {
 	const status = markStatus(a);
+	// Needs attention…: on a mark that may be flagged and is not (DEC-087);
+	// a flagged mark is cleared where its flag is shown.
+	const flag =
+		a.attention === undefined && mayFlag(c, a)
+			? markButton(
+					"Needs attention…",
+					"attention",
+					flags.offered
+						? "Flag the mark as needing a person's attention, with a note why; ask the question in a comment too"
+						: flags.why,
+					() => actions.editMark(c, a, "attention"),
+					false,
+				)
+			: null;
+	if (flag !== null && !flags.offered) flag.disabled = true;
 	return h(
 		"div",
 		{ class: "mark-actions" },
@@ -3326,6 +3465,7 @@ function markActions(
 			false,
 			"edit",
 		),
+		flag,
 		h(
 			"button",
 			{
@@ -3577,6 +3717,116 @@ function reopenForm(
 			"div",
 			{ class: "row" },
 			done,
+			h(
+				"button",
+				{
+					type: "button",
+					class: "small",
+					onclick: () => actions.cancelMarkEdit(),
+				},
+				"Cancel",
+			),
+		),
+	);
+}
+
+/**
+ * A flagged mark's flag, in the opened mark (DEC-087): who flagged it and
+ * when, the note whole, and Clear flag. The note is people's text: shown as
+ * text, never as markup.
+ */
+function attentionBlock(
+	c: Case,
+	a: Mark,
+	f: Attention,
+	x: MarkContext,
+): HTMLElement {
+	const by = byWhom(f.app, f.user);
+	const clear = markButton(
+		"Clear flag",
+		"clear-flag",
+		x.flags.offered
+			? "The question is answered: the mark no longer needs attention"
+			: x.flags.why,
+		() => x.actions.clearFlag(c, a),
+	);
+	if (!x.flags.offered) clear.disabled = true;
+	return h(
+		"div",
+		{
+			class: "flag-block",
+			role: "group",
+			"aria-label": `Mark ${a.number} needs attention`,
+		},
+		h(
+			"p",
+			{ class: "flag-head" },
+			attentionBadge("Needs attention"),
+			h("span", { class: "meta" }, ` Flagged ${historyTime(f.at)}${by}`),
+		),
+		f.note ? h("p", { class: "flag-note" }, f.note) : null,
+		h("div", { class: "row" }, clear),
+	);
+}
+
+/** Needs attention…: why, in a few words; the question itself goes in a comment (DEC-087). */
+function attentionForm(
+	c: Case,
+	a: Mark,
+	text: string,
+	actions: Actions,
+): HTMLElement {
+	const noteId = `attention-note-${a.id}`;
+	const field: HTMLTextAreaElement = h(
+		"textarea",
+		{
+			id: noteId,
+			maxlength: String(MAX_ATTENTION_NOTE),
+			rows: "2",
+			"aria-describedby": `attention-help-${a.id}`,
+			oninput: () => actions.typeMark({ text: field.value }),
+			onkeydown: (e) => {
+				const k = e as KeyboardEvent;
+				if (k.key === "Enter" && (k.metaKey || k.ctrlKey)) submit();
+				if (k.key === "Escape") actions.cancelMarkEdit();
+			},
+		},
+		text,
+	);
+	const submit = () => actions.flagMark(c, a, field.value);
+	focusOnOpen(`${a.id}:attention`, field);
+	return h(
+		"div",
+		{ class: "mark-form", "data-form": "attention" },
+		h(
+			"fieldset",
+			{},
+			h("legend", {}, `Flag mark ${a.number} as needing attention`),
+			h(
+				"label",
+				{ class: "note-label", for: noteId },
+				"Note (optional): why, in a few words",
+			),
+			field,
+			h(
+				"p",
+				{ class: "meta field-help", id: `attention-help-${a.id}` },
+				"Ask the question itself in a comment on the mark. Resolving the mark or closing the case clears the flag.",
+			),
+		),
+		h(
+			"div",
+			{ class: "row" },
+			h(
+				"button",
+				{
+					type: "button",
+					class: "strong small",
+					"data-mark-action": "attention-done",
+					onclick: submit,
+				},
+				"Flag",
+			),
 			h(
 				"button",
 				{
@@ -4187,7 +4437,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 	const f = state.markFilter;
 	const filter =
 		f?.caseId === c.id &&
-		caseCounts(onPage)[f.group] > 0 &&
+		groupCount(onPage, f.group) > 0 &&
 		c.marks.every((a) => a.number <= f.upTo)
 			? f.group
 			: undefined;
@@ -4204,6 +4454,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 	const statusKey = JSON.stringify([
 		filter ?? null,
 		caseCounts(onPage),
+		groupCount(onPage, "attention"),
 		pageKeyNow,
 		front?.url ?? null,
 		byPage.unread ?? false,
@@ -4252,6 +4503,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 			? state.picked
 			: undefined;
 	if (picked !== undefined) openMarks.add(`${c.id}:${picked.markId}`);
+	const flags = flagOffer(state.cloud, c.id);
 	const marksKey = JSON.stringify([
 		picked?.at ?? null,
 		filter ?? null,
@@ -4272,6 +4524,8 @@ function renderCase(state: PanelState, actions: Actions): void {
 		imageArmed ? [imageArmed.markId, imageArmed.imageId] : null,
 		notSent ?? null,
 		ok,
+		// Whether a mark's flag may be set or cleared here (DEC-087).
+		flags,
 		// A mark's comments: one in edit, a Delete asked once, earlier ones shown.
 		threadStateKey(c.id),
 		threadContext,
@@ -4279,9 +4533,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 	if (marksKey !== p.marksKey) {
 		const sorted = [...onPage.marks]
 			.sort((x, y) => x.number - y.number)
-			.filter(
-				(a) => filter === undefined || GROUP_OF[markStatus(a)] === filter,
-			);
+			.filter((a) => filter === undefined || inGroup(a, filter));
 		const narrowed = filter !== undefined || byPage.choice !== undefined;
 		const showAll = () => {
 			actions.filterMarks(c.id, undefined);
@@ -4314,6 +4566,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 				notSent,
 				actions,
 				thread: threadContext,
+				flags,
 				canReach: ok,
 				// What "Show marks" would do here; a mark of another page, or of
 				// a kind this version cannot show, has nothing to go to.
@@ -4761,6 +5014,8 @@ interface MarkContext {
 	changed: () => void;
 	/** Who may write a mark's comments (DEC-061). */
 	thread: ThreadContext;
+	/** Whether the flag's commands are offered on this case, and why not (DEC-087). */
+	flags: ReturnType<typeof flagOffer>;
 }
 
 /**
@@ -4784,6 +5039,8 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 		...(a.resolution && status !== "fixed"
 			? { "data-resolved": a.resolution.kind }
 			: {}),
+		// Flagged as needing attention: the row stands out (DEC-087).
+		...(a.attention ? { "data-attention": "" } : {}),
 	});
 	const toggle = h(
 		"button",
@@ -4854,6 +5111,7 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 		a.shape.kind === "unknown"
 			? h("p", { class: "hint newer-kind" }, newerKindText(a.shape.given.kind))
 			: null,
+		a.attention ? attentionBlock(c, a, a.attention, x) : null,
 		historyList(a),
 		markPlace(c, a, x.tabUrl, actions),
 		byline(a.createdBy, a.createdVia)
@@ -4881,13 +5139,16 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 				? resolveForm(c, a, edit.kind, edit.text, actions)
 				: edit.mode === "reopen"
 					? reopenForm(c, a, edit.text, actions)
-					: commentForm(c, a, edit.text, actions)
+					: edit.mode === "attention"
+						? attentionForm(c, a, edit.text, actions)
+						: commentForm(c, a, edit.text, actions)
 			: markActions(
 					c,
 					a,
 					x.armed,
 					actions,
 					away ? { linkTab: x.linkTab, unread: x.unread } : null,
+					x.flags,
 				),
 		// Its comments, at the mark, after what can be done with it (DEC-061).
 		markThreadView(c, a, x.thread, actions),
@@ -5104,6 +5365,10 @@ function markSubline(
 				)
 			: null,
 		pill ? h("span", { class: "pill", "data-status": status }, pill) : null,
+		// Flagged (DEC-087): the sign and the words, its note in the title.
+		a.attention
+			? attentionBadge("Needs attention", attentionLabel(a.attention))
+			: null,
 		status === "open" && last
 			? h(
 					"span",

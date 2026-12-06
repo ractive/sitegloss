@@ -26,6 +26,7 @@ import {
 	validateCase,
 	viewportAt,
 	withAssigned,
+	withAttention,
 	withCaseComment,
 	withCaseCommentText,
 	withChoice,
@@ -87,6 +88,7 @@ import {
 import { type AddImagesDialog, filesOf, openAddImages } from "./add-images.ts";
 import { blurFormsNow, startAi } from "./ai.ts";
 import { aiOpenRefusal, keepsLoaded } from "./ai-open.ts";
+import { flagOffer } from "./attention.ts";
 import { droppedUrls, reuseImages } from "./case-images.ts";
 import { linkFromField } from "./case-link.ts";
 import { closedSaid } from "./closed";
@@ -437,6 +439,7 @@ async function loadInto(
 		const result = await sendToTab(tabId, {
 			type: "case:load",
 			case: c,
+			flags: flagOffer(state.cloud, c.id).offered,
 		}).finally(() => loadsUnderWay--);
 		// Stopped by a clear (Hide, the case closed) or another case's load:
 		// nothing to say, and no marks of this load's are on the page. Still
@@ -586,9 +589,11 @@ async function readMatches(
  */
 async function readLoaded(c: Case, tabId: number): Promise<void> {
 	const hint = followHint();
-	const result = await askTab(tabId, { type: "case:update", case: c }).catch(
-		() => null,
-	);
+	const result = await askTab(tabId, {
+		type: "case:update",
+		case: c,
+		flags: flagOffer(state.cloud, c.id).offered,
+	}).catch(() => null);
 	if (result === null || !showing(c.id) || state.loaded !== undefined) return;
 	update((s) => {
 		s.loaded = {
@@ -2400,7 +2405,9 @@ const actions: Actions = {
 						? a.comment
 						: mode === "resolve"
 							? (a.resolution?.note ?? "")
-							: "",
+							: mode === "attention"
+								? (a.attention?.note ?? "")
+								: "",
 			};
 		});
 	},
@@ -2436,6 +2443,20 @@ const actions: Actions = {
 		void changeMark(c, a, (current, id) => ({
 			// Opened meanwhile: the form stays, and says why.
 			value: withReopen(current, id, { note, refuseOpen: true }, now),
+		}));
+	},
+
+	flagMark(c, a, note) {
+		const now = new Date().toISOString();
+		void changeMark(c, a, (current, id) => ({
+			value: withAttention(current, id, { on: true, note }, now),
+		}));
+	},
+
+	clearFlag(c, a) {
+		const now = new Date().toISOString();
+		void changeMark(c, a, (current, id) => ({
+			value: withAttention(current, id, { on: false }, now),
 		}));
 	},
 
@@ -2898,9 +2919,11 @@ async function redrawLoaded(c: Case): Promise<void> {
 	if (state.overlay?.loadedCase === c.id && state.tab !== undefined)
 		tabs.add(state.tab.id);
 	for (const tabId of tabs) {
-		const result = await askTab(tabId, { type: "case:update", case: c }).catch(
-			() => null,
-		);
+		const result = await askTab(tabId, {
+			type: "case:update",
+			case: c,
+			flags: flagOffer(state.cloud, c.id).offered,
+		}).catch(() => null);
 		if (result === null) continue;
 		update((s) => {
 			if (s.loaded?.caseId === c.id && s.loaded.tabId === tabId)
@@ -3273,7 +3296,13 @@ function answerMark(
 		answer({ ok: true });
 		return false;
 	}
-	const made = markChange(request, new Date().toISOString());
+	// The flag only where the panel offers it (DEC-087): a page drawn
+	// before the server was known to refuse it may still show it.
+	const offer = flagOffer(state.cloud, c.id);
+	const made =
+		request.type === "mark:attention" && !offer.offered
+			? { error: `${offer.why}.` }
+			: markChange(request, new Date().toISOString());
 	if ("error" in made) {
 		answer({ ok: false, error: made.error });
 		return false;

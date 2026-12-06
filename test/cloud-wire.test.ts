@@ -852,3 +852,185 @@ describe("a mark of a newer kind held back from the team (DEC-066)", () => {
 		expect(isClean(c, book)).toBe(true);
 	});
 });
+
+describe("a mark's flag (DEC-087)", () => {
+	const FLAG = { at: NOW, note: "Which one?" };
+	const theirs = {
+		at: NOW,
+		user: { id: "u_dana", name: "Dana Developer" },
+		note: "Which one?",
+	};
+	/** The case synced, then the server's flag on mark 1 known here and in the shadow. */
+	function flaggedThere(): { c: Case; book: CaseBook } {
+		const c = local();
+		const { book } = synced(c);
+		const wire = book.marks["m1"] as string;
+		const there = book.shadow?.marks[wire];
+		if (there === undefined) throw new Error("not synced");
+		there.content.attention = theirs;
+		return {
+			c: {
+				...c,
+				marks: c.marks.map((a) =>
+					a.id === "m1" ? { ...a, attention: theirs } : a,
+				),
+			},
+			book,
+		};
+	}
+	const flagOps = (ops: Op[]) =>
+		ops.filter((op) => op.type === "mark.attention");
+
+	test("a flag set here goes as mark.attention, only to a server that takes it", () => {
+		const c = local();
+		const { book } = synced(c);
+		const flagged: Case = {
+			...c,
+			marks: c.marks.map((a) =>
+				a.id === "m2" ? { ...a, attention: FLAG } : a,
+			),
+		};
+		expect(
+			flagOps(deriveOps(flagged, structuredClone(book), ref, newId).ops),
+		).toEqual([]);
+		const { ops } = deriveOps(flagged, book, ref, newId, undefined, {
+			flags: true,
+		});
+		expect(ops.map((op) => op.type)).toEqual(["mark.attention"]);
+		expect(ops[0]).toMatchObject({
+			markId: book.marks["m2"],
+			on: true,
+			note: "Which one?",
+		});
+		// Taken: nothing waits, though the server's stamp is not here yet.
+		for (const op of ops) applyOp(book, op);
+		expect(
+			deriveOps(flagged, book, ref, newId, undefined, { flags: true }).ops,
+		).toEqual([]);
+		expect(isClean(flagged, book)).toBe(true);
+	});
+
+	test("an edit of another field sends only that field, and the server's flag stays", () => {
+		const { c, book } = flaggedThere();
+		const edited = withComment(c, "m1", "Sharper", NOW);
+		const { ops } = deriveOps(edited, book, ref, newId, undefined, {
+			flags: true,
+		});
+		expect(ops.map((op) => op.type)).toEqual(["mark.patch"]);
+		expect(ops[0]).not.toHaveProperty("attention");
+		const wire = book.marks["m1"] as string;
+		const before = book.shadow?.marks[wire]?.content;
+		const merged = mergeContent(markContent(edited.marks[0] as Mark), before, {
+			...(before as ReturnType<typeof markContent>),
+			comment: "comment 1",
+		});
+		expect(merged.attention).toEqual(theirs);
+		expect(merged.comment).toBe("Sharper");
+	});
+
+	test("the server's copy read whole keeps its flag; one flagged there meanwhile comes in, stamp and all", () => {
+		const c = local();
+		const incoming = { ...markContent(c.marks[0] as Mark), attention: theirs };
+		// Nothing known here: the server's.
+		expect(
+			mergeContent(markContent(c.marks[0] as Mark), undefined, incoming)
+				.attention,
+		).toEqual(theirs);
+		// Not changed here since: the server's.
+		const before = markContent(c.marks[0] as Mark);
+		expect(
+			mergeContent(markContent(c.marks[0] as Mark), before, incoming).attention,
+		).toEqual(theirs);
+	});
+
+	test("a conflict: what changed here stays, field by field, the flag on its own", () => {
+		const { c } = flaggedThere();
+		const before = markContent(c.marks[0] as Mark);
+		// Cleared here, the comment changed there: both.
+		const cleared = { ...before, attention: null };
+		const fromServer = { ...before, comment: "Theirs" };
+		const merged = mergeContent(cleared, before, fromServer);
+		expect(merged.attention).toBeNull();
+		expect(merged.comment).toBe("Theirs");
+		// The comment changed here, the flag's note there: both.
+		const mine = { ...before, comment: "Mine" };
+		const renoted = {
+			...before,
+			attention: { ...theirs, note: "Footer too?" },
+		};
+		const both = mergeContent(mine, before, renoted);
+		expect(both.comment).toBe("Mine");
+		expect(both.attention?.note).toBe("Footer too?");
+	});
+
+	test("settling a mark or closing the case clears the flag there by itself: no clear is sent", () => {
+		const { c, book } = flaggedThere();
+		const settled: Case = {
+			...c,
+			marks: c.marks.map((a) =>
+				a.id === "m1"
+					? (() => {
+							const { attention: _f, ...rest } = a;
+							return {
+								...rest,
+								resolution: { kind: "fixed" as const, at: NOW },
+							};
+						})()
+					: a,
+			),
+		};
+		const first = deriveOps(
+			settled,
+			structuredClone(book),
+			ref,
+			newId,
+			undefined,
+			{
+				flags: true,
+			},
+		).ops;
+		expect(first.map((op) => op.type)).toEqual(["mark.patch"]);
+		// The shadow follows the server: nothing waits after it.
+		const after = structuredClone(book);
+		for (const op of first) applyOp(after, op);
+		expect(isClean(settled, after)).toBe(true);
+		const closed: Case = {
+			...c,
+			closed: { at: NOW },
+			marks: c.marks.map(({ attention: _f, ...a }) => a),
+		};
+		const ops = deriveOps(
+			closed,
+			structuredClone(book),
+			ref,
+			newId,
+			undefined,
+			{
+				flags: true,
+			},
+		).ops;
+		expect(ops.map((op) => op.type)).toEqual(["case.close"]);
+		// Cleared by hand: the clear goes.
+		const unflagged: Case = {
+			...c,
+			marks: c.marks.map(({ attention: _f, ...a }) => a),
+		};
+		const clear = deriveOps(unflagged, book, ref, newId, undefined, {
+			flags: true,
+		}).ops;
+		expect(clear).toEqual([
+			expect.objectContaining({ type: "mark.attention", on: false }),
+		]);
+	});
+
+	test("a shadow from before the flag reads as none: nothing is sent for it", () => {
+		const c = local();
+		const { book } = synced(c);
+		for (const m of Object.values(book.shadow?.marks ?? {}))
+			delete (m.content as { attention?: unknown }).attention;
+		expect(
+			deriveOps(c, book, ref, newId, undefined, { flags: true }).ops,
+		).toEqual([]);
+		expect(isClean(c, book)).toBe(true);
+	});
+});

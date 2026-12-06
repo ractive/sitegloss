@@ -902,11 +902,17 @@ describe("a loaded mark's pin clicked on the page (DEC-027)", () => {
 	test("the commands are the panel's for the mark's status", async () => {
 		const c = await loaded();
 		overlay.onPick?.(1);
-		expect(commands()).toEqual(["Resolve…"]);
+		// Needs attention… where the mark may be flagged (DEC-087).
+		expect(commands()).toEqual(["Resolve…", "Needs attention…"]);
 		reviewer.clear();
 		await reviewer.load(settledAs(c, "fixed"));
 		overlay.onPick?.(1);
-		expect(commands()).toEqual(["Verify", "Reopen…", "Change…"]);
+		expect(commands()).toEqual([
+			"Verify",
+			"Reopen…",
+			"Change…",
+			"Needs attention…",
+		]);
 		reviewer.clear();
 		await reviewer.load(settledAs(c, "fixed", { verified: { at: "x" } }));
 		overlay.onPick?.(1);
@@ -918,6 +924,41 @@ describe("a loaded mark's pin clicked on the page (DEC-027)", () => {
 		// Delete mark and Done are there for every status.
 		expect(button("mark-delete")).not.toBeNull();
 		expect(button("mark-done")).not.toBeNull();
+	});
+
+	test("the flag (DEC-087): Needs attention… asks with its note, a flagged mark offers Clear flag, and none where the panel says the server does not take it", async () => {
+		const c = await loaded();
+		overlay.onPick?.(1);
+		button("mark-attention").click();
+		await settled();
+		const note = textField(overlay.popover);
+		note.value = "Which button?";
+		button("mark-attention-done").click();
+		await settled();
+		expect(asked.at(-1)).toMatchObject({
+			type: "mark:attention",
+			caseId: c.id,
+			markId: "m1",
+			on: true,
+			note: "Which button?",
+		});
+		reviewer.clear();
+		const flagged = {
+			...c,
+			marks: c.marks.map((a) => ({ ...a, attention: { at: "x" } })),
+		};
+		await reviewer.load(flagged);
+		overlay.onPick?.(1);
+		expect(commands()).toEqual(["Resolve…", "Clear flag"]);
+		button("mark-clear-flag").click();
+		await settled();
+		expect(asked.at(-1)).toMatchObject({ type: "mark:attention", on: false });
+		reviewer.clear();
+		reviewer.flags = false;
+		await reviewer.load(flagged);
+		overlay.onPick?.(1);
+		expect(commands()).toEqual(["Resolve…"]);
+		reviewer.flags = true;
 	});
 
 	test("Resolve…: the four ways and a note; Save settles the mark and the popover goes", async () => {
@@ -969,7 +1010,7 @@ describe("a loaded mark's pin clicked on the page (DEC-027)", () => {
 		expect(overlay.popover.querySelector(".choices")).not.toBeNull();
 		button("mark-back").click();
 		expect(field().value).toBe("Much too pale");
-		expect(commands()).toEqual(["Resolve…"]);
+		expect(commands()).toEqual(["Resolve…", "Needs attention…"]);
 		// Stored already: Done asks nothing more.
 		const before = asked.length;
 		button("mark-done").click();
@@ -1073,7 +1114,12 @@ describe("a loaded mark's pin clicked on the page (DEC-027)", () => {
 		// Being typed here while the panel resolves the mark: the text stays.
 		field().value = "Typing";
 		await reviewer.update(settledAs(edited, "fixed"));
-		expect(commands()).toEqual(["Verify", "Reopen…", "Change…"]);
+		expect(commands()).toEqual([
+			"Verify",
+			"Reopen…",
+			"Change…",
+			"Needs attention…",
+		]);
 		expect(field().value).toBe("Typing");
 		expect(overlay.popover.querySelector(".state")?.textContent).toBe(
 			"Fixed, to verify",

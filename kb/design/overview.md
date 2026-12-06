@@ -323,6 +323,7 @@ loading is searched for again.
 | `add_mark` | Adds a comment on an element (by CSS selector) to a case | yes |
 | `set_summary` | Writes the case's summary for the developer (stored as `verdict`, DEC-019) | yes |
 | `set_mark_status` | Sets one or more marks (`marks`; the one `mark` of before still works) fixed (to verify), verified (only a fixed mark, and only when the user says so), won't fix or can't reproduce, or opens them again with a note, which records a reopen (DEC-023, DEC-081); each mark on its own | yes |
+| `set_mark_attention` | Flags a mark as needing a person's attention with a note, or clears the flag; the server's tool, rules and words (DEC-087) | yes |
 | `list_comments` | The case's thread, or one mark's comments, oldest first, 50 at a time (`before` a comment's id, or `offset`) | no |
 | `add_comment`, `edit_comment`, `delete_comment` | The thread (DEC-046): what an AI app did, found out or asks, on the case or one mark; it changes only its own | yes |
 | `set_case_status`, `assign_case` | Closes or reopens a case; assigns a team's case (DEC-071) | yes |

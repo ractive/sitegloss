@@ -126,6 +126,33 @@ describe("export", () => {
 		).toEqual(c);
 	});
 
+	test("a mark's flag stays out of the file, as the server's file has none; a case put in place of one here keeps the flags it had (DEC-087)", async () => {
+		const { store, c } = await stored();
+		const flag = { at: "2026-11-20T09:00:00Z", note: "Which button?" };
+		const flagged: Case = {
+			...c,
+			marks: c.marks.map((a) =>
+				a.number === 1 ? { ...a, attention: flag } : a,
+			),
+		};
+		await putCase(store, flagged);
+		const zip = await exportCase(store, flagged);
+		const json = JSON.parse(
+			new TextDecoder().decode((await readZip(zip)).get("case.json")),
+		);
+		expect(json.marks.some((a: object) => "attention" in a)).toBe(false);
+		expect(caseMarkdown(flagged)).not.toContain("Which button?");
+		// In place of the case here: its flag stays; as a copy, or elsewhere: none.
+		const back = await importCase(store, zip);
+		expect(back.marks[0]?.attention).toEqual(flag);
+		const elsewhere = await importCase(new MemoryStore(), zip);
+		expect(elsewhere.marks[0]?.attention).toBeUndefined();
+		const copy = await storeImport(store, await readExport(zip), {
+			copy: true,
+		});
+		expect(copy.marks[0]?.attention).toBeUndefined();
+	});
+
 	test("case.md lists the marks and keeps page text from breaking out", async () => {
 		const { c } = await stored();
 		const md = caseMarkdown(c);

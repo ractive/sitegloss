@@ -16,7 +16,9 @@
  * space, the page (`p` and its number, the case's pages numbered from 1;
  * `p?` when the case does not list it), a space, the kind (the shape's kind,
  * or `highlight` and the selected text). Then the facts, each after the
- * separator ` · ` (a space, U+00B7 MIDDLE DOT, a space), in this order: one
+ * separator ` · ` (a space, U+00B7 MIDDLE DOT, a space), in this order: the
+ * flag when the mark needs attention (`needs attention`, then a space and its
+ * note quoted whole when it has one; left out when not flagged, DEC-087), one
  * fact about the element (`elementFact`), the images a person added (left out
  * when none), the comments on the mark (left out when none), and last the
  * mark's own comment, always there. The comment is people's text: it is never
@@ -87,6 +89,8 @@ export interface OverviewMark {
 	} | null;
 	highlight?: { text: string };
 	images?: readonly unknown[];
+	/** Set while the mark is flagged as needing attention (DEC-087). */
+	attention?: { note?: string } | null;
 }
 
 /** What the overview reads of a case: the server's `CaseDetail`, in part. */
@@ -149,6 +153,12 @@ export function overviewCase(c: Case): OverviewCase {
 				? {}
 				: { highlight: { text: a.highlight.text } }),
 			...(a.images === undefined ? {} : { images: a.images }),
+			...(a.attention === undefined
+				? {}
+				: {
+						attention:
+							a.attention.note === undefined ? {} : { note: a.attention.note },
+					}),
 		})),
 		comments: (c.comments ?? []).map((k) => ({ markId: k.mark ?? null })),
 	};
@@ -257,8 +267,14 @@ export function markLine(found: OverviewCase, mark: OverviewMark): string {
 		: word(mark.shape.kind);
 	const facts = [
 		`#${mark.number} ${mark.status} ${page === null ? "p?" : `p${page}`} ${kind}`,
-		elementFact(mark.element),
 	];
+	if (mark.attention)
+		facts.push(
+			mark.attention.note
+				? `needs attention ${quote(mark.attention.note)}`
+				: "needs attention",
+		);
+	facts.push(elementFact(mark.element));
 	const images = mark.images?.length ?? 0;
 	if (images > 0) facts.push(plural(images, "added image"));
 	const comments = found.comments.filter(

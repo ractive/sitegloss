@@ -6,6 +6,7 @@
 import { sha256Hex } from "../sha256.ts";
 import { cleanLink } from "./edits.ts";
 import {
+	type Attention,
 	addedImage,
 	CASE_FORMAT,
 	type Case,
@@ -20,6 +21,7 @@ import {
 	isKindName,
 	LANGUAGE,
 	lookOf,
+	MAX_ATTENTION_NOTE,
 	MAX_CASE_COMMENT,
 	MAX_CASE_COMMENTS,
 	MAX_COMMENT,
@@ -299,6 +301,7 @@ const MARK_KEYS = new Set([
 	"commentBy",
 	"via",
 	"highlight",
+	"attention",
 ]);
 
 /** A case's fields this version does not know (DEC-066), for code that rebuilds a case from its named fields. */
@@ -455,6 +458,9 @@ export function validateCase(value: unknown): Case {
 			...(a["commentBy"] === undefined
 				? {}
 				: { commentBy: stampOf(a["commentBy"], `${p}.commentBy`) }),
+			...(a["attention"] === undefined
+				? {}
+				: { attention: attentionOf(a["attention"], `${p}.attention`) }),
 			...(a["via"] === undefined
 				? {}
 				: {
@@ -575,6 +581,17 @@ function stampOf(value: unknown, path: string): Stamp {
 		at: str(o["at"], `${path}.at`, 64),
 		...userOf(o["user"], `${path}.user`),
 		...appOf(o["app"], `${path}.app`),
+	};
+}
+
+/** A mark's "needs attention" flag (DEC-087): a stamp, and the note why. */
+function attentionOf(value: unknown, path: string): Attention {
+	const note = obj(value, path)["note"];
+	return {
+		...stampOf(value, path),
+		...(note === undefined
+			? {}
+			: { note: str(note, `${path}.note`, MAX_ATTENTION_NOTE) }),
 	};
 }
 

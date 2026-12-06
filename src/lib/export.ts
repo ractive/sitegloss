@@ -4,6 +4,7 @@
  */
 
 import {
+	type Attention,
 	type Case,
 	type CaseComment,
 	CaseError,
@@ -15,6 +16,8 @@ import {
 	MAX_MARKS,
 	MAX_SHOTS,
 	MAX_TITLE,
+	markKey,
+	mayFlag,
 	newId,
 	plainUrl,
 	shapeOut,
@@ -105,7 +108,12 @@ function withoutSyncNotes(c: Case): Case {
 	return {
 		...rest,
 		// Images held back are this browser's too (DEC-058): not in a file.
-		marks: rest.marks.map(({ via: _a, heldImages: _h, ...a }) => a),
+		// Nor a mark's "needs attention" flag (DEC-087): a question waiting
+		// now, which a copy of an earlier moment would bring back answered or
+		// not; the server's case file has none either.
+		marks: rest.marks.map(
+			({ via: _a, heldImages: _h, attention: _f, ...a }) => a,
+		),
 	};
 }
 
@@ -501,6 +509,13 @@ export async function storeImport(
 	const existing = options.copy
 		? undefined
 		: await store.getCase(parsed.case.id);
+	const flagsHere = new Map(
+		(existing?.marks ?? []).flatMap((a) =>
+			a.attention === undefined || existing === undefined
+				? []
+				: [[markKey(existing, a), a.attention] as const],
+		),
+	);
 	const c: Case = withPagesAgreed({
 		...fromFile,
 		...(options.copy
@@ -554,44 +569,61 @@ export async function storeImport(
 			};
 		}),
 		// The app that made a mark is the server's record, which a file only
-		// claims (DEC-046): it would be sent as the app's doing.
-		marks: parsed.case.marks.map(({ createdVia: _cv, ...a }) => ({
-			...a,
-			// An image keeps the file's time and names nobody (DEC-058): who
-			// added it is only what the file claims.
-			...(a.images === undefined
-				? {}
-				: {
-						images: a.images.map((x) => ({
-							...x,
-							added: { at: x.added.at, imported: true as const },
-						})),
-					}),
-			// Who set a status and when is what the file says (DEC-023).
-			...(a.resolution === undefined
-				? {}
-				: { resolution: importedResolution(a.resolution) }),
-			...(a.reopens === undefined
-				? {}
-				: {
-						reopens: a.reopens.map((r) => ({
-							...r,
-							was: importedResolution(r.was),
-							imported: true as const,
-						})),
-					}),
-		})),
+		// claims (DEC-046): it would be sent as the app's doing. A flag is
+		// never a file's (DEC-087): a case put in place of one here keeps the
+		// flags its marks had here, where they may still be flagged.
+		marks: parsed.case.marks.map(
+			({ createdVia: _cv, attention: _f, ...a }) => ({
+				...a,
+				...((): { attention?: Attention } => {
+					const f = flagsHere.get(markKey(parsed.case, a));
+					return f === undefined ? {} : { attention: f };
+				})(),
+				// An image keeps the file's time and names nobody (DEC-058): who
+				// added it is only what the file claims.
+				...(a.images === undefined
+					? {}
+					: {
+							images: a.images.map((x) => ({
+								...x,
+								added: { at: x.added.at, imported: true as const },
+							})),
+						}),
+				// Who set a status and when is what the file says (DEC-023).
+				...(a.resolution === undefined
+					? {}
+					: { resolution: importedResolution(a.resolution) }),
+				...(a.reopens === undefined
+					? {}
+					: {
+							reopens: a.reopens.map((r) => ({
+								...r,
+								was: importedResolution(r.was),
+								imported: true as const,
+							})),
+						}),
+			}),
+		),
 		importedAt: (options.now ?? new Date()).toISOString(),
 	});
+	// A flag kept stays only where the mark may still be flagged (DEC-087).
+	const flagged: Case = {
+		...c,
+		marks: c.marks.map((a) => {
+			if (a.attention === undefined || mayFlag(c, a)) return a;
+			const { attention: _f, ...rest } = a;
+			return rest;
+		}),
+	};
 	// A comment kept from here about a mark the file does not have: about a
 	// deleted mark.
-	const live = new Set(c.marks.map((a) => a.id));
+	const live = new Set(flagged.marks.map((a) => a.id));
 	const value: Case =
-		c.comments === undefined
-			? c
+		flagged.comments === undefined
+			? flagged
 			: {
-					...c,
-					comments: c.comments.map(({ mark, ...k }) =>
+					...flagged,
+					comments: flagged.comments.map(({ mark, ...k }) =>
 						mark === undefined || live.has(mark)
 							? { ...k, ...(mark === undefined ? {} : { mark }) }
 							: { ...k, markGone: true as const },

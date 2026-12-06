@@ -12,12 +12,13 @@
  * is which here.
  */
 
-import type { CaseComment, ImageAdded } from "../case.ts";
+import type { Attention, CaseComment, ImageAdded } from "../case.ts";
 import type { Kv } from "../kv.ts";
 import type {
 	ImageRef,
 	Member,
 	Op,
+	OpType,
 	Team,
 	WireReopen,
 	WireResolution,
@@ -51,6 +52,12 @@ export const KEYS = {
 	 * panel and the AI app's tools, so the menu works offline too.
 	 */
 	members: "members",
+	/**
+	 * The operations the server takes (DEC-087, `ServerOps`): read by the
+	 * engine, the panel and the AI app's tools, which offer a mark's flag
+	 * only where the server takes `mark.attention`.
+	 */
+	ops: "ops",
 } as const;
 
 /** What a case's book is kept under, before the case's id. */
@@ -129,6 +136,25 @@ export interface TeamMembers {
 	at: number;
 }
 
+/**
+ * The operation types the server's API document listed (DEC-087), and when
+ * (ms). `types` null: it has no document, or one that lists none.
+ */
+export interface ServerOps {
+	types: string[] | null;
+	at: number;
+}
+
+/**
+ * Whether the server, as last read, takes operations of `type` (DEC-087).
+ * Not read yet, or a server from before: no. A server that does not take an
+ * operation refuses the request it is in.
+ */
+export function serverTakes(value: unknown, type: OpType): boolean {
+	const stored = value as ServerOps | undefined;
+	return Array.isArray(stored?.types) && stored.types.includes(type);
+}
+
 /** The members of the team `teamId`, as stored; none: not known. */
 export function membersOf(
 	value: unknown,
@@ -193,6 +219,13 @@ export interface MarkContent {
 	 * reads as none for what is sent and removes nothing here.
 	 */
 	images?: ContentImage[];
+	/**
+	 * Its "needs attention" flag (DEC-087), as the server has it, or as this
+	 * device has it; `null`: not flagged. Absent: a shadow written before
+	 * the flag, which reads as none. Only whether it is set and its note
+	 * are compared (`sameFlag`): who and when are the server's to stamp.
+	 */
+	attention?: Attention | null;
 }
 
 /**

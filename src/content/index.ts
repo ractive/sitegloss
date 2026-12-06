@@ -346,6 +346,7 @@ function start(): void {
 						sendResponse({ error: activity.busy, busy: true });
 						break;
 					}
+					reviewer.flags = message.flags !== false;
 					reviewer.load(message.case).then(
 						(result) => {
 							// A toolbar adding to the case: the loaded marks draw its own.
@@ -371,6 +372,8 @@ function start(): void {
 						.then(sendResponse, () => sendResponse(null));
 					return true; // answers asynchronously
 				case "case:update":
+					if (reviewer.caseId === message.case.id)
+						reviewer.flags = message.flags !== false;
 					reviewer.update(message.case).then(
 						(result) => {
 							adder.caseChanged(

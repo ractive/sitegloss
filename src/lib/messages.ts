@@ -58,7 +58,15 @@ export type ContentRequest =
 	 * together both answer the newer one's result; one stopped by a clear or
 	 * by another case's load answers `LoadReplacedAnswer`, which is no error.
 	 */
-	| { type: "case:load"; case: Case }
+	| {
+			type: "case:load";
+			case: Case;
+			/**
+			 * Whether the mark's popover offers the flag's commands (DEC-087):
+			 * not where the team's server does not take the flag. Absent: yes.
+			 */
+			flags?: boolean;
+	  }
 	/**
 	 * Scroll to one mark's element, or to another candidate
 	 * (`MarkMatch`, or `{ error }` while the page is busy).
@@ -81,7 +89,7 @@ export type ContentRequest =
 	 * The loaded case changed: draw its marks as they are now, keeping the
 	 * candidates chosen (`LoadResult`, or `null` where another case is loaded).
 	 */
-	| { type: "case:update"; case: Case }
+	| { type: "case:update"; case: Case; flags?: boolean }
 	/**
 	 * What the loaded case's marks are at on the page as it is now
 	 * (`LoadResult`, or `null` where another case is loaded): after the address
@@ -381,12 +389,18 @@ export interface ImagesForAnswer {
 export const IMAGES_FOR_KEY = "sitegloss.imagesFor";
 
 /** What the side panel is asked to open for a mark of the page. */
-export type PanelMarkWhat = "images" | "comment" | "resolve" | "reopen";
+export type PanelMarkWhat =
+	| "images"
+	| "comment"
+	| "resolve"
+	| "reopen"
+	| "attention";
 export const PANEL_MARK_WHAT: readonly PanelMarkWhat[] = [
 	"images",
 	"comment",
 	"resolve",
 	"reopen",
+	"attention",
 ];
 
 /** What `IMAGES_FOR_KEY` holds: the mark of which case, from which tab, when. */
@@ -671,6 +685,14 @@ export type MarkRequest = (
 	| { type: "mark:verify"; caseId: string; markId: string }
 	/** Reopen…: with what is still wrong, which the panel requires. */
 	| { type: "mark:reopen"; caseId: string; markId: string; note: string }
+	/** Needs attention… (`on`, with its note) or Clear flag (DEC-087). */
+	| {
+			type: "mark:attention";
+			caseId: string;
+			markId: string;
+			on: boolean;
+			note: string;
+	  }
 	/**
 	 * "Add another image…" (DEC-058): the panel opens its dialog for the
 	 * mark. The page asks only; no picture ever passes through it.
@@ -694,6 +716,7 @@ const MARK_REQUESTS: ReadonlySet<string> = new Set<MarkRequest["type"]>([
 	"mark:resolve",
 	"mark:verify",
 	"mark:reopen",
+	"mark:attention",
 	"mark:add-image",
 ]);
 
@@ -720,6 +743,8 @@ export function isMarkRequest(message: unknown): message is MarkRequest {
 		typeof m["markId"] === "string" &&
 		(m["type"] !== "mark:comment" || typeof m["text"] === "string") &&
 		(m["type"] !== "mark:reopen" || typeof m["note"] === "string") &&
+		(m["type"] !== "mark:attention" ||
+			(typeof m["on"] === "boolean" && typeof m["note"] === "string")) &&
 		(m["type"] !== "mark:resolve" ||
 			(typeof m["note"] === "string" &&
 				RESOLVE_CHOICES.includes(m["kind"] as ResolveChoice)))
