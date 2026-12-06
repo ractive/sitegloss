@@ -5433,73 +5433,99 @@ with their pictures in one call through either connection.
 
 ## DEC-087: A mark's "needs attention" flag, as the server's (draft, 5 December 2026)
 
-2026-12-05. sitegloss.dev added the flag (its DEC-058, pull request 94): a mark's optional
-`attention` (who flagged it, when, a note of at most 2,000 characters), the operation
-`mark.attention { markId, on, note?, via? }` and the MCP tool `set_mark_attention`. The
-extension keeps, shows, sets and syncs it the same way, and offers it to an AI app.
+2026-12-05, review fixes 2026-12-06. sitegloss.dev added the flag (its DEC-058, pull request
+94): a mark's optional `attention` (who flagged it, when, a note of at most 2,000 characters),
+the operation `mark.attention { markId, on, note?, via? }` and the MCP tool
+`set_mark_attention`. The extension keeps, shows, sets and syncs it the same way, and offers it
+to an AI app.
 
-- **Kept on the mark.** `Mark.attention` (`Attention`: a stamp, and the note); absent: not
-  flagged. `validateCase` checks it; the store keeps it.
+- **Kept on the mark.** `Mark.attention` (`Attention`: a stamp, the note, and `userGone` when the
+  server's flag names nobody: the account is gone); absent: not flagged. `validateCase` checks
+  it; the store keeps it.
 - **The server's rules, here first** (`withAttention`, `edits.ts`): only an open mark or a fixed
   one (to verify) of an open case is flagged (`mayFlag`); otherwise a `CaseError` in the
   server's words. Clearing works on any mark; clearing one not flagged changes nothing;
   flagging again replaces the note. A new resolution (fixed, wontfix, cantreproduce) or a
   verification clears it (`withResolution`, `withChoice`, `withVerified`); a note changed with
   the same status, or a reopen, does not; closing the case clears every mark's
-  (`withClosed`), and opening it again brings none back; deleting a mark takes it. So the
-  panel is right before the server answers; the server's copy, read back, wins.
-- **The wire** (`wire.ts`). A mark's content carries `attention` (`MarkContent`, the shadow);
-  only whether it is set and its note are compared (`sameFlag`): who and when are the
-  server's stamp. A difference is one `mark.attention` after the mark's patch (`attentionOp`),
-  on: with the note and the AI app that set it through this browser (`via`), off: none. Not sent
+  (`withClosed`), and opening it again brings none back; deleting a mark takes it.
+- **The server's answer wins.** After a merge, a mark settled there or a case closed there keeps
+  no flag set here (`withoutUnflaggable`); `deriveOps` never sends `on: true` for a mark
+  `mayFlag` refuses. A flag the server refuses by its rules (`invalid`: the mark was settled or
+  the case closed meanwhile, also from a replayed offline queue) is dropped here, while it is
+  still the one sent, and said once among the status's notes ("Mark 1 was resolved meanwhile:
+  its flag was not set."; "The case was closed meanwhile: the flag of mark 1 was not set."); it
+  is not held as a refusal that comes back on every run.
+- **The wire** (`wire.ts`). A mark's content carries `attention` (`MarkContent`, the shadow,
+  with the server's stamp); a shadow from before the flag reads as none. Only whether it is
+  set and its note are compared (`sameFlag`). A difference is one `mark.attention` after the
+  mark's patch (`attentionOp`), on: with the note and the AI app that set it through this
+  browser (`via`; a flag the server stamped is never sent as an app's), off: none. Not sent
   when the server clears it by itself: the patch settles the mark (`settles`) or the run closes
   the case; `applyOp` clears the shadow's flag then, as the server does. A new mark made with a
-  flag here gets its `mark.attention` right after its `mark.create`. The merge takes the flag on
-  its own, as it takes the comment and the status: changed here since the shadow, it stays and
-  goes; else the server's, stamp and all. An edit of another field sends only that field; a
-  shadow from before the flag reads as none. Who and when here are this browser's until the
-  server's copy comes back.
+  flag here gets its `mark.attention` right after its `mark.create`. The merge takes the flag
+  on its own (`mergeFlag`): changed here since the shadow, it stays and goes; else the
+  server's, stamp and all. But a clear here yields to a newer flag there (`newerThere`: the
+  server's stamp is not the one cleared here), and before a clear goes the engine reads the
+  case and leaves out the clears the server's flag outran (`#newerFlags`): someone's later
+  question is not dropped unread. A flag sent from here and not read back (stamp not known
+  yet) is this device's own.
 - **The gate** (`serverTakes`, `book.ts`): production ran an older build that refuses a request
   holding an operation it does not know, whole. The engine reads the server's API document,
-  `GET /api/v1/openapi.json` (served since the server's first build, without a sign-in), with
-  each run when what it has is older than `ACCOUNT_FRESH_MS` (ten minutes), and keeps the
-  types in `components.schemas.Op.oneOf[].properties.type.const` (`opTypesIn`) under
-  `KEYS.ops`, per server. Only where that list has `mark.attention` does `deriveOps` (`flags`)
-  make the operation. The panel (`PanelState.cloud.flags`), the page's popover (`flags` with
-  `case:load` and `case:update`) and the AI app's tools (`HandOver.flags`) read the same
-  record. A flag that waits is held, not refused: once the server takes it, it goes (the idle
-  key of a held case includes the gate). The permission is the server's: `comment:create`.
+  `GET /api/v1/openapi.json` (served since the server's first build, without a sign-in), in a
+  run when what it has is older than `ACCOUNT_FRESH_MS` (ten minutes) or dated ahead of the
+  clock, and keeps the types in `components.schemas.Op.oneOf[].properties.type.const`
+  (`opTypesIn`) under `KEYS.ops`, per server. A failed read is kept as such (`failed`, what was
+  known before stays) and not tried again before the same while; until one read worked the
+  gate is "not known" (`serverOpsKnown`). Only where the list has `mark.attention` does
+  `deriveOps` (`flags`) make the operation. A flag set or cleared while it does not is counted
+  (`flagsWaiting`): the case is not clean, is said to wait in the status, and its idle record
+  carries the gate in its key, so it goes in the first run after the gate opens, with nothing
+  else changed. A request the server refuses with 400 while it holds a `mark.attention` (a
+  server rolled back since the gate was read) makes the engine read the document again at
+  once; if the operation is gone, the rest goes without the flags, which wait. Once the gate is
+  on for a team (and once for this build on a server that has it), each of the team's cases is
+  read whole once (`#readFlagsOnce`, as `#readHandOverOnce` for the hand-over, `KEYS.flagsRead`):
+  a build before read past the flags. A gate that turns off forgets that, so a server that
+  takes the flag again is read again. The permission is the server's: `comment:create`.
   Considered and not taken: a version (the API has none), the members' list (it says
   assignees, not this), and trying the operation (a refusal would take the rest of the request
   with it).
+- **Where it is offered** (`flagOfferOf`, `lib/flag-offer.ts`), one rule for the panel, the
+  page's popover and the tools: on a case of this browser always; on a team's case where the
+  gate is known and on, and the role may comment. Where it is not, the panel and the popover
+  leave the commands out (no dead button on every mark); a flag set here and not stamped by the
+  server (`flagOfHere`) keeps its Clear flag whatever the gate says, as nothing of it was sent.
+  The panel tells the page again when the offer changes; `flagMark` and a page's request check
+  it themselves.
 - **The panel** (`view.ts`, `attention.ts`), in the web app's look: the filled signal-yellow
   sign with the dark "!" (`#ffd60a`, edge `#a87900`, the same in both schemes) and "Needs
   attention" in the pale yellow badge (30 % of the yellow on the paper, the warning's text:
   6.7:1 light, 4.8:1 dark) in the mark's second line, the note in its title. The flagged row
   has the pale yellow ground and a 3 px bar of the yellow (20 / 30 / 44 % light, 11 / 17 / 25 %
   dark for the row, hovered, open; the text at least 8.9:1, the secondary text 5.4:1). The
-  opened mark says "Flagged <when> by <who>", the note whole, and Clear flag; "Needs
+  opened mark says "Flagged <when> by <who>" (by "someone no longer on Sitegloss" where the
+  account is gone), the note whole, and Clear flag; the badge stays in the row. "Needs
   attention…" stands among an open or fixed mark's buttons, its form a note and Flag. The
   status chips have "Needs attention N" while a mark is flagged, a filter like the others
   (`MarkGroup`). A case's card has "N need(s) attention" among its counts and in its name;
-  My cases has the sign and the number of flagged marks in the user's open cases. In a team's
-  case on a server that does not take the flag, the two buttons are off, titled "The team's
-  server does not take this flag yet: ask in a comment on the mark instead"; a role without
-  `comment:create` the same, with its own words.
+  My cases has the sign and the number of flagged marks in the user's open cases.
 - **The page's popover** has Needs attention… (a form: the note, Flag) and Clear flag beside
-  the status's commands, through `mark:attention` to the panel, which refuses it where it does
-  not offer it.
+  the status's commands where the panel offers them, through `mark:attention` to the panel,
+  which refuses it in words where it does not (`flagRefusal`).
 - **The AI app** (`tools.ts`): `set_mark_attention` with the server's name, input
   (`caseId`, `mark`, `on`, `note`), annotations and description (where the flag stands out:
   "Sitegloss's side panel, the web app and the overview"), through the same question as the
   other changes (the mark named, "Flag it as needing attention, note: …" or "Clear its flag.",
   a refusal said before the answer, "It syncs with the team"); only through the relay, as a
-  status. `get_case` says "Needing attention: #n, …" after the counts; `get_mark` the server's
-  sentence ("Needs attention: flagged by … at …, note: …"); `list_marks`' and `get_case`'s
-  lines carry `needs attention "<note>"` (`overview.ts`, held to the vector
-  `test/mark-overview.json`). The instructions ask to flag an unclear mark. The text for an AI
-  app (`test/agent-instructions.json`) keeps the server's "if you have that tool": the texts are
-  held byte for byte, and an older extension has no such tool.
+  status. A refusal says why: the server not asked yet, the server not taking the flag, or the
+  role. `get_case` says "Needing attention: #n, …" after the counts; `get_mark` the server's
+  sentence ("Needs attention: flagged by … at …, note: …", "someone no longer on Sitegloss"
+  where the account is gone); `list_marks`' and `get_case`'s lines carry `needs attention
+  "<note>"` (`overview.ts`, held to the vector `test/mark-overview.json`). The instructions ask
+  to flag an unclear mark. The text for an AI app (`test/agent-instructions.json`) keeps the
+  server's "if you have that tool": the texts are held byte for byte, and an older extension
+  has no such tool. `load_case` tells the page the same offer as the panel.
 - **Cases in no team**: the same rules, stamped as a status set here is (the time, the AI app
   that set it).
 - **Export and import.** A file carries no flag, as the server's case file (`test/case-file.json`)
@@ -5511,4 +5537,6 @@ extension keeps, shows, sets and syncs it the same way, and offers it to an AI a
 - Not in it: a filter by flag in `list_marks`, the case list and `list_cases`, as on the server
   (its DEC-058's "not yet"); the flag on the page's pins; an end-to-end test (the panel's row,
   form and filter are unit tests on happy-dom; the sync on the fake server, which keeps the
-  server's rules and refuses the operation whole as an older server does).
+  server's rules and refuses the operation whole as an older server does). A flag dropped by a
+  merge (settled or closed there before this device sent it) goes without a note; only a
+  refusal is said.

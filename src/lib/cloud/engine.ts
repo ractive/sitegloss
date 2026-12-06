@@ -34,6 +34,7 @@ import { type CaseStore, DELETED_KEPT_MS, type StoredImage } from "../store.ts";
 import {
 	type Api,
 	ApiFailure,
+	type CaseDetail,
 	type Changes,
 	type ImageRef,
 	MAX_IMAGE_BYTES,
@@ -42,6 +43,7 @@ import {
 	type Me,
 	type Member,
 	type Op,
+	type OpOf,
 	type OpResult,
 	type OpType,
 	SMALL_PAGE,
@@ -79,6 +81,7 @@ import {
 	applyOp,
 	appOut,
 	carryVia,
+	contentIn,
 	cutKey,
 	deriveOps,
 	differing,
@@ -88,6 +91,7 @@ import {
 	mergeCase,
 	NeedsImage,
 	newCaseOf,
+	newerThere,
 	opKey,
 	relink,
 	renumber,
@@ -310,6 +314,17 @@ const blocks = (mark: Reread): boolean => mark.why !== "failed";
 
 /** The most books from before DEC-071 read again in one run (`#readHandOverOnce`). */
 export const HAND_OVER_READS = 25;
+
+/** What `#post` answers for a flag a server no longer takes (DEC-087): it waits, unsaid. */
+const FLAG_WAITS = "sitegloss:flag-waits";
+
+/** A flag the server refused by its rules (DEC-087), by the mark's id there. */
+interface FlagRefused {
+	markId: string;
+	note: string;
+	/** The case was closed (else the mark was settled). */
+	closed: boolean;
+}
 
 /** The most rejected changes kept per case. */
 const MAX_REJECTED = 50;
@@ -902,7 +917,13 @@ export class CloudSync {
 			if (book?.cleanAt === c.updatedAt) continue;
 			// Cannot go as things are (said among the problems), or waits to be
 			// read first, or has no mark yet (not sent until it has one).
-			if (mayKey !== undefined && heldBack(book, c, mayKey)) continue;
+			// A flag that waits for the server to take it waits all the same (DEC-087).
+			if (
+				mayKey !== undefined &&
+				heldBack(book, c, mayKey) &&
+				book?.idle?.flags !== true
+			)
+				continue;
 			if (book?.reread !== undefined && blocks(book.reread)) continue;
 			if (book?.shadow === undefined && c.marks.length === 0) continue;
 			waiting++;
@@ -984,10 +1005,11 @@ export class CloudSync {
 				return;
 			}
 			await this.#members(api, team.id);
-			await this.#serverOps(api);
+			const flags = await this.#serverOps(api);
 			this.#read = undefined;
 			await this.#readThreadsOnce(team);
 			await this.#readHandOverOnce(team);
+			if (flags) await this.#readFlagsOnce(team);
 			await this.#flush(api, team);
 			// What the server has a record of here goes first, then what the
 			// team changed comes. A case this device has no record of at the
@@ -1137,19 +1159,32 @@ export class CloudSync {
 	 * meanwhile is known as such within minutes. Not reached or refused: what
 	 * is stored stays.
 	 */
-	async #serverOps(api: Api): Promise<void> {
-		const now = this.#now().getTime();
+	async #serverOps(api: Api, now = false): Promise<boolean> {
+		const at = this.#now().getTime();
 		const stored = (await this.#deps.kv.get(KEYS.ops)) as ServerOps | undefined;
-		if (stored !== undefined && now - stored.at < ACCOUNT_FRESH_MS) return;
-		let types: string[] | undefined;
+		// A time ahead of the clock (the clock was set back) is no fresh read.
+		const fresh =
+			stored !== undefined &&
+			stored.at <= at &&
+			at - stored.at < ACCOUNT_FRESH_MS;
+		if (fresh && !now) return serverTakes(stored, "mark.attention");
+		let next: ServerOps;
 		try {
-			types = await api.opTypes();
+			const types = await api.opTypes();
+			next = { types: types ?? null, at };
 		} catch (error) {
-			if (error instanceof ApiFailure) return;
-			throw error;
+			if (!(error instanceof ApiFailure)) throw error;
+			// Not reached or refused: what was known stays, and is not asked
+			// for again on every run, only after the same while.
+			next = { types: stored?.types ?? null, at, failed: true };
 		}
-		const next: ServerOps = { types: types ?? null, at: now };
 		await this.#deps.kv.set({ [KEYS.ops]: next });
+		const takes = serverTakes(next, "mark.attention");
+		// Turned off (a server rolled back): its flags are read again once it
+		// takes them once more (`#readFlagsOnce`).
+		if (!takes && next.failed !== true)
+			await this.#deps.kv.remove(KEYS.flagsRead);
+		return takes;
 	}
 
 	/** Whether the server, as last read, takes a mark's flag (DEC-087). */
@@ -1540,10 +1575,18 @@ export class CloudSync {
 		/** What there is to say of this case after this look. */
 		const said: string[] = [];
 		/** Nothing goes: remembered, so the next run passes the case by. */
+		/** Flags set or cleared here that wait for a server that takes them (DEC-087). */
+		let flagsWaiting = 0;
 		const rest = async (book: CaseBook): Promise<false> => {
 			await this.#books.put({
 				...book,
-				idle: { at: c.updatedAt, may: mayKey, texts: said },
+				idle: {
+					at: c.updatedAt,
+					may: mayKey,
+					texts: said,
+					// Waits, and says so: the gate's part of `mayKey` takes it up.
+					...(flagsWaiting > 0 ? { flags: true as const } : {}),
+				},
 			});
 			return false;
 		};
@@ -1684,7 +1727,7 @@ export class CloudSync {
 		book.title = c.title;
 		delete book.idle;
 		// An image that was not read stands for an operation that does not go.
-		const { ops, missing } = deriveOps(
+		const derived = deriveOps(
 			c,
 			book,
 			(path) => refs.get(path) ?? (wanted.has(path) ? undefined : placeholder),
@@ -1692,6 +1735,8 @@ export class CloudSync {
 			this.#me,
 			{ flags },
 		);
+		const { ops, missing } = derived;
+		flagsWaiting = derived.flagsWaiting;
 		// What the server refused before is not sent again as it was.
 		const keys = new Set(ops.map(opKey));
 		const refused = [
@@ -1739,8 +1784,16 @@ export class CloudSync {
 			);
 			sending = [];
 		}
+		// A clear goes only while the server's flag is still the one cleared
+		// here (DEC-087): a newer one, someone's question since, stays and is
+		// read by this run's fetch, where it wins.
+		const outrun = await this.#newerFlags(api, team, c.id, book, sending);
+		if (outrun.size > 0) {
+			sending = sending.filter((op) => !outrun.has(op));
+			flagsWaiting += outrun.size;
+		}
 		if (sending.length === 0) {
-			if (ops.length === 0 && missing.length === 0) {
+			if (ops.length === 0 && missing.length === 0 && flagsWaiting === 0) {
 				book.cleanAt = c.updatedAt;
 				delete book.sent;
 				await this.#books.put(book);
@@ -1769,6 +1822,7 @@ export class CloudSync {
 			done.clean &&
 			sending.length === ops.length &&
 			missing.length === 0 &&
+			flagsWaiting === 0 &&
 			!done.renumbered
 		) {
 			const now = await this.#books.get(c.id);
@@ -1776,6 +1830,45 @@ export class CloudSync {
 				await this.#books.put({ ...now, cleanAt: c.updatedAt });
 		}
 		return false;
+	}
+
+	/**
+	 * The clears among `ops` that the server's flag outran (DEC-087): its
+	 * mark has another flag there now than the one cleared here. Only asked
+	 * of the server when a clear is about to go; not reached: every clear
+	 * waits for the next run.
+	 */
+	async #newerFlags(
+		api: Api,
+		team: Team,
+		caseId: string,
+		book: CaseBook,
+		ops: readonly Op[],
+	): Promise<Set<Op>> {
+		const clears = ops.filter(
+			(op): op is OpOf<"mark.attention"> =>
+				op.type === "mark.attention" &&
+				!op.on &&
+				(book.shadow?.marks[op.markId]?.content.attention ?? null) !== null,
+		);
+		if (clears.length === 0) return new Set();
+		let there: CaseDetail | undefined;
+		try {
+			there = await api.getCase(team.id, caseId);
+		} catch (error) {
+			if (error instanceof ApiFailure) return new Set(clears);
+			throw error;
+		}
+		const now = new Map((there?.marks ?? []).map((m) => [m.id, m]));
+		return new Set(
+			clears.filter((op) => {
+				const w = now.get(op.markId);
+				return newerThere(
+					book.shadow?.marks[op.markId]?.content.attention,
+					w === undefined ? null : contentIn(w).attention,
+				);
+			}),
+		);
 	}
 
 	/** Operations in requests the server takes: not too many, not too large. */
@@ -1827,6 +1920,31 @@ export class CloudSync {
 				![400, 409, 413, 422].includes(error.status ?? 0)
 			)
 				throw error;
+			// A server that no longer takes a mark's flag (rolled back since the
+			// gate was read, DEC-087): its document is read again now, and the
+			// rest goes without the flags, which wait.
+			if (
+				error.status === 400 &&
+				batch.some((op) => op.type === "mark.attention") &&
+				!(await this.#serverOps(api, true))
+			) {
+				const others = batch.filter((op) => op.type !== "mark.attention");
+				const taken =
+					others.length === 0 ? [] : await this.#post(api, team, others);
+				return batch.map((op): OpResult => {
+					const at = (others as readonly Op[]).indexOf(op);
+					return at >= 0
+						? (taken[at] as OpResult)
+						: {
+								opId: op.opId,
+								status: "rejected",
+								error: {
+									code: FLAG_WAITS as NonNullable<OpResult["error"]>["code"],
+									message: "",
+								},
+							};
+				});
+			}
 			const [only] = batch;
 			if (batch.length === 1 && only !== undefined)
 				return [
@@ -1861,6 +1979,8 @@ export class CloudSync {
 		let taken = false;
 		/** The server's ids of new marks whose number it changed. */
 		const numbers = new Map<string, number>();
+		/** Flags the server refused by its rules (DEC-087): dropped here once sent. */
+		const unflagged: FlagRefused[] = [];
 		/** An assignment the server refused (DEC-071): dropped here once sent. */
 		let refusedAssign:
 			| { wanted: string | null; code: string; message: string }
@@ -1924,7 +2044,29 @@ export class CloudSync {
 					clean = false;
 					continue;
 				}
-				const code = result.error?.code ?? "invalid";
+				const code: string = result.error?.code ?? "invalid";
+				// Not sent: the server no longer takes a flag; it waits (DEC-087).
+				if (code === FLAG_WAITS) {
+					clean = false;
+					continue;
+				}
+				// A flag refused as the server's rules refuse it (the mark was
+				// settled or the case closed meanwhile): the server's answer
+				// wins, the flag goes here too, said once (DEC-087).
+				if (
+					op.type === "mark.attention" &&
+					op.on &&
+					result.status === "rejected" &&
+					code === "invalid"
+				) {
+					clean = false;
+					unflagged.push({
+						markId: op.markId,
+						note: op.note ?? "",
+						closed: /closed/i.test(result.error?.message ?? ""),
+					});
+					continue;
+				}
 				const gone =
 					code === "not_found" &&
 					(op.type === "mark.delete" || op.type === "case.delete");
@@ -1989,6 +2131,7 @@ export class CloudSync {
 		await this.#books.put(book);
 		if (refusedAssign !== undefined)
 			await this.#assignRefused(book.caseId, refusedAssign, team.id);
+		if (unflagged.length > 0) await this.#flagsRefused(book, unflagged);
 		return { clean, renumbered, taken };
 	}
 
@@ -2087,6 +2230,59 @@ export class CloudSync {
 			if (error !== NOTHING) throw error;
 		}
 		if (dropped) this.#deps.onChange?.([caseId]);
+	}
+
+	/**
+	 * Flags the server refused by its rules (DEC-087): the mark was settled,
+	 * or the case closed, meanwhile. The server's answer wins: each flag goes
+	 * here too, while it is still the one sent, and it is said once.
+	 */
+	async #flagsRefused(
+		book: CaseBook,
+		refused: readonly FlagRefused[],
+	): Promise<void> {
+		const here = reverse(book.marks);
+		const said: { title: string; text: string }[] = [];
+		try {
+			this.#stored++;
+			await this.#deps.store.updateCase(book.caseId, (current) => {
+				if (current === undefined) throw NOTHING;
+				said.length = 0;
+				const gone = new Map<string, FlagRefused>();
+				for (const r of refused) {
+					const id = here.get(r.markId);
+					const a = current.marks.find((x) => x.id === id);
+					if (a?.attention === undefined) continue;
+					if ((a.attention.note ?? "") !== r.note) continue;
+					gone.set(a.id, r);
+					said.push({
+						title: current.title,
+						text: r.closed
+							? `The case was closed meanwhile: the flag of mark ${a.number} was not set.`
+							: `Mark ${a.number} was resolved meanwhile: its flag was not set.`,
+					});
+				}
+				if (gone.size === 0) throw NOTHING;
+				const now = this.#now().toISOString();
+				return {
+					value: validateCase({
+						...current,
+						marks: current.marks.map((a) => {
+							if (!gone.has(a.id)) return a;
+							const { attention: _f, ...rest } = a;
+							return rest;
+						}),
+						updatedAt: now,
+					}),
+				};
+			});
+		} catch (error) {
+			if (error !== NOTHING) throw error;
+			return;
+		}
+		for (const s of said)
+			this.#notes.push({ caseId: book.caseId, title: s.title, text: s.text });
+		this.#deps.onChange?.([book.caseId]);
 	}
 
 	/** The server gave new marks other numbers: the marks here take them. */
@@ -2233,6 +2429,36 @@ export class CloudSync {
 				})),
 			);
 		if (before.length <= HAND_OVER_READS) this.#handOverChecked = team.id;
+	}
+
+	/**
+	 * Once the team's server takes a mark's flag (DEC-087), and once for this
+	 * build on a server that took it already: each of the team's cases is read
+	 * whole once, as `#readHandOverOnce` does. A build before read past the
+	 * flags (its cursor is past those changes, and its books know of none),
+	 * so flags set in the web app before would not show until their mark
+	 * changes. At most `HAND_OVER_READS` a run; done when none is left.
+	 */
+	async #readFlagsOnce(team: Team): Promise<void> {
+		const kv = this.#deps.kv;
+		if ((await kv.get(KEYS.flagsRead)) === team.id) return;
+		const before = [...(await this.#books.all()).values()].filter(
+			(b) =>
+				b.mode === "synced" &&
+				b.teamId === team.id &&
+				b.shadow !== undefined &&
+				b.reread === undefined,
+		);
+		const now = before.slice(0, HAND_OVER_READS);
+		if (now.length > 0)
+			await this.#books.put(
+				...now.map((b) => ({
+					...b,
+					reread: { why: "failed" as const, tries: 0, after: 0 },
+				})),
+			);
+		if (before.length <= HAND_OVER_READS)
+			await kv.set({ [KEYS.flagsRead]: team.id });
 	}
 
 	/** Fetch what the team changed; whether it was the team's whole state. */

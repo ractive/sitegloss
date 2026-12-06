@@ -52,6 +52,7 @@ import {
 } from "../lib/case.ts";
 import { reporterHere } from "../lib/case-state.ts";
 import { summarize } from "../lib/element.ts";
+import { type FlagOffer, mayClearFlag } from "../lib/flag-offer.ts";
 import type { CandidateInfo, MarkMatch } from "../lib/messages.ts";
 import { caseSites, siteOf } from "../lib/site.ts";
 import {
@@ -3408,24 +3409,22 @@ function markActions(
 		unread: string | undefined;
 	} | null = null,
 	/** Whether the flag's commands are offered (DEC-087); none: as on a case of this browser. */
-	flags: ReturnType<typeof flagOffer> = { offered: true },
+	flags: FlagOffer = { offered: true },
 ): HTMLElement {
 	const status = markStatus(a);
-	// Needs attention…: on a mark that may be flagged and is not (DEC-087);
-	// a flagged mark is cleared where its flag is shown.
+	// Needs attention…: on a mark that may be flagged and is not, where the
+	// flag is offered; left out elsewhere, no dead button on every mark
+	// (DEC-087). A flagged mark is cleared where its flag is shown.
 	const flag =
-		a.attention === undefined && mayFlag(c, a)
+		flags.offered && a.attention === undefined && mayFlag(c, a)
 			? markButton(
 					"Needs attention…",
 					"attention",
-					flags.offered
-						? "Flag the mark as needing a person's attention, with a note why; ask the question in a comment too"
-						: flags.why,
+					"Flag the mark as needing a person's attention, with a note why; ask the question in a comment too",
 					() => actions.editMark(c, a, "attention"),
 					false,
 				)
 			: null;
-	if (flag !== null && !flags.offered) flag.disabled = true;
 	return h(
 		"div",
 		{ class: "mark-actions" },
@@ -3741,16 +3740,21 @@ function attentionBlock(
 	f: Attention,
 	x: MarkContext,
 ): HTMLElement {
-	const by = byWhom(f.app, f.user);
-	const clear = markButton(
-		"Clear flag",
-		"clear-flag",
-		x.flags.offered
-			? "The question is answered: the mark no longer needs attention"
-			: x.flags.why,
-		() => x.actions.clearFlag(c, a),
-	);
-	if (!x.flags.offered) clear.disabled = true;
+	// A flag whose account is gone names nobody, as the server's sentence.
+	const by =
+		f.userGone && f.app === undefined
+			? " by someone no longer on Sitegloss"
+			: byWhom(f.app, f.user);
+	// Where the flag is offered, and always for a flag set here that the
+	// server has not taken: nothing of it was sent (DEC-087).
+	const clear = mayClearFlag(x.flags, a)
+		? markButton(
+				"Clear flag",
+				"clear-flag",
+				"The question is answered: the mark no longer needs attention",
+				() => x.actions.clearFlag(c, a),
+			)
+		: null;
 	return h(
 		"div",
 		{
@@ -3758,14 +3762,10 @@ function attentionBlock(
 			role: "group",
 			"aria-label": `Mark ${a.number} needs attention`,
 		},
-		h(
-			"p",
-			{ class: "flag-head" },
-			attentionBadge("Needs attention"),
-			h("span", { class: "meta" }, ` Flagged ${historyTime(f.at)}${by}`),
-		),
+		// The row says "Needs attention"; here who, when and why.
+		h("p", { class: "flag-head meta" }, `Flagged ${historyTime(f.at)}${by}`),
 		f.note ? h("p", { class: "flag-note" }, f.note) : null,
-		h("div", { class: "row" }, clear),
+		clear === null ? null : h("div", { class: "row" }, clear),
 	);
 }
 
@@ -5015,7 +5015,7 @@ interface MarkContext {
 	/** Who may write a mark's comments (DEC-061). */
 	thread: ThreadContext;
 	/** Whether the flag's commands are offered on this case, and why not (DEC-087). */
-	flags: ReturnType<typeof flagOffer>;
+	flags: FlagOffer;
 }
 
 /**

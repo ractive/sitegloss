@@ -58,6 +58,12 @@ export const KEYS = {
 	 * only where the server takes `mark.attention`.
 	 */
 	ops: "ops",
+	/**
+	 * The team whose cases were read whole once since its server took the
+	 * flag (DEC-087, `#readFlagsOnce`): flags set in the web app before this
+	 * build, or before the server took them, show.
+	 */
+	flagsRead: "flagsRead",
 } as const;
 
 /** What a case's book is kept under, before the case's id. */
@@ -143,6 +149,22 @@ export interface TeamMembers {
 export interface ServerOps {
 	types: string[] | null;
 	at: number;
+	/**
+	 * The last read failed (not reached, refused): `types` is what was known
+	 * before, `null` if nothing; asked again after the same while.
+	 */
+	failed?: true;
+}
+
+/**
+ * Whether the server's operations are known at all (DEC-087): one read of
+ * its document worked. Not known, nothing is said of what it takes.
+ */
+export function serverOpsKnown(value: unknown): boolean {
+	const stored = value as ServerOps | undefined;
+	return (
+		stored !== undefined && (stored.failed !== true || stored.types !== null)
+	);
 }
 
 /**
@@ -329,7 +351,17 @@ export interface CaseBook {
 	 * passed by, with nothing read, hashed or asked, and `texts` is what
 	 * there is to say about it. "Sync now" looks again.
 	 */
-	idle?: { at: string; may: string; texts: string[] };
+	idle?: {
+		at: string;
+		may: string;
+		texts: string[];
+		/**
+		 * A flag set or cleared here waits for a server that takes it
+		 * (DEC-087): said as waiting, and taken up once the gate in `may`
+		 * opens.
+		 */
+		flags?: true;
+	};
 	/** Its title, for a sentence about it once it is gone. */
 	title?: string;
 	/**

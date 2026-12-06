@@ -54,6 +54,7 @@ import {
 	readExports,
 	storeImport,
 } from "../lib/export.ts";
+import { mayClearFlag } from "../lib/flag-offer.ts";
 import { toAddedImage } from "../lib/images.ts";
 import {
 	askWorker,
@@ -111,7 +112,7 @@ import {
 } from "./follow.ts";
 import { isUntouched, mayHold, newCase, type TabAnswer } from "./fresh.ts";
 import { CaseHints } from "./hints.ts";
-import { markChange } from "./mark-change.ts";
+import { flagRefusal, markChange } from "./mark-change.ts";
 import {
 	linkStep,
 	markTargets,
@@ -246,7 +247,31 @@ const panel = new Panel((state) => {
 	if (state.tab?.id !== imagesAskedFor) takeImages(state.tab?.id);
 	askImages(state);
 });
-const update = (change: (s: PanelState) => void) => panel.update(change);
+const update = (change: (s: PanelState) => void) => {
+	panel.update(change);
+	followFlagOffer();
+};
+
+/** The page's flag commands as last told, for the case loaded there (DEC-087). */
+let offeredOnPage: string | undefined;
+
+/**
+ * The flag's offer changed (the server's document read, a role changed):
+ * the page with the case loaded is told, so its popover follows (DEC-087).
+ */
+function followFlagOffer(): void {
+	const loaded = state.loaded;
+	const c = state.current;
+	if (loaded === undefined || c?.id !== loaded.caseId) {
+		offeredOnPage = undefined;
+		return;
+	}
+	const key = `${c.id} ${flagOffer(state.cloud, c.id).offered}`;
+	const before = offeredOnPage;
+	offeredOnPage = key;
+	if (before !== undefined && before !== key) void redrawLoaded(c);
+}
+
 const state = panel.state;
 
 /** One `Latest` per thing that is read asynchronously. */
@@ -2447,6 +2472,12 @@ const actions: Actions = {
 	},
 
 	flagMark(c, a, note) {
+		// Only where it is offered (DEC-087): a page that asked for the form
+		// does not set a flag the panel would not.
+		if (!flagOffer(state.cloud, c.id).offered) {
+			update((s) => (s.markEdit = undefined));
+			return;
+		}
 		const now = new Date().toISOString();
 		void changeMark(c, a, (current, id) => ({
 			value: withAttention(current, id, { on: true, note }, now),
@@ -2454,6 +2485,7 @@ const actions: Actions = {
 	},
 
 	clearFlag(c, a) {
+		if (!mayClearFlag(flagOffer(state.cloud, c.id), a)) return;
 		const now = new Date().toISOString();
 		void changeMark(c, a, (current, id) => ({
 			value: withAttention(current, id, { on: false }, now),
@@ -3298,10 +3330,10 @@ function answerMark(
 	}
 	// The flag only where the panel offers it (DEC-087): a page drawn
 	// before the server was known to refuse it may still show it.
-	const offer = flagOffer(state.cloud, c.id);
+	const refused = flagRefusal(request, flagOffer(state.cloud, c.id), a);
 	const made =
-		request.type === "mark:attention" && !offer.offered
-			? { error: `${offer.why}.` }
+		refused !== undefined
+			? { error: refused }
 			: markChange(request, new Date().toISOString());
 	if ("error" in made) {
 		answer({ ok: false, error: made.error });

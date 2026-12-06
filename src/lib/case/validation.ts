@@ -589,6 +589,7 @@ function attentionOf(value: unknown, path: string): Attention {
 	const note = obj(value, path)["note"];
 	return {
 		...stampOf(value, path),
+		...(obj(value, path)["userGone"] === true ? { userGone: true } : {}),
 		...(note === undefined
 			? {}
 			: { note: str(note, `${path}.note`, MAX_ATTENTION_NOTE) }),

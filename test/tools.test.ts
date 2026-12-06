@@ -2913,4 +2913,83 @@ describe("set_mark_attention and the flag in the reads (DEC-087)", () => {
 			flag({ mark: 2, on: true }, { kind: "webmcp" } as ToolCallClient),
 		).rejects.toThrow("Only an AI app connected through Sitegloss's relay");
 	});
+
+	test("where the flag is not offered on a team's case, each reason in words; a flag set here and not sent is cleared all the same", async () => {
+		await seed();
+		const refused = (more: Partial<HandOver>) => {
+			build({ handOver: async () => team(more) });
+			return flag({ mark: 2, on: true });
+		};
+		await expect(refused({ mayFlag: false })).rejects.toThrow(
+			'The user\'s role in "Web" does not allow comments, and so no flag.',
+		);
+		await expect(refused({ flags: false, flagsKnown: false })).rejects.toThrow(
+			"Sitegloss could not ask the team's server yet whether it takes this flag",
+		);
+		// Flagged here, before the server took flags: cleared whatever the gate says.
+		build();
+		await flag({ mark: 2, on: true, note: "Mine" });
+		build({ handOver: async () => team({ flags: false }) });
+		expect(textOf(await flag({ mark: 2, on: false }))).toBe(
+			"Mark 2's flag is cleared.",
+		);
+		// A flag the server stamped is not cleared where it is not offered.
+		await store.updateCase("c_1", (c) => ({
+			value: {
+				...(c as Case),
+				marks: (c as Case).marks.map((a) =>
+					a.number === 2
+						? {
+								...a,
+								attention: { at: "t", user: { id: "u_dana", name: "Dana" } },
+							}
+						: a,
+				),
+			},
+		}));
+		await expect(flag({ mark: 2, on: false })).rejects.toThrow(
+			"The team's server does not take this flag yet",
+		);
+	});
+
+	test("a flag whose account is gone reads as the server's sentence, never as the user's", async () => {
+		await seed();
+		await store.updateCase("c_1", (c) => ({
+			value: {
+				...(c as Case),
+				marks: (c as Case).marks.map((a) =>
+					a.number === 2
+						? {
+								...a,
+								attention: {
+									at: "2026-11-20T09:00:00Z",
+									userGone: true as const,
+								},
+							}
+						: a,
+				),
+			},
+		}));
+		expect(
+			textOf(await call("get_mark", { caseId: "c_1", mark: 2 })),
+		).toContain(
+			"Needs attention: flagged by someone no longer on Sitegloss at 2026-11-20T09:00:00Z, no note.",
+		);
+	});
+
+	test("load_case tells the page the panel's offer: none where the role may not comment", async () => {
+		await seed();
+		build({ handOver: async () => team({ mayFlag: false }) });
+		tab.sent = [];
+		await call("load_case", { caseId: "c_1" });
+		expect(tab.sent.find((r) => r.type === "case:load")).toMatchObject({
+			flags: false,
+		});
+		build({ handOver: async () => team() });
+		tab.sent = [];
+		await call("load_case", { caseId: "c_1" });
+		expect(tab.sent.find((r) => r.type === "case:load")).toMatchObject({
+			flags: true,
+		});
+	});
 });

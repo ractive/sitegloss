@@ -74,7 +74,6 @@ import {
 	turnOf,
 } from "../lib/case-state.ts";
 import { debugLog } from "../lib/debug.ts";
-
 import {
 	backdropLine,
 	lookSummary,
@@ -82,6 +81,7 @@ import {
 	stylesLine,
 	summarize,
 } from "../lib/element.ts";
+import { type FlagGate, flagOfferOf, flagOfHere } from "../lib/flag-offer.ts";
 import type { Relation } from "../lib/inspect.ts";
 import type {
 	ContentAnswer,
@@ -187,6 +187,8 @@ export interface HandOver {
 	mayFlag?: boolean;
 	/** The team's server takes a mark's flag (`mark.attention`, DEC-087). */
 	flags?: boolean;
+	/** Its API document was read at least once: whether it takes the flag is known. */
+	flagsKnown?: boolean;
 	/** Whether a case is the team's (not kept on this device only). */
 	synced: (caseId: string) => boolean;
 }
@@ -638,7 +640,12 @@ function settledText(r: Resolution): string {
 
 /** A mark's flag, in a sentence: who flagged it, when, and the note (DEC-087, the server's words). */
 function attentionText(f: Attention): string {
-	return `Needs attention: flagged by ${who(f.user, f.app)} at ${plainLine(f.at)}${f.note ? `, note: ${quote(f.note)}` : ", no note"}. Answer it in a comment on the mark; set_mark_attention with on: false clears the flag.`;
+	// Nobody named by the server: the account is gone (the server's words).
+	const by = f.userGone
+		? plainLine(byline(undefined, f.app) ?? "") ||
+			"someone no longer on Sitegloss"
+		: who(f.user, f.app);
+	return `Needs attention: flagged by ${by} at ${plainLine(f.at)}${f.note ? `, note: ${quote(f.note)}` : ", no note"}. Answer it in a comment on the mark; set_mark_attention with on: false clears the flag.`;
 }
 
 /**
@@ -1038,8 +1045,8 @@ export function createTools(deps: ToolDeps): ModelContextTool[] {
 		const result = await tab.send(current.id, {
 			type: "case:load",
 			case: c,
-			// The flag's commands on the page only where they can be sent (DEC-087).
-			flags: !hand?.synced(c.id) || hand.flags === true,
+			// The flag's commands on the page where the panel offers them (DEC-087).
+			flags: flagOfferOf(gateOf(hand, c.id)).offered,
 		});
 		if ("replaced" in result)
 			throw new CaseError(
@@ -3057,6 +3064,17 @@ export function statusOutcome(
 	return { kind: "change" };
 }
 
+/** What `flagOfferOf` reads of the hand-over for case `caseId` (DEC-087). */
+export const gateOf = (
+	hand: HandOver | undefined,
+	caseId: string,
+): FlagGate => ({
+	synced: hand?.synced(caseId) ?? false,
+	takes: hand?.flags === true,
+	known: hand?.flagsKnown !== false,
+	mayComment: hand?.mayFlag !== false,
+});
+
 /**
  * What a `set_mark_attention` call would do to the mark `a` of `c`, before
  * anything is written (DEC-087): the question to the user says it, and the
@@ -3069,18 +3087,19 @@ export function attentionOutcome(
 	on: boolean,
 	hand: HandOver | undefined,
 ): StatusOutcome {
-	if (hand?.synced(c.id)) {
-		if (hand.flags !== true)
-			return {
-				kind: "refused",
-				error: `The team's server does not take this flag yet (it runs an older version): ask in a comment on mark ${a.number} instead, and tell the user.`,
-			};
-		if (hand.mayFlag === false)
-			return {
-				kind: "refused",
-				error: `The user's role in ${quote(hand.team)} does not allow comments, and so no flag.`,
-			};
-	}
+	// A flag set here and not taken by the server is cleared whatever the
+	// gate says: nothing of it was sent.
+	const offer = flagOfferOf(gateOf(hand, c.id));
+	if (!offer.offered && (on || !flagOfHere(a)))
+		return {
+			kind: "refused",
+			error:
+				offer.why === "unknown"
+					? `Sitegloss could not ask the team's server yet whether it takes this flag: ask in a comment on mark ${a.number} instead, and tell the user.`
+					: offer.why === "server"
+						? `The team's server does not take this flag yet (it runs an older version): ask in a comment on mark ${a.number} instead, and tell the user.`
+						: `The user's role in ${quote(hand?.team ?? "the team")} does not allow comments, and so no flag.`,
+		};
 	if (!on)
 		return a.attention === undefined
 			? {

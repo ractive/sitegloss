@@ -330,6 +330,8 @@ export interface PanelState {
 		 * its API document lists `mark.attention`. Not known: no.
 		 */
 		flags: boolean;
+		/** The server's API document was read at least once (DEC-087). */
+		flagsKnown: boolean;
 		/** The browser's sign-in window is open. */
 		signingIn: boolean;
 		/** What the panel itself could not do (the sign-in, the address). */
@@ -435,6 +437,7 @@ export const initialState = (): PanelState => ({
 		atTeam: {},
 		members: undefined,
 		flags: false,
+		flagsKnown: false,
 		signingIn: false,
 		problem: undefined,
 		live: undefined,

@@ -7544,26 +7544,23 @@ describe("a mark that needs attention (DEC-087)", () => {
 		[...row(id).querySelectorAll(".mark-actions [data-mark-action]")].map(
 			(b) => b.textContent,
 		);
-	/** The team's case, on a server that takes the flag or not. */
-	const ofTeam = (flags: boolean) => (s: PanelState) => {
-		s.cloud.account = {
-			name: "Tess Tester",
-			email: "tess@example.com",
-			userId: "u_tess",
-			server: "https://app.sitegloss.dev",
-			teams: [
-				{
-					id: "t_1",
-					name: "Pedal & Pine web",
-					permissions: ["comment:create"],
-				},
-			],
-			teamId: "t_1",
-			expired: false,
+	/** The team's case: its server takes the flag or not (`null`: not asked yet), and the role. */
+	const ofTeam =
+		(flags: boolean | null, permissions = ["comment:create"]) =>
+		(s: PanelState) => {
+			s.cloud.account = {
+				name: "Tess Tester",
+				email: "tess@example.com",
+				userId: "u_tess",
+				server: "https://app.sitegloss.dev",
+				teams: [{ id: "t_1", name: "Pedal & Pine web", permissions }],
+				teamId: "t_1",
+				expired: false,
+			};
+			s.cloud.modes = { c_flag: "synced" };
+			s.cloud.flags = flags === true;
+			s.cloud.flagsKnown = flags !== null;
 		};
-		s.cloud.modes = { c_flag: "synced" };
-		s.cloud.flags = flags;
-	};
 
 	test("its row stands out, says so in words with the note in its title, and the opened mark says who, when and why, with Clear flag", () => {
 		const cleared: string[] = [];
@@ -7586,6 +7583,9 @@ describe("a mark that needs attention (DEC-087)", () => {
 		expect(block?.querySelector(".meta")?.textContent).toContain(
 			"by Dana Developer",
 		);
+		// The row says "Needs attention" once; the opened mark who, when and why.
+		expect(row("m1").querySelectorAll(".flag-badge")).toHaveLength(1);
+		expect(block?.querySelector(".flag-badge")).toBeNull();
 		expect(block?.querySelector(".flag-note")?.textContent).toBe(
 			"Which button is meant?\nThe one in the footer too?",
 		);
@@ -7664,34 +7664,46 @@ describe("a mark that needs attention (DEC-087)", () => {
 		expect(flags).toEqual(["m2:Unclear"]);
 	});
 
-	test("the team's case on a server that does not take the flag: offered off, with why", () => {
-		render(onItsPage(flagged(), ofTeam(false)), noActions);
-		const ask = row("m2").querySelector(
-			'[data-mark-action="attention"]',
-		) as unknown as HTMLButtonElement;
-		expect(ask.disabled).toBe(true);
-		expect(ask.title).toBe(
-			"The team's server does not take this flag yet: ask in a comment on the mark instead",
-		);
-		const clear = row("m1").querySelector(
-			'[data-mark-action="clear-flag"]',
-		) as unknown as HTMLButtonElement;
-		expect(clear.disabled).toBe(true);
-		// A server that takes it: offered.
-		render(
-			onItsPage(
-				{ ...flagged(), updatedAt: "2026-11-21T00:00:00Z" },
-				ofTeam(true),
-			),
-			noActions,
-		);
-		expect(
-			(
-				row("m2").querySelector(
-					'[data-mark-action="attention"]',
-				) as unknown as HTMLButtonElement
-			).disabled,
-		).toBe(false);
+	test("the team's case where the flag is not offered: no dead controls, but a flag set here and not sent can always be cleared", () => {
+		const commands = () =>
+			[
+				...window.document.querySelectorAll(
+					'[data-mark-action="attention"], [data-mark-action="clear-flag"]',
+				),
+			].map(
+				(b) =>
+					`${b.closest("li.mark")?.getAttribute("data-mark")} ${b.textContent}`,
+			);
+		/** Mark 1 flagged by Dana at the server, mark 2 flagged here and not sent. */
+		const both = (at: string): Case => {
+			const c = flagged();
+			return {
+				...c,
+				updatedAt: at,
+				marks: c.marks.map((a) =>
+					a.id === "m2"
+						? { ...a, attention: { at: "2026-11-21T08:00:00Z", note: "Mine" } }
+						: a,
+				),
+			};
+		};
+		for (const [at, gate] of [
+			["2026-11-21T01:00:00Z", ofTeam(false)],
+			["2026-11-21T02:00:00Z", ofTeam(null)],
+			["2026-11-21T03:00:00Z", ofTeam(true, ["case:read"])],
+		] as const) {
+			render(onItsPage(both(at), gate), noActions);
+			expect(commands()).toEqual(["m2 Clear flag"]);
+		}
+		// Offered: Needs attention… on the open mark not flagged, Clear flag on both.
+		const open = both("2026-11-21T04:00:00Z");
+		open.marks = [...open.marks, mark(5)];
+		render(onItsPage(open, ofTeam(true)), noActions);
+		expect(commands()).toEqual([
+			"m1 Clear flag",
+			"m2 Clear flag",
+			"m5 Needs attention…",
+		]);
 	});
 
 	test("a case's card counts its flagged marks", () => {

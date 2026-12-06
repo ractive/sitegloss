@@ -7,6 +7,7 @@
 import {
 	type Case,
 	MAX_COMMENT,
+	type Mark,
 	withAttention,
 	withChoice,
 	withComment,
@@ -14,6 +15,7 @@ import {
 	withReopen,
 	withVerified,
 } from "../lib/case.ts";
+import { type FlagOffer, mayClearFlag } from "../lib/flag-offer.ts";
 import type { MarkRequest } from "../lib/messages.ts";
 
 /** A change of the case, for the mark whose id is `id` in it now. */
@@ -77,4 +79,28 @@ export function markChange(
 		case "mark:delete":
 			return { change: (current, id) => withoutMark(current, id, now) };
 	}
+}
+
+/** Why the page's flag command is not taken, in words (DEC-087). */
+const NOT_OFFERED = {
+	unknown:
+		"Sitegloss has not reached the team's server yet to ask whether it takes this flag. Try again after the next sync.",
+	server:
+		"The team's server does not take this flag yet: ask in a comment on the mark instead.",
+	role: "Your role in the team does not allow comments, and so no flag.",
+} as const;
+
+/**
+ * Why the page's `mark:attention` is refused before anything is stored
+ * (DEC-087): a flag only where the panel offers it; a clear also of a flag
+ * set here and not sent. None: taken, or no flag command.
+ */
+export function flagRefusal(
+	request: MarkRequest,
+	offer: FlagOffer,
+	a: Pick<Mark, "attention">,
+): string | undefined {
+	if (request.type !== "mark:attention") return undefined;
+	if (request.on ? offer.offered : mayClearFlag(offer, a)) return undefined;
+	return NOT_OFFERED[offer.offered ? "server" : offer.why];
 }

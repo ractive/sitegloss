@@ -151,6 +151,25 @@ describe("export", () => {
 			copy: true,
 		});
 		expect(copy.marks[0]?.attention).toBeUndefined();
+		// A file whose mark is settled, or whose case is closed: the flag kept
+		// from here goes, where the mark may no longer be flagged.
+		const settled = await exportCase(store, {
+			...c,
+			marks: c.marks.map((a) =>
+				a.number === 1
+					? { ...a, resolution: { kind: "wontfix" as const, at: flag.at } }
+					: a,
+			),
+		});
+		await putCase(store, flagged);
+		expect(
+			(await importCase(store, settled)).marks[0]?.attention,
+		).toBeUndefined();
+		await putCase(store, flagged);
+		const closed = await exportCase(store, { ...c, closed: { at: flag.at } });
+		expect(
+			(await importCase(store, closed)).marks[0]?.attention,
+		).toBeUndefined();
 	});
 
 	test("case.md lists the marks and keeps page text from breaking out", async () => {

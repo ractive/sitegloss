@@ -22,6 +22,7 @@ import {
 	KEYS,
 	membersOf,
 	type SyncMode,
+	serverOpsKnown,
 	serverTakes,
 } from "../lib/cloud/book.ts";
 import { chosenServer, scopedKv, serverProblem } from "../lib/cloud/servers.ts";
@@ -213,6 +214,7 @@ export function startCloud(
 			s.cloud.atTeam = (all[KEYS.atTeam] as Record<string, string>) ?? {};
 			s.cloud.members = membersOf(all[KEYS.members], account?.teamId);
 			s.cloud.flags = serverTakes(all[KEYS.ops], "mark.attention");
+			s.cloud.flagsKnown = serverOpsKnown(all[KEYS.ops]);
 		});
 		follow(account);
 	}

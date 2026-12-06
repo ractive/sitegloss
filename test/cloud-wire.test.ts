@@ -25,11 +25,13 @@ import {
 	markContent,
 	mergeCase,
 	mergeContent,
+	mergeFlag,
 	NeedsImage,
 	opKey,
 	relink,
 	renumber,
 	same,
+	withoutUnflaggable,
 } from "../src/lib/cloud/wire.ts";
 import { sampleCase } from "./fixtures.ts";
 
@@ -1032,5 +1034,132 @@ describe("a mark's flag (DEC-087)", () => {
 			deriveOps(c, book, ref, newId, undefined, { flags: true }).ops,
 		).toEqual([]);
 		expect(isClean(c, book)).toBe(true);
+	});
+
+	test("a flag that waits for the gate is counted, not sent, and keeps the case from being clean", () => {
+		const c = local();
+		const { book } = synced(c);
+		const flagged: Case = {
+			...c,
+			marks: c.marks.map((a) =>
+				a.id === "m2" ? { ...a, attention: FLAG } : a,
+			),
+		};
+		const closed = deriveOps(flagged, structuredClone(book), ref, newId);
+		expect(closed.ops).toEqual([]);
+		expect(closed.flagsWaiting).toBe(1);
+		expect(isClean(flagged, book)).toBe(false);
+		expect(
+			deriveOps(flagged, book, ref, newId, undefined, { flags: true })
+				.flagsWaiting,
+		).toBe(0);
+	});
+
+	test("never a flag set on a mark the server would refuse it on: settled, or in a closed case", () => {
+		const c = local();
+		const { book } = synced(c);
+		const settled: Case = {
+			...c,
+			marks: c.marks.map((a) =>
+				a.id === "m1"
+					? {
+							...a,
+							attention: FLAG,
+							resolution: { kind: "wontfix" as const, at: NOW },
+						}
+					: a,
+			),
+		};
+		const ops = deriveOps(
+			settled,
+			structuredClone(book),
+			ref,
+			newId,
+			undefined,
+			{
+				flags: true,
+			},
+		).ops;
+		expect(flagOps(ops)).toEqual([]);
+		const closed: Case = {
+			...c,
+			closed: { at: NOW },
+			marks: c.marks.map((a) => ({ ...a, attention: FLAG })),
+		};
+		expect(
+			flagOps(
+				deriveOps(closed, structuredClone(book), ref, newId, undefined, {
+					flags: true,
+				}).ops,
+			),
+		).toEqual([]);
+		// And after a merge such a mark keeps none.
+		expect(withoutUnflaggable(settled).marks[0]?.attention).toBeUndefined();
+		expect(withoutUnflaggable(closed).marks.some((a) => a.attention)).toBe(
+			false,
+		);
+		expect(withoutUnflaggable(c)).toBe(c);
+	});
+
+	test("the AI app that set a flag here goes as via; a flag the server stamped is never sent as an app's", () => {
+		const c = local();
+		const { book } = synced(c);
+		const app = {
+			id: "https://claude.ai/oauth",
+			name: "Claude",
+			host: "claude.ai",
+		};
+		const byApp: Case = {
+			...c,
+			marks: c.marks.map((a) =>
+				a.id === "m2" ? { ...a, attention: { ...FLAG, app } } : a,
+			),
+		};
+		const [op] = deriveOps(
+			byApp,
+			structuredClone(book),
+			ref,
+			newId,
+			undefined,
+			{
+				flags: true,
+			},
+		).ops;
+		expect(op).toMatchObject({
+			type: "mark.attention",
+			via: { id: app.id, name: "Claude", host: "claude.ai" },
+		});
+		const stamped: Case = {
+			...c,
+			marks: c.marks.map((a) =>
+				a.id === "m2"
+					? { ...a, attention: { ...theirs, app, note: "Another" } }
+					: a,
+			),
+		};
+		const [again] = deriveOps(stamped, book, ref, newId, undefined, {
+			flags: true,
+		}).ops;
+		expect(again?.type).toBe("mark.attention");
+		expect(again).not.toHaveProperty("via");
+	});
+
+	test("a clear here yields to a newer flag there; a flag sent from here and not read back is this device's own", () => {
+		const q2 = { ...theirs, at: "2026-11-19T13:00:00.000Z", note: "Q2" };
+		expect(mergeFlag(null, theirs, q2)).toEqual(q2);
+		// The same flag there: the clear stays, and goes.
+		expect(mergeFlag(null, theirs, theirs)).toBeNull();
+		// Sent from here (no stamp known yet), stamped there: still ours.
+		expect(mergeFlag(null, { at: "", note: "Which one?" }, theirs)).toBeNull();
+	});
+
+	test("closing the case clears the flags in the shadow, as at the server", () => {
+		const { c, book } = flaggedThere();
+		applyOp(book, { opId: "o_c", type: "case.close", caseId: c.id });
+		expect(
+			Object.values(book.shadow?.marks ?? {}).every(
+				(m) => m.content.attention == null,
+			),
+		).toBe(true);
 	});
 });

@@ -45,6 +45,7 @@ import {
 	type MarkImage,
 	markIdOf,
 	markSignature,
+	mayFlag,
 	pageAt,
 	pageKey,
 	queryField,
@@ -697,7 +698,15 @@ export function deriveOps(
 		 */
 		flags?: boolean;
 	} = {},
-): { ops: Op[]; missing: string[] } {
+): {
+	ops: Op[];
+	missing: string[];
+	/**
+	 * Flags set or cleared here that wait for a server that takes them
+	 * (DEC-087): the case is not clean while there are any.
+	 */
+	flagsWaiting: number;
+} {
 	relink(c, book);
 	const ops: Op[] = [];
 	const missing: string[] = [];
@@ -747,6 +756,19 @@ export function deriveOps(
 	const byId = new Map(c.marks.map((a) => [a.id, a]));
 	/** Closed here and not at the server: `case.close` goes last, and clears the flags there. */
 	const closing = c.closed !== undefined && shadow?.closed !== true;
+	let flagsWaiting = 0;
+	/**
+	 * The flag of mark `a` as it is to be at the server (DEC-087): sent where
+	 * the server takes it, else counted as waiting. Never set on a mark the
+	 * server would refuse it on (settled, or in a closed case): the server's
+	 * answer wins.
+	 */
+	const flag = (a: Mark, before: MarkContent, wire: string) => {
+		const op = attentionOp(markContent(a), before, wire, newId);
+		if (op === undefined || (op.on && !mayFlag(c, a))) return;
+		if (options.flags) ops.push(op);
+		else flagsWaiting++;
+	};
 	// A mark whose drawing is another one now (a file replaced the case) is
 	// another mark: the old one goes, this one is new.
 	for (const a of c.marks) {
@@ -819,15 +841,7 @@ export function deriveOps(
 			...(a.createdVia === undefined ? {} : { via: appOut(a.createdVia) }),
 		});
 		// A new mark is made without a flag: one set here follows it (DEC-087).
-		const flag = options.flags
-			? attentionOp(
-					markContent(a),
-					{ ...markContent(a), attention: null },
-					id,
-					newId,
-				)
-			: undefined;
-		if (flag !== undefined) ops.push(flag);
+		flag(a, { ...markContent(a), attention: null }, id);
 	}
 	for (const a of sorted) {
 		const wire = book.marks[a.id];
@@ -849,22 +863,18 @@ export function deriveOps(
 			closing ||
 			(patch?.state !== undefined &&
 				settles(before.content.resolution, patch.state.resolution));
-		const flag = options.flags
-			? attentionOp(
-					markContent(a),
-					cleared ? { ...before.content, attention: null } : before.content,
-					wire,
-					newId,
-				)
-			: undefined;
-		if (flag !== undefined) ops.push(flag);
+		flag(
+			a,
+			cleared ? { ...before.content, attention: null } : before.content,
+			wire,
+		);
 	}
 	ops.push(...commentOps(c, book, newId, me));
 	// Closed once the marks are there: a new open mark sent after the close
 	// would open it again at the server.
 	if (closing)
 		ops.push({ opId: newId("o"), type: "case.close", caseId: c.id, ...via });
-	return { ops, missing };
+	return { ops, missing, flagsWaiting };
 }
 
 /**
@@ -1209,6 +1219,8 @@ export function contentIn(m: WireMark): MarkContent {
 function attentionIn(w: NonNullable<WireMark["attention"]>): Attention {
 	return {
 		...stampIn(w),
+		// The server stamps who from the caller: without one, the account is gone.
+		...(w.user == null ? { userGone: true as const } : {}),
 		...(w.note ? { note: text(w.note, MAX_ATTENTION_NOTE) } : {}),
 	};
 }
@@ -1582,14 +1594,56 @@ export function mergeContent(
 			author: text ? incoming.author : local.author,
 			resolution: state ? incoming.resolution : local.resolution,
 			reopens: state ? incoming.reopens : local.reopens,
-			// The flag on its own (DEC-087): set or cleared here since, it
-			// stays and is sent; else the server's, stamp and all.
-			attention: sameFlag(local.attention, before.attention)
-				? (incoming.attention ?? null)
-				: (local.attention ?? null),
+			attention: mergeFlag(
+				local.attention,
+				before.attention,
+				incoming.attention,
+			),
 		},
 		mergeImages(local, before, incoming),
 	);
+}
+
+/**
+ * A mark's flag merged (DEC-087), on its own: not changed here since the
+ * server last had it, the server's, stamp and all; set or cleared here, it
+ * stays and is sent. But a clear here yields to a newer flag there: the
+ * server has another flag (another stamp) than the one cleared here, a
+ * question someone asked since, which a clear sent now would drop unread.
+ */
+export function mergeFlag(
+	local: MarkContent["attention"],
+	before: MarkContent["attention"],
+	incoming: MarkContent["attention"],
+): Attention | null {
+	if (sameFlag(local, before)) return incoming ?? null;
+	if (local == null && newerThere(before, incoming)) return incoming ?? null;
+	return local ?? null;
+}
+
+/**
+ * The server's flag is another one than `before`, the one known here: both
+ * set, and their stamps differ. A stamp not known yet (`at` empty: a flag
+ * sent from here and not read back) is this device's own flag.
+ */
+export const newerThere = (
+	before: MarkContent["attention"],
+	there: MarkContent["attention"],
+): boolean =>
+	before != null && there != null && before.at !== "" && there.at !== before.at;
+
+/** `c` without the flags of marks that may not be flagged: settled, or in a closed case (DEC-087). */
+export function withoutUnflaggable(c: Case): Case {
+	if (!c.marks.some((a) => a.attention !== undefined && !mayFlag(c, a)))
+		return c;
+	return {
+		...c,
+		marks: c.marks.map((a) => {
+			if (a.attention === undefined || mayFlag(c, a)) return a;
+			const { attention: _f, ...rest } = a;
+			return rest;
+		}),
+	};
 }
 
 /** `content` with `images`; none: not told. */
@@ -2125,6 +2179,10 @@ export function mergeCase(
 		}
 	}
 	for (const path of out.images.keys()) out.deleteImages.delete(path);
+	// The server's answer wins (DEC-087): a mark settled there, or a case
+	// closed there, keeps no flag set here meanwhile; the server would refuse
+	// it, and the local rules would never have let it be.
+	c = withoutUnflaggable(c);
 
 	const changed = current === undefined || !same(strip(current), strip(c));
 	if (changed) {

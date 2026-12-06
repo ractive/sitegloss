@@ -56,6 +56,7 @@ import {
 	describeElement,
 	summarize,
 } from "../lib/element.ts";
+import { flagOfHere } from "../lib/flag-offer.ts";
 import { boundsOfRects, type NearWay, nearWays } from "../lib/highlight.ts";
 import { backdropOf } from "../lib/look.ts";
 import { badgeRadius, isDarkGround, pinPosition } from "../lib/marks.ts";
@@ -1371,7 +1372,9 @@ export class Reviewer {
 			// The flag (DEC-087), as the panel offers it: Needs attention… on an
 			// open or fixed mark of an open case, Clear flag on a flagged one;
 			// none where the team's server does not take it.
-			if (this.flags && mark.attention !== undefined)
+			// A flag set here that the server has not stamped is cleared here
+			// whatever the gate says: nothing of it was sent.
+			if (mark.attention !== undefined && (this.flags || flagOfHere(mark)))
 				commands.push(
 					button(
 						"Clear flag",

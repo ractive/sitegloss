@@ -572,6 +572,12 @@ export interface Mark {
  */
 export interface Attention extends Stamp {
 	note?: string;
+	/**
+	 * The server's flag names nobody: the account that set it is gone. A
+	 * flag set here and not taken by the server yet names nobody either, and
+	 * has no such mark.
+	 */
+	userGone?: true;
 }
 
 /**

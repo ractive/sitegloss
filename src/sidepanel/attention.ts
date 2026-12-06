@@ -12,6 +12,7 @@ import {
 	markStatus,
 	type StatusGroup,
 } from "../lib/case.ts";
+import { type FlagOffer, flagOfferOf } from "../lib/flag-offer.ts";
 import { caseSync, teamOf } from "./cloud-view.ts";
 import type { PanelState } from "./state.ts";
 
@@ -29,28 +30,19 @@ export const groupCount = (c: Pick<Case, "marks">, group: MarkGroup): number =>
 	c.marks.filter((a) => inGroup(a, group)).length;
 
 /**
- * Whether the flag's commands are offered on the case `caseId` (DEC-087):
- * on a case of this browser, always; on the team's, where its server takes
- * the flag and the role may comment (whoever may ask about a mark in a
- * comment may flag it, the server's rule). `why`: in a title, why not.
+ * Whether the flag's commands are offered on the case `caseId` (DEC-087),
+ * by `flagOfferOf`: where they are not, they are left out.
  */
 export function flagOffer(
 	cloud: PanelState["cloud"],
 	caseId: string,
-): { offered: true } | { offered: false; why: string } {
-	if (caseSync(cloud, caseId).kind !== "synced") return { offered: true };
-	if (!cloud.flags)
-		return {
-			offered: false,
-			why: "The team's server does not take this flag yet: ask in a comment on the mark instead",
-		};
-	const team = teamOf(cloud);
-	if (!(team?.permissions.includes("comment:create") ?? false))
-		return {
-			offered: false,
-			why: "Your role in the team does not allow comments, and so no flag",
-		};
-	return { offered: true };
+): FlagOffer {
+	return flagOfferOf({
+		synced: caseSync(cloud, caseId).kind === "synced",
+		takes: cloud.flags,
+		known: cloud.flagsKnown,
+		mayComment: teamOf(cloud)?.permissions.includes("comment:create") ?? false,
+	});
 }
 
 /** The most of a flag's note the sign's title carries; the opened mark has it whole. */

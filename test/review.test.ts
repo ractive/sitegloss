@@ -953,11 +953,23 @@ describe("a loaded mark's pin clicked on the page (DEC-027)", () => {
 		button("mark-clear-flag").click();
 		await settled();
 		expect(asked.at(-1)).toMatchObject({ type: "mark:attention", on: false });
+		// Where the panel does not offer the flag: a flag of the server's has
+		// no Clear flag; one set here and not sent keeps it.
 		reviewer.clear();
 		reviewer.flags = false;
-		await reviewer.load(flagged);
+		await reviewer.load({
+			...c,
+			marks: c.marks.map((a) => ({
+				...a,
+				attention: { at: "x", user: { id: "u_dana", name: "Dana" } },
+			})),
+		});
 		overlay.onPick?.(1);
 		expect(commands()).toEqual(["Resolve…"]);
+		reviewer.clear();
+		await reviewer.load(flagged);
+		overlay.onPick?.(1);
+		expect(commands()).toEqual(["Resolve…", "Clear flag"]);
 		reviewer.flags = true;
 	});
 
