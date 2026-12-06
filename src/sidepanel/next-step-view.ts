@@ -214,7 +214,13 @@ export function renderNextStep(
 				"button",
 				{
 					type: "button",
-					class: iconOnly ? "small icon-only" : "small",
+					// The question's button is the row's primary one (DEC-089),
+					// filled as the web app's case head has it; the rest quiet.
+					class: iconOnly
+						? "small icon-only"
+						: action === "assign-to"
+							? "small strong"
+							: "small",
 					"data-step": action,
 					...(iconOnly ? { "aria-label": label } : {}),
 					title: iconOnly ? `${label}: ${why ?? title}` : (why ?? title),

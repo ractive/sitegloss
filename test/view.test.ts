@@ -7604,6 +7604,13 @@ describe("the hand-back model in the panel (DEC-089)", () => {
 			'[data-step="assign-to"]',
 		) as unknown as HTMLButtonElement;
 		expect(button.textContent).toBe("Assign to me");
+		// The row's primary button, beside Start verifying and the menu.
+		expect(button.classList.contains("strong")).toBe(true);
+		const others = [
+			...el("next-step").querySelectorAll(".next-step-actions button"),
+		].filter((b) => b !== (button as unknown));
+		expect(others.length).toBeGreaterThan(1);
+		expect(others.some((b) => b.classList.contains("strong"))).toBe(false);
 		button.focus();
 		button.click();
 		expect(answered).toEqual(["c_1 u_tess u_dana"]);

@@ -5589,7 +5589,9 @@ stays exactly as it was (DEC-071) where it has not.
   "…to yourself?" with "Assign to me" for her), the sentence without a button for whoever
   may not assign. Someone assigned while no mark was open (`assignedBy.toVerify`) is asked
   nothing: theirs to verify. The Assign menu stands last in every open state (only a
-  person moves a case); its button is "Assign" or "Reassign" as before.
+  person moves a case); its button is "Assign" or "Reassign" as before. The question's
+  button is the row's primary one, filled (`strong`), as the web app's case head has it,
+  also beside Start verifying; the others stay quiet.
 - **The button** is an ordinary assignment by the person (`withAssigned` through the sync,
   as the menu's); offline it waits as every change does, and the block says so. Pressed,
   it is decided again on the case as it is (`answerOf`): given to that person already (a
