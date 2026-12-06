@@ -1,6 +1,7 @@
 /**
  * "My cases" in the list of cases, and what a card says of the hand-over
- * (DEC-071). Pure: the list draws it (view.ts).
+ * (DEC-071); "Assigned to me" in its place on a server with the hand-back
+ * model (DEC-089). Pure: the list draws it (view.ts).
  *
  * Mine, for whoever is signed in with a team chosen: the team's open cases
  * where it is their turn (`mineFor`: assigned to them with open marks, or
@@ -12,11 +13,14 @@
 import { type Case, markStatus, onPageInFront } from "../lib/case.ts";
 import {
 	assignedTo,
+	assignedToFor,
 	type CaseState,
 	handOverKnown,
 	mineFor,
+	reporterHere,
 	stateOf,
 } from "../lib/case-state.ts";
+import { questionOf } from "../lib/hand-back.ts";
 import { caseSync, teamOf } from "./cloud-view.ts";
 import type { PanelState } from "./state.ts";
 
@@ -55,8 +59,18 @@ export function teamAssigns(cloud: Cloud): boolean {
 export function mineTest(cloud: Cloud): ((c: Case) => boolean) | undefined {
 	const me = cloud.account?.userId;
 	if (me === undefined || !teamAssigns(cloud)) return undefined;
-	return (c) => mineFor(c, me, caseSync(cloud, c.id).kind === "synced");
+	// The server's hand-back model (DEC-089): "Assigned to me", its rule.
+	const rule = cloud.handBack ? assignedToFor : mineFor;
+	return (c) => rule(c, me, caseSync(cloud, c.id).kind === "synced");
 }
+
+/**
+ * The filter's name (DEC-089): "Assigned to me" on a server with the
+ * hand-back model, the cases assigned to the person; "My cases" on one
+ * from before, the cases where it is their turn.
+ */
+export const mineLabel = (cloud: Cloud): string =>
+	cloud.handBack ? "Assigned to me" : "My cases";
 
 /** What a card says of the hand-over: the state's badge, and who has it where that helps. */
 export interface CardHandOver {
@@ -66,7 +80,12 @@ export interface CardHandOver {
 	 * card has its own (Closed).
 	 */
 	state: string | undefined;
-	/** "Assigned to you", "Assigned to Dana", "Nobody assigned": with open marks in the team's case only. */
+	/**
+	 * "Assigned to you", "Assigned to Dana", "Nobody assigned": with open
+	 * marks in the team's case only. With the hand-back model (DEC-089),
+	 * every open case of the team says who has it, "Not assigned" for
+	 * nobody, as the web app's cards do.
+	 */
 	assignee: string | undefined;
 }
 
@@ -78,13 +97,16 @@ export function cardHandOver(c: Case, cloud: Cloud): CardHandOver {
 	const told = handOverKnown(c);
 	const open = state === "new" || state === "in progress";
 	const who = assignedTo(c);
+	const says = cloud.handBack ? state !== "closed" : open;
 	return {
 		state: open ? STATE_LABEL[state] : undefined,
 		assignee:
-			!team || !told || !open
+			!team || !told || !says
 				? undefined
 				: who === null
-					? "Nobody assigned"
+					? cloud.handBack
+						? "Not assigned"
+						: "Nobody assigned"
 					: who.id === me
 						? "Assigned to you"
 						: `Assigned to ${who.name}`,
@@ -97,6 +119,13 @@ export const NO_OTHER_MINE = "No other case waits for you.";
 /** What "My cases" says when it leaves nothing in the list. */
 export const NONE_MINE =
 	"Nothing waits for you: no open case is assigned to you, and none you started waits for you to hand it over, check it or close it.";
+
+/** What "Assigned to me" says when the person's cases all stand under "This page" (DEC-089). */
+export const NO_OTHER_ASSIGNED = "No other case is assigned to you.";
+
+/** What "Assigned to me" says when it leaves nothing in the list: the web app's words (DEC-089). */
+export const NONE_ASSIGNED =
+	"Nothing is assigned to you. A case you start is yours until you assign it to someone; once no mark is open any more, you get a mail, and the case is assigned back to you with one click.";
 
 /**
  * What "This page" says of a case that waits for this person to verify it
@@ -116,12 +145,19 @@ export function waitsToVerify(
 	const counts = { here, elsewhere: fixed.length - here };
 	const me = cloud.account?.userId;
 	// The team's case: the rule of My cases (`mineFor`), in its "to verify".
+	// With the hand-back model (DEC-089): assigned to them, and no question
+	// to hand it back first (they fixed it themselves, or were given it to
+	// verify).
 	if (
 		me !== undefined &&
 		teamAssigns(cloud) &&
 		caseSync(cloud, c.id).kind === "synced"
 	)
-		return mineFor(c, me, true) && stateOf(c) === "to verify"
+		return stateOf(c) === "to verify" &&
+			(cloud.handBack
+				? assignedToFor(c, me, true) &&
+					questionOf(c, reporterHere(c, cloud.members), cloud.members) === null
+				: mineFor(c, me, true))
 			? counts
 			: undefined;
 	return c.closed === undefined && here > 0 ? counts : undefined;

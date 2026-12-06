@@ -44,12 +44,12 @@ Sitegloss stores in your browser, on your computer:
 - its settings, and where it syncs to, among them whether "Keep AI access on" is on (in the
   extension's own database). The side panel keeps a few answers of its own in its web
   storage: whether you said "Not now" to all sites or had allowed them, your answer to the
-  question about keeping AI access on, and, until the panel closes, whether "My cases" is
-  on;
+  question about keeping AI access on, and, until the panel closes, whether "My cases" (or
+  "Assigned to me") is on;
 - if you sign in to sitegloss.dev: your name and e-mail address there, your teams, the
   names of your team's members (so that a case can be assigned to one of them), the
   tokens that keep you signed in, and what the service last had of each case, with who
-  started it and to whom it is assigned.
+  started it, to whom it is assigned and from whom it was assigned back.
 
 The exact fields are defined in the source code ([`src/lib/`](src/lib/)).
 

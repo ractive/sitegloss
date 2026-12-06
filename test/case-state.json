@@ -1,5 +1,5 @@
 {
-	"about": "caseState(counts, closed), caseTurn(state, assigned, reporterHere) and isMine(state, who) as packages/api/src/v1/case-state.ts computes them (DEC-042). counts are a case's marks by status group: open; toVerify (fixed, waiting to be verified); verified; dismissed (won't fix, can't reproduce). assigned: the case has an assignee; assignee: the person asking is it; reporter: the person asking started the case; reporterHere: whoever started the case is a member of its team (none on record counts as not), true where left out. An implementation in another codebase has to give the same for every entry.",
+	"about": "caseState(counts, closed), caseTurn(state, assigned, reporterHere), isMine(state, who) and isAssignedTo(state, who) as packages/api/src/v1/case-state.ts computes them (DEC-042, DEC-059). counts are a case's marks by status group: open; toVerify (fixed, waiting to be verified); verified; dismissed (won't fix, can't reproduce). assigned: the case has an assignee; assignee: the person asking is it; reporter: the person asking started the case; reporterHere: whoever started the case is a member of its team (none on record counts as not), true where left out. An implementation in another codebase has to give the same for every entry.",
 	"states": [
 		{
 			"counts": { "open": 0, "toVerify": 0, "verified": 0, "dismissed": 0 },
@@ -425,6 +425,260 @@
 			"assignee": false,
 			"reporter": false,
 			"mine": false
+		}
+	],
+	"assigned": [
+		{
+			"state": "empty",
+			"assigned": false,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "empty",
+			"assigned": false,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "empty",
+			"assigned": true,
+			"assignee": true,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "empty",
+			"assigned": true,
+			"assignee": true,
+			"reporter": false,
+			"assignedToMe": true
+		},
+		{
+			"state": "empty",
+			"assigned": true,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": false
+		},
+		{
+			"state": "empty",
+			"assigned": true,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "new",
+			"assigned": false,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "new",
+			"assigned": false,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "new",
+			"assigned": true,
+			"assignee": true,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "new",
+			"assigned": true,
+			"assignee": true,
+			"reporter": false,
+			"assignedToMe": true
+		},
+		{
+			"state": "new",
+			"assigned": true,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": false
+		},
+		{
+			"state": "new",
+			"assigned": true,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "in progress",
+			"assigned": false,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "in progress",
+			"assigned": false,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "in progress",
+			"assigned": true,
+			"assignee": true,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "in progress",
+			"assigned": true,
+			"assignee": true,
+			"reporter": false,
+			"assignedToMe": true
+		},
+		{
+			"state": "in progress",
+			"assigned": true,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": false
+		},
+		{
+			"state": "in progress",
+			"assigned": true,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "to verify",
+			"assigned": false,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "to verify",
+			"assigned": false,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "to verify",
+			"assigned": true,
+			"assignee": true,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "to verify",
+			"assigned": true,
+			"assignee": true,
+			"reporter": false,
+			"assignedToMe": true
+		},
+		{
+			"state": "to verify",
+			"assigned": true,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": false
+		},
+		{
+			"state": "to verify",
+			"assigned": true,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "settled",
+			"assigned": false,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "settled",
+			"assigned": false,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "settled",
+			"assigned": true,
+			"assignee": true,
+			"reporter": true,
+			"assignedToMe": true
+		},
+		{
+			"state": "settled",
+			"assigned": true,
+			"assignee": true,
+			"reporter": false,
+			"assignedToMe": true
+		},
+		{
+			"state": "settled",
+			"assigned": true,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": false
+		},
+		{
+			"state": "settled",
+			"assigned": true,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "closed",
+			"assigned": false,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": false
+		},
+		{
+			"state": "closed",
+			"assigned": false,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "closed",
+			"assigned": true,
+			"assignee": true,
+			"reporter": true,
+			"assignedToMe": false
+		},
+		{
+			"state": "closed",
+			"assigned": true,
+			"assignee": true,
+			"reporter": false,
+			"assignedToMe": false
+		},
+		{
+			"state": "closed",
+			"assigned": true,
+			"assignee": false,
+			"reporter": true,
+			"assignedToMe": false
+		},
+		{
+			"state": "closed",
+			"assigned": true,
+			"assignee": false,
+			"reporter": false,
+			"assignedToMe": false
 		}
 	]
 }

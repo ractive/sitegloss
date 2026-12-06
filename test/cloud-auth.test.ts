@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	ApiFailure,
+	caseFieldsIn,
 	httpApi,
 	MAX_IMAGE_BYTES,
 	MAX_JSON_BYTES,
@@ -1037,14 +1038,19 @@ describe("what the server takes (DEC-087)", () => {
 					return answer();
 				},
 			});
-		const types = await api(() => Response.json(contract)).opTypes();
+		const read = await api(() => Response.json(contract)).contract();
+		const types = read?.ops;
 		expect(types).toContain("mark.attention");
 		expect(types).toContain("mark.patch");
+		// The same one read gives the case's fields: the hand-back's gate (DEC-089).
+		expect(read?.caseFields).toContain("handedBackFrom");
+		expect(read?.caseFields).toContain("assignee");
 		expect(urls).toEqual([`${SERVER}/api/v1/openapi.json`]);
 		// A server without a document: none known.
 		expect(
-			await api(() => new Response("", { status: 404 })).opTypes(),
+			await api(() => new Response("", { status: 404 })).contract(),
 		).toBeUndefined();
+		expect(caseFieldsIn({ components: { schemas: { Case: {} } } })).toEqual([]);
 		// What is not the schema's shape lists nothing.
 		expect(
 			opTypesIn({ components: { schemas: { Op: { oneOf: [{}] } } } }),

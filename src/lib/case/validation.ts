@@ -6,6 +6,7 @@
 import { sha256Hex } from "../sha256.ts";
 import { cleanLink } from "./edits.ts";
 import {
+	type AssignedBy,
 	type Attention,
 	addedImage,
 	CASE_FORMAT,
@@ -268,6 +269,7 @@ const CASE_KEYS = new Set([
 	"createdBy",
 	"assignee",
 	"assignedBy",
+	"handedBackFrom",
 	"assign",
 	"assignRefused",
 ]);
@@ -544,7 +546,15 @@ export function validateCase(value: unknown): Case {
 			: { assignee: person(o["assignee"], "case.assignee") ?? null }),
 		...(o["assignedBy"] === undefined || o["assignedBy"] === null
 			? {}
-			: { assignedBy: stampOf(o["assignedBy"], "case.assignedBy") }),
+			: { assignedBy: assignedByOf(o["assignedBy"]) }),
+		...(o["handedBackFrom"] === undefined || o["handedBackFrom"] === null
+			? {}
+			: {
+					handedBackFrom: person(
+						o["handedBackFrom"],
+						"case.handedBackFrom",
+					) as UserRef,
+				}),
 		...(o["assign"] === undefined ? {} : { assign: assignOf(o["assign"]) }),
 		...(o["assignRefused"] === undefined
 			? {}
@@ -566,11 +576,27 @@ export function validateCase(value: unknown): Case {
 }
 
 /** An assignment waiting to be sent (`Case.assign`). */
-function assignOf(value: unknown): { to: UserRef | null; at: string } {
+function assignOf(value: unknown): NonNullable<Case["assign"]> {
 	const o = obj(value, "case.assign");
 	return {
 		to: person(o["to"], "case.assign.to") ?? null,
 		at: str(o["at"], "case.assign.at", 64),
+		...(o["from"] === undefined
+			? {}
+			: {
+					from:
+						o["from"] === null ? null : str(o["from"], "case.assign.from", 64),
+				}),
+	};
+}
+
+/** Who assigned the case (DEC-089): a stamp, `auto` and `toVerify` kept as the server said them. */
+function assignedByOf(value: unknown): AssignedBy {
+	const o = obj(value, "case.assignedBy");
+	return {
+		...stampOf(value, "case.assignedBy"),
+		...(o["auto"] === true ? { auto: true } : {}),
+		...(o["toVerify"] === true ? { toVerify: true } : {}),
 	};
 }
 

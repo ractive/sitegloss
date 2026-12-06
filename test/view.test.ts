@@ -7510,6 +7510,129 @@ describe("the hand-over in the panel (DEC-071)", () => {
 	});
 });
 
+describe("the hand-back model in the panel (DEC-089)", () => {
+	const TESS = { id: "u_tess", name: "Tess" };
+	const DANA = { id: "u_dana", name: "Dana" };
+	const signedIn = (handBack: boolean) => (s: PanelState) => {
+		s.cloud.account = {
+			name: "Tess",
+			email: "tess@example.com",
+			userId: TESS.id,
+			server: "https://app.sitegloss.dev",
+			teams: [
+				{
+					id: "t_1",
+					name: "Web",
+					slug: "web",
+					permissions: ["case:update", "mark:update"],
+				},
+			],
+			teamId: "t_1",
+			expired: false,
+		};
+		s.cloud.atTeam = { c_1: "t_1", c_fixed: "t_1" };
+		s.cloud.members = [DANA, TESS];
+		s.cloud.handBack = handBack;
+	};
+
+	test("the gate both ways: Assigned to me and its rule with the model, My cases as before without", () => {
+		// Fixed by Dana and still hers: Tess's turn by the old rule, Dana's case by the new.
+		const fixed = {
+			...withOneMark(sampleCase("c_fixed")),
+			title: "Fixed",
+			createdBy: TESS,
+			assignee: DANA,
+		};
+		fixed.marks = fixed.marks.map((a) => ({
+			...a,
+			resolution: { kind: "fixed" as const, at: "2026-12-06T10:00:00Z" },
+		}));
+		const own = {
+			...withOneMark(sampleCase("c_1")),
+			title: "Own",
+			createdBy: TESS,
+			assignee: TESS,
+		};
+		const listed = () =>
+			[
+				...window.document.querySelectorAll('[data-group="other"] [data-case]'),
+			].map((x) => x.getAttribute("data-case"));
+		const state = initialState();
+		signedIn(true)(state);
+		state.cases = [fixed, own];
+		state.mine = true;
+		render(state, noActions);
+		expect(el("my-cases").textContent).toBe("Assigned to me1");
+		expect(listed()).toEqual(["c_1"]);
+		const card = (id: string) =>
+			window.document.querySelector(`[data-case="${id}"]`);
+		state.mine = false;
+		render(state, noActions);
+		// Every open case says who has it, also with no mark open.
+		expect(card("c_fixed")?.querySelector(".card-assignee")?.textContent).toBe(
+			" · Assigned to Dana",
+		);
+		const before = initialState();
+		signedIn(false)(before);
+		before.cases = [fixed, own];
+		before.mine = true;
+		render(before, noActions);
+		expect(el("my-cases").textContent).toBe("My cases2");
+		expect(listed()?.sort()).toEqual(["c_1", "c_fixed"]);
+	});
+
+	test("the question's button assigns through the panel's action; the focus goes on to what is left to do", () => {
+		const answered: string[] = [];
+		const c = {
+			...withOneMark(sampleCase()),
+			createdBy: TESS,
+			assignee: DANA,
+		};
+		c.marks = c.marks.map((a) => ({
+			...a,
+			resolution: { kind: "fixed" as const, at: "2026-12-06T10:00:00Z" },
+		}));
+		const actions = actionsWith({
+			answerQuestion: (id, answer) =>
+				void answered.push(`${id} ${answer.to.id} ${answer.from}`),
+		});
+		render(caseState(c, signedIn(true)), actions);
+		expect(el("next-step-text").textContent).toBe(
+			"No mark is open any more. The case is still assigned to Dana.",
+		);
+		const button = el("next-step").querySelector(
+			'[data-step="assign-to"]',
+		) as unknown as HTMLButtonElement;
+		expect(button.textContent).toBe("Assign to me");
+		// The row's primary button, beside Start verifying and the menu.
+		expect(button.classList.contains("strong")).toBe(true);
+		const others = [
+			...el("next-step").querySelectorAll(".next-step-actions button"),
+		].filter((b) => b !== (button as unknown));
+		expect(others.length).toBeGreaterThan(1);
+		expect(others.some((b) => b.classList.contains("strong"))).toBe(false);
+		button.focus();
+		button.click();
+		expect(answered).toEqual(["c_1 u_tess u_dana"]);
+		// Taken: the question goes, the focus is on Start verifying, not the menu.
+		render(
+			caseState(
+				{ ...c, assign: { to: TESS, at: "2026-12-06T11:00:00Z" } },
+				signedIn(true),
+			),
+			actions,
+		);
+		expect(el("next-step-text").textContent).toBe(
+			"Every open mark is fixed: check them and verify. The change goes to the team with the next sync.",
+		);
+		expect(
+			(window.document.activeElement as unknown as HTMLElement | null)?.dataset[
+				"step"
+			],
+		).toBe("verify");
+	});
+});
+
 describe("a mark that needs attention (DEC-087)", () => {
 	const mark = (n: number, more: Partial<Mark> = {}): Mark => ({
 		id: `m${n}`,

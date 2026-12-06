@@ -7,9 +7,11 @@ import {
 	withAssigned,
 } from "../src/lib/case.ts";
 import {
+	assignedToFor,
 	type CaseState,
 	caseState,
 	caseTurn,
+	isAssignedTo,
 	isMine,
 	mineFor,
 	stateOf,
@@ -46,6 +48,15 @@ describe("where a case stands: the server's rule, held to the server's own vecto
 	test("isMine gives every answer in the vectors", () => {
 		for (const v of vectors.mine)
 			expect([v, isMine(v.state as CaseState, v)]).toEqual([v, v.mine]);
+	});
+
+	test("isAssignedTo gives every answer in the vectors (DEC-089)", () => {
+		expect(vectors.assigned.length).toBeGreaterThan(30);
+		for (const v of vectors.assigned)
+			expect([v, isAssignedTo(v.state as CaseState, v)]).toEqual([
+				v,
+				v.assignedToMe,
+			]);
 	});
 });
 
@@ -105,6 +116,21 @@ describe("my cases: the open ones where it is my turn", () => {
 		expect(given.assign).toEqual({ to: DANA, at: "2026-11-23T11:00:00.000Z" });
 		expect(mineFor(given, DANA.id, true)).toBe(true);
 		expect(mineFor(given, TESS.id, true)).toBe(false);
+	});
+
+	test("assigned to me (DEC-089): the case stays with whoever has it, also with no mark open; nobody's is its reporter's", () => {
+		const check = caseWith(["fixed", "wontfix"], {
+			createdBy: TESS,
+			assignee: DANA,
+		});
+		expect(assignedToFor(check, DANA.id, true)).toBe(true);
+		expect(assignedToFor(check, TESS.id, true)).toBe(false);
+		const nobody = { ...check, assignee: null };
+		expect(assignedToFor(nobody, TESS.id, true)).toBe(true);
+		// Not known who has it: nobody's; kept here: mine while open.
+		const { assignee: _a, ...untold } = check;
+		expect(assignedToFor(untold, TESS.id, true)).toBe(false);
+		expect(assignedToFor(untold, TESS.id, false)).toBe(true);
 	});
 
 	test("fixed or settled goes back to the reporter, whoever has it", () => {

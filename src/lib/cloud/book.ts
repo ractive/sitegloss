@@ -148,6 +148,12 @@ export interface TeamMembers {
  */
 export interface ServerOps {
 	types: string[] | null;
+	/**
+	 * The fields of a case its document listed (DEC-089), read with the
+	 * types; none: a record written before this build, which is read again
+	 * at once.
+	 */
+	caseFields?: string[] | null;
 	at: number;
 	/**
 	 * The last read failed (not reached, refused): `types` is what was known
@@ -175,6 +181,21 @@ export function serverOpsKnown(value: unknown): boolean {
 export function serverTakes(value: unknown, type: OpType): boolean {
 	const stored = value as ServerOps | undefined;
 	return Array.isArray(stored?.types) && stored.types.includes(type);
+}
+
+/**
+ * Whether the server, as last read, has the hand-back model (DEC-089, the
+ * server's DEC-059): its document gives a case `handedBackFrom`. Then a new
+ * case is its creator's, only a person assigns a case after that, and the
+ * panel lists "Assigned to me" and asks the hand-back question. Not read
+ * yet, or a server from before: no, and the panel stays as it was.
+ */
+export function serverHandsBack(value: unknown): boolean {
+	const stored = value as ServerOps | undefined;
+	return (
+		Array.isArray(stored?.caseFields) &&
+		stored.caseFields.includes("handedBackFrom")
+	);
 }
 
 /** The members of the team `teamId`, as stored; none: not known. */
@@ -290,6 +311,14 @@ export interface Shadow {
 	 * nobody; none: not told (a server from before, a book from before).
 	 */
 	assignee?: string | null;
+	/**
+	 * Whom the server says the case was assigned back from (DEC-089), by the
+	 * user id, `null` none; none at all: the book was last given the case by
+	 * a build that read past it (before DEC-089), so the case is read whole
+	 * once where the server has that model (`#readHandOverOnce`). Bookkeeping
+	 * of what was read, never sent.
+	 */
+	handedBackFrom?: string | null;
 	/** The thread at the server, by the comment's id (the same here). */
 	comments?: Record<string, ShadowComment>;
 }
@@ -343,7 +372,16 @@ export interface CaseBook {
 	 * as it was, so this device and the server do not agree on something.
 	 * They are not sent a fourth time (`MAX_SAME_SENDS`).
 	 */
-	sent?: { keys: string; times: number };
+	sent?: {
+		keys: string;
+		times: number;
+		/**
+		 * The last of them ended with a flag the server refused with its whole
+		 * request (DEC-087): what is said after `MAX_SAME_SENDS` is that the
+		 * server keeps refusing it, not that it came back as it was.
+		 */
+		flagsWaited?: true;
+	};
 	/**
 	 * Nothing of the case could be sent as it was at `at` (its `updatedAt`),
 	 * with what the user may do (`may`): what is left is held back, not

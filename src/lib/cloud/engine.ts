@@ -26,9 +26,11 @@ import {
 	MAX_CASE_COMMENTS,
 	type Rect,
 	newId as randomId,
+	type UserRef,
 	validateCase,
 } from "../case.ts";
 import { debugLog } from "../debug.ts";
+import { handOverNow } from "../hand-back.ts";
 import type { Kv } from "../kv.ts";
 import { type CaseStore, DELETED_KEPT_MS, type StoredImage } from "../store.ts";
 import {
@@ -72,6 +74,7 @@ import {
 	type Reread,
 	readAccount,
 	type ServerOps,
+	serverHandsBack,
 	serverTakes,
 	type TeamMembers,
 	teamOf,
@@ -670,6 +673,7 @@ export class CloudSync {
 						assign: _a,
 						assignee: _e,
 						assignedBy: _b,
+						handedBackFrom: _h,
 						createdBy: _c,
 						assignRefused: _r,
 						...rest
@@ -934,9 +938,11 @@ export class CloudSync {
 			// A flag that waits for the server to take it waits all the same (DEC-087).
 			const held = mayKey !== undefined && heldBack(book, c, mayKey);
 			if (held && book?.idle?.flags !== true) continue;
-			if (held) flagsOnly++;
 			if (book?.reread !== undefined && blocks(book.reread)) continue;
 			if (book?.shadow === undefined && c.marks.length === 0) continue;
+			// Counted with the rest, never apart from it: a flag held while its
+			// case waits for a read is not said to wait, as the case is not.
+			if (held) flagsOnly++;
 			waiting++;
 		}
 		return {
@@ -1176,21 +1182,33 @@ export class CloudSync {
 		if (now) this.#gateForced = true;
 		const at = this.#now().getTime();
 		const stored = (await this.#deps.kv.get(KEYS.ops)) as ServerOps | undefined;
-		// A time ahead of the clock (the clock was set back) is no fresh read.
+		// A time ahead of the clock (the clock was set back) is no fresh read;
+		// nor is a record without the case's fields (a build before DEC-089).
 		const fresh =
 			stored !== undefined &&
 			stored.at <= at &&
-			at - stored.at < ACCOUNT_FRESH_MS;
+			at - stored.at < ACCOUNT_FRESH_MS &&
+			stored.caseFields !== undefined;
 		if (fresh && !now) return serverTakes(stored, "mark.attention");
 		let next: ServerOps;
 		try {
-			const types = await api.opTypes();
-			next = { types: types ?? null, at };
+			// One read for both gates: the flag's and the hand-back's.
+			const contract = await api.contract();
+			next = {
+				types: contract?.ops ?? null,
+				caseFields: contract?.caseFields ?? null,
+				at,
+			};
 		} catch (error) {
 			if (!(error instanceof ApiFailure)) throw error;
 			// Not reached or refused: what was known stays, and is not asked
 			// for again on every run, only after the same while.
-			next = { types: stored?.types ?? null, at, failed: true };
+			next = {
+				types: stored?.types ?? null,
+				caseFields: stored?.caseFields ?? null,
+				at,
+				failed: true,
+			};
 		}
 		await this.#deps.kv.set({ [KEYS.ops]: next });
 		return serverTakes(next, "mark.attention");
@@ -1208,9 +1226,33 @@ export class CloudSync {
 		const queue = (await this.#deps.kv.get(KEYS.queue)) as Queue | undefined;
 		if (queue === undefined) return;
 		const book = await this.#books.get(queue.caseId);
-		if (queue.teamId === team.id && book !== undefined && queue.ops.length > 0)
-			await this.#send(api, team, book, queue.ops);
-		else await this.#deps.kv.remove(KEYS.queue);
+		if (
+			queue.teamId === team.id &&
+			book !== undefined &&
+			queue.ops.length > 0
+		) {
+			let ops = queue.ops;
+			// The hand-back question's answer, written down before the server
+			// could be reached: it, too, goes only while nobody assigned the
+			// case meanwhile (DEC-089).
+			const c = await this.#deps.store.getCase(queue.caseId);
+			const answer = ops.find(
+				(op) =>
+					op.type === "case.patch" &&
+					op.assignee !== undefined &&
+					c?.assign?.from !== undefined &&
+					op.assignee === (c.assign.to?.id ?? null),
+			);
+			if (c !== undefined && answer !== undefined) {
+				const moved = await this.#assignedMeanwhile(api, team, c, book);
+				if (moved !== undefined) {
+					ops = ops.filter((op) => op !== answer);
+					await this.#answerDropped(c, moved);
+				}
+			}
+			if (ops.length > 0) await this.#send(api, team, book, ops);
+			else await this.#deps.kv.remove(KEYS.queue);
+		} else await this.#deps.kv.remove(KEYS.queue);
 	}
 
 	/**
@@ -1801,6 +1843,19 @@ export class CloudSync {
 			sending = sending.filter((op) => !outrun.has(op));
 			flagsWaiting += outrun.size;
 		}
+		// The hand-back question's answer goes only while the server still
+		// has the case with whom it was asked about, or with whom it names
+		// (DEC-089): someone's assignment meanwhile stands, and is said.
+		const answer = sending.find(
+			(op) => op.type === "case.patch" && op.assignee !== undefined,
+		);
+		if (answer !== undefined && c.assign?.from !== undefined) {
+			const moved = await this.#assignedMeanwhile(api, team, c, book);
+			if (moved !== undefined) {
+				sending = sending.filter((op) => op !== answer);
+				await this.#answerDropped(c, moved);
+			}
+		}
 		if (sending.length === 0) {
 			if (ops.length === 0 && missing.length === 0 && flagsWaiting === 0) {
 				book.cleanAt = c.updatedAt;
@@ -1824,12 +1879,22 @@ export class CloudSync {
 		// do not agree on how something is written, and sending it again
 		// changes nothing. Said, and left until the case changes otherwise.
 		const sent = sending.map(opKey).sort().join(" ");
-		const times = book.sent?.keys === sent ? book.sent.times + 1 : 1;
-		book.sent = { keys: sent, times };
+		const again = book.sent?.keys === sent;
+		const times = again ? (book.sent?.times ?? 0) + 1 : 1;
+		// The same sends ended with a flag the server refused with its whole
+		// request (DEC-087): not taken, so nothing came back as it was.
+		const refusing = again && book.sent?.flagsWaited === true;
+		book.sent = {
+			keys: sent,
+			times,
+			...(refusing ? { flagsWaited: true } : {}),
+		};
 		if (times > MAX_SAME_SENDS) {
 			this.#problems.length -= said.length;
 			said.push(
-				"A change keeps coming back from the server as it was before, so it is not sent again. Sync now tries once more.",
+				refusing
+					? "The team's server keeps refusing a flag set here, so it is not sent again. Sync now tries once more."
+					: "A change keeps coming back from the server as it was before, so it is not sent again. Sync now tries once more.",
 			);
 			return rest(book);
 		}
@@ -1886,6 +1951,83 @@ export class CloudSync {
 				);
 			}),
 		);
+	}
+
+	/**
+	 * Whom the server has case `c` assigned to now, where that is neither
+	 * whom the hand-back question was asked about (`assign.from`) nor whom
+	 * the answer names (DEC-089); undefined: the answer may go. Read from
+	 * the server now (the run's first sends come before its fetch); where
+	 * that read fails, the book's copy of the server's case says it.
+	 */
+	async #assignedMeanwhile(
+		api: Api,
+		team: Team,
+		c: Case,
+		book: CaseBook,
+	): Promise<UserRef | null | undefined> {
+		const assign = c.assign;
+		if (assign?.from === undefined) return undefined;
+		let now: UserRef | null | undefined;
+		try {
+			const there = await api.getCase(team.id, c.id);
+			if (there?.assignee !== undefined)
+				now =
+					there.assignee === null
+						? null
+						: { id: there.assignee.id, name: there.assignee.name };
+		} catch (error) {
+			if (!(error instanceof ApiFailure)) throw error;
+		}
+		if (now === undefined) {
+			const id = book.shadow?.assignee;
+			if (id === undefined) return undefined;
+			const members = membersOf(await this.#deps.kv.get(KEYS.members), team.id);
+			now =
+				id === null
+					? null
+					: {
+							id,
+							name: members?.find((m) => m.id === id)?.name ?? "someone else",
+						};
+		}
+		const id = now?.id ?? null;
+		return id === assign.from || id === (assign.to?.id ?? null)
+			? undefined
+			: now;
+	}
+
+	/**
+	 * The hand-back question's answer, dropped because someone assigned the
+	 * case meanwhile (DEC-089): it goes here too, and is said once among the
+	 * status's notes. Only while the case still asks for that very answer.
+	 */
+	async #answerDropped(c: Case, to: UserRef | null): Promise<void> {
+		const at = c.assign?.at;
+		let dropped = false;
+		try {
+			this.#stored++;
+			await this.#deps.store.updateCase(c.id, (current) => {
+				if (current === undefined || current.assign?.at !== at) throw NOTHING;
+				const { assign: _a, ...rest } = current;
+				dropped = true;
+				return {
+					value: validateCase({
+						...rest,
+						updatedAt: this.#now().toISOString(),
+					}),
+				};
+			});
+		} catch (error) {
+			if (error !== NOTHING) throw error;
+		}
+		if (!dropped) return;
+		this.#notes.push({
+			caseId: c.id,
+			title: c.title,
+			text: `The case was assigned to ${to === null ? "nobody" : to.id === this.#me ? "you" : to.name} meanwhile.`,
+		});
+		this.#deps.onChange?.([c.id]);
 	}
 
 	/** Operations in requests the server takes: not too many, not too large. */
@@ -1989,6 +2131,8 @@ export class CloudSync {
 		blobs: ReadonlyMap<string, Blob> = new Map(),
 	): Promise<{ clean: boolean; renumbered: boolean; taken: boolean }> {
 		const kv = this.#deps.kv;
+		// Of this send only: set again below where a flag waits.
+		if (book.sent !== undefined) delete book.sent.flagsWaited;
 		let left = [...ops];
 		let clean = true;
 		/** A new case's id is a case of the team's already: not made, not confirmed. */
@@ -2064,6 +2208,7 @@ export class CloudSync {
 				// Not sent: the server no longer takes a flag; it waits (DEC-087).
 				if (code === FLAG_WAITS) {
 					clean = false;
+					if (book.sent !== undefined) book.sent.flagsWaited = true;
 					continue;
 				}
 				// A flag refused as the server's rules refuse it (the mark was
@@ -2157,11 +2302,19 @@ export class CloudSync {
 	 * (applied, or a duplicate: the server had it already) or nothing had to
 	 * be sent (a pick back to what the server has). It goes, and the case's
 	 * record says that assignee until the server's copy says more. Only
-	 * while the case still asks for that very assignment.
+	 * while the case still asks for that very assignment. Where the record
+	 * was another, what the server made of it by its rule stands in until
+	 * then (`handOverNow`, DEC-089): whom it was assigned back from, and a
+	 * stamp of this person's, to verify where no mark was open.
 	 */
 	async #assignTaken(caseId: string): Promise<void> {
 		const shadow = (await this.#books.get(caseId))?.shadow;
 		if (shadow === undefined || !("assignee" in shadow)) return;
+		const user = (await this.account())?.user;
+		const members = membersOf(
+			await this.#deps.kv.get(KEYS.members),
+			(await this.account())?.teamId,
+		);
 		let dropped = false;
 		try {
 			this.#stored++;
@@ -2173,15 +2326,30 @@ export class CloudSync {
 					(assign.to?.id ?? null) !== shadow.assignee
 				)
 					throw NOTHING;
-				const { assign: _a, assignedBy, ...rest } = current;
+				const { assign: _a, assignedBy, handedBackFrom: _h, ...rest } = current;
 				const same = (current.assignee?.id ?? null) === shadow.assignee;
+				const after = handOverNow(current, members);
+				const stamp = same
+					? assignedBy
+					: assign.to === null
+						? undefined
+						: {
+								at: assign.at,
+								...(user === undefined
+									? {}
+									: { user: { id: user.id, name: user.name } }),
+								...(after.toVerify ? { toVerify: true as const } : {}),
+							};
 				dropped = true;
 				return {
 					value: validateCase(
 						carryVia(current, {
 							...rest,
 							assignee: assign.to,
-							...(same && assignedBy !== undefined ? { assignedBy } : {}),
+							...(stamp === undefined ? {} : { assignedBy: stamp }),
+							...(after.handedBackFrom === null
+								? {}
+								: { handedBackFrom: after.handedBackFrom }),
 							updatedAt: this.#now().toISOString(),
 						}),
 					),
@@ -2420,8 +2588,16 @@ export class CloudSync {
 	 * would never answer what is asked, and every start would read again.
 	 */
 	async #readHandOverOnce(team: Team): Promise<void> {
+		// Where the server has the hand-back model (DEC-089), a book whose
+		// case was last given by a build that read past `handedBackFrom` and
+		// `assignedBy`'s `auto` and `toVerify` is read whole once too: its
+		// shadow has no `handedBackFrom`. A book whose read waits already is
+		// passed by, and the flag's once-read (`#readFlagsOnce`) takes a read
+		// asked for here as its own: one read of a case for both.
+		const handsBack = serverHandsBack(await this.#deps.kv.get(KEYS.ops));
+		const checked = `${team.id} ${handsBack}`;
 		// (A look at the books each run while some are left: cheap beside a read.)
-		if (this.#handOverChecked === team.id) return;
+		if (this.#handOverChecked === checked) return;
 		const assigns =
 			membersOf(await this.#deps.kv.get(KEYS.members), team.id) !== undefined;
 		if (!assigns) return;
@@ -2430,7 +2606,8 @@ export class CloudSync {
 				b.mode === "synced" &&
 				b.teamId === team.id &&
 				b.shadow !== undefined &&
-				!("assignee" in b.shadow) &&
+				(!("assignee" in b.shadow) ||
+					(handsBack && !("handedBackFrom" in b.shadow))) &&
 				b.reread === undefined,
 		);
 		// At most so many a run, so that a large team's are read over a few
@@ -2444,7 +2621,7 @@ export class CloudSync {
 					reread: { why: "failed" as const, tries: 0, after: 0 },
 				})),
 			);
-		if (before.length <= HAND_OVER_READS) this.#handOverChecked = team.id;
+		if (before.length <= HAND_OVER_READS) this.#handOverChecked = checked;
 	}
 
 	/**

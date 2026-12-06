@@ -5549,3 +5549,122 @@ to an AI app.
   refusal is said. Known gaps of the clear's check: a clear replayed from the offline queue
   (`KEYS.queue`) goes without it, and a re-flag that reaches the server between the check's
   read and the clear's request is still lost; the window is one request.
+
+## DEC-089: "Assigned to me", and the hand-back as a question with a button, as the server's (owner, 6 December 2026)
+
+2026-12-06. sitegloss.dev changed how a case is handed over (its DEC-059, pull request 96):
+nothing assigns a case by itself, except that the server assigns a new case to its creator;
+the view is "Assigned to me"; where the next step is someone else's, the case asks, with one
+button, instead of moving. The extension follows where the team's server has that model and
+stays exactly as it was (DEC-071) where it has not.
+
+- **The gate** (`serverHandsBack`, `book.ts`): the same one read of the server's API document
+  as the flag's (`GET /api/v1/openapi.json`, DEC-087; `contract()` in `api.ts` gives both
+  from one fetch), which now also keeps the property names of
+  `components.schemas.Case.properties` (`caseFieldsIn`) under `KEYS.ops` as `caseFields`.
+  The model is on where they include `handedBackFrom`. Not read yet, a failed first read, or
+  a server without it: off. A record written by the flag's build (no `caseFields`) is no
+  fresh read: the document is read again at the next run, not ten minutes later.
+- **The list**: "My cases" becomes "Assigned to me" (`mineLabel`), its rule the server's
+  `isAssignedTo` (`assignedToFor` in `case-state.ts`, held to the 36 `assigned` vectors of
+  `test/case-state.json`, copied by `scripts/sync-vectors.ts` with the OpenAPI document):
+  the open cases assigned to the person, and those they started that nobody is assigned
+  to; a case kept only in this browser is theirs while open. Its empty text is the web
+  app's ("Nothing is assigned to you. …"), the empty list's hand-over note says the new
+  flow. A card says who has every open team case, "Not assigned" for nobody, as the web
+  app's cards do. "This page" offers Start verifying to whoever is assigned and asked
+  nothing.
+- **The next step** (`next-step.ts`, `handedBack`): the service's sentences state for state
+  (`apps/app/src/lib/next-step.ts`): the reporter's own new case "3 marks are open: fix
+  them, or assign the case to whoever fixes them.", "…: assign the case to whoever fixes
+  them." for another who may, "…, and nobody is on it yet." for one who may not, "…: fix
+  them, or hand the case to an AI app." in a team of one. The question
+  (`lib/hand-back.ts`: the server's `handBackQuestion`, `questionForPerson`,
+  `questionForApp` and `openedOf`, copied by hand, as the server has no vectors of them;
+  `test/hand-back.test.ts` and `test/next-step.test.ts` hold its table) comes first where it
+  applies: "No mark is open any more: assign the case to Tess Tester to verify." with
+  "Assign to Tess Tester" ("to close" when nothing waits), "No mark is open any more. The
+  case is still assigned to Dana Developer." with "Assign to me" for the reporter, "Mark 3
+  is open again: assign the case to Dana Developer?" ("Mark 3 is open" for a new mark;
+  "…to yourself?" with "Assign to me" for her), the sentence without a button for whoever
+  may not assign. Someone assigned while no mark was open (`assignedBy.toVerify`) is asked
+  nothing: theirs to verify. The Assign menu stands last in every open state (only a
+  person moves a case); its button is "Assign" or "Reassign" as before. The question's
+  button is the row's primary one, filled (`strong`), as the web app's case head has it,
+  also beside Start verifying; the others stay quiet.
+- **The button** is an ordinary assignment by the person (`withAssigned` through the sync,
+  as the menu's); offline it waits as every change does, and the block says so. Pressed,
+  it is decided again on the case as this browser has it (`answerOf`): given to that
+  person already (a second press) changes nothing; assigned to someone else since the
+  question was drawn changes nothing and says "The case was assigned to Pat Product
+  meanwhile, so nothing was changed." under the case's buttons. The press also remembers
+  whom the case was assigned to when the question was asked (`Case.assign.from`). Before
+  the assignment is sent (from the run's push, or from the offline queue it was written
+  to), the sync reads the case from the server (`#assignedMeanwhile`; where that read
+  fails, the book's copy of the server's case); if its assignee is neither that person nor
+  the one the button names, the assignment is dropped here and the status says once, with
+  the case's title, "The case was assigned to Pat Product meanwhile." The server's
+  assignment stands. A pick in the Assign menu has no `from` and stays last-writer-wins,
+  as before. The focus goes on to what the step offers next (Start verifying, Close
+  case), else to the block, whose live sentence says where the case went; never to the
+  menu. The button is the row's primary one, filled (`strong`).
+- **The records** (`Case.handedBackFrom`, `AssignedBy` with `auto` and `toVerify`): the
+  server's, read from it (`handOverIn`), kept, exported and imported with the other
+  hand-over records (DEC-071), never sent: an edit sends what it names, and the assignee
+  only from `Case.assign`. Every assignment made here is sent after the case's mark and
+  comment operations and before a `case.close` (DEC-071 sent it first; nothing there or
+  in the code needed that: it is its own operation, so a refusal holds back nothing
+  either way). So the server takes it with the marks as the person saw them: a reopen
+  or a new open mark sent in the same run makes it an assignment to fix, the last fix
+  sent with it one to verify. Until the server's copy comes back, the panel and the tools
+  read it as the server will take it (`handOverNow`, the server's `case.patch` in
+  `case-ops.ts`): with marks, none open, in an open case, it is to verify; to the
+  reporter then, from another member who still is one and was not assigned to verify,
+  it remembers whom it was assigned back from; any other assignment forgets that, the
+  same person again keeps it. Taken by the server, the case keeps that reading with a
+  stamp of the person until the next fetch. The fake server keeps the same conditions.
+- **The upgrade**: the shadow records `handedBackFrom` (`null` for none) whenever the server
+  tells the hand-over. A book without it was last given its case by a build that read
+  past the new fields; where the gate is on, `#readHandOverOnce` reads each such case
+  whole once (25 a run), as it does for a book from before DEC-071. A book whose read
+  waits already is passed by, and the flag's once-read (`#readFlagsOnce`) takes a read
+  asked for here as its own: a device coming from 0.4.0 reads each case once for both; a
+  device that did the flag's read reads them once more, as it lost the fields to that
+  build.
+- **The AI app** (`tools.ts`), in the server's words: `get_case` says "Turn, as clients
+  from before DEC-059 work it out: …", "by Sitegloss itself, when the case was created"
+  for the server's own assignment, "Assigned back from Dana: when a mark is open again,
+  ask the user whether to assign it to them." (" … from the user: … ask whom to assign
+  it to." for that person) while the reporter has it back, and the question ("… ask the
+  user whether to assign it to Tess Tester to verify, and call assign_case only on their
+  yes.") after "Not closed."; `set_mark_status` answers with the question where the
+  server's does (no mark open any more, or a mark reopened in a case its reporter has
+  back), else as before; `add_mark` adds it where the new mark raised it; `list_cases`'
+  `mine` is "assigned to me" with the model, the old rule without; the instructions say
+  both ("assigned to them; on an older team server, where it is their turn", and "Assign
+  a case only on the user's yes.", within the instructions' 2,500 characters); `assign_case`'s description and the instructions tell the AI app to ask
+  the user and assign only on their yes. The extension has no
+  `delete_mark`, so nothing there.
+- **Cases in no team** have no assignee: nothing of this applies to them.
+- **An older server** (production until it takes the change): no gate, so "My cases",
+  `isMine`, the sentences of DEC-071, no question, the tools as before. Its cases still
+  come with an assignee of null for a new case, which reads as before.
+- **Two fixes of DEC-087's review**: after three sends of the same changes, a flag the
+  server refused with its whole request is said as "The team's server keeps refusing a
+  flag set here, so it is not sent again. Sync now tries once more." (not that it came
+  back as it was; `CaseBook.sent.flagsWaited`); and a flag held for the gate is counted
+  as waiting only where its case is counted, so the line does not say "Up to date" while
+  Sync now is offered.
+- Not in it: the server's "same person again" rule for its own assignment (pressing the
+  creator's own name in the menu does not restamp `auto` as a person's: the shadow says
+  the server has that assignee, so nothing is sent); a notice after a change in the panel
+  as the web app's toast (the next step's sentence is the panel's place for it); an
+  end-to-end test (the rule is unit tests, the sync is tested on the fake server, which
+  now keeps the server's model and can be a server from before it). Known: an offline
+  queue (`KEYS.queue`) written by 0.4.0 replays as it was written, with an assignment
+  ahead of the marks' changes: a hand-back made with the last fix waiting is then taken
+  with a mark open (no `toVerify`, nobody remembered); a one-off at the upgrade. Until
+  the server's document is read after the update (the first run reads it at once, but a
+  worker started just after a sync looks again only up to five minutes later, and a
+  failed read is not asked again for ten minutes), the panel shows the old model: "My
+  cases" and the sentences of DEC-071, no question. Nothing of the case is harmed.

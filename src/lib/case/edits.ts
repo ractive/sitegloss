@@ -763,13 +763,25 @@ export function withAssigned(
 	to: UserRef | null,
 	now: string,
 	app?: FindingApp,
+	/**
+	 * The hand-back question's answer (DEC-089): whom the case was assigned
+	 * to when it was asked; sent only while the server still says so.
+	 */
+	from?: string | null,
 ): Case {
 	const same = (a: UserRef | null | undefined) =>
 		a !== undefined && (a?.id ?? null) === (to?.id ?? null);
 	if (same(assigneeOf(c))) return c;
 	const { assign: _a, assignRefused: _r, ...rest } = c;
 	return changedBy(
-		{ ...rest, assign: { to: to && { id: to.id, name: to.name }, at: now } },
+		{
+			...rest,
+			assign: {
+				to: to && { id: to.id, name: to.name },
+				at: now,
+				...(from === undefined ? {} : { from }),
+			},
+		},
 		now,
 		app,
 	);

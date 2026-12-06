@@ -71,6 +71,13 @@ export const SIGN_IN_NOTE = (server: string) =>
 export const HAND_OVER_NOTE =
 	"With a team, a case is handed over. Assign it to whoever fixes its open marks: it is under My cases for them, and the case says what is theirs to do. When every open mark is fixed, it is back under My cases for whoever started it, to check the fixes, verify them and close the case.";
 
+/**
+ * The same, on a server with the hand-back model (DEC-089): a case is its
+ * creator's until they assign it, and nothing moves it back by itself.
+ */
+export const HAND_BACK_NOTE =
+	"With a team, a case is handed over. A case you start is yours until you assign it to whoever fixes its open marks: it is under Assigned to me for them, and the case says what is theirs to do. When no mark is open any more, the case asks to assign it back to whoever started it, to check the fixes, verify them and close the case.";
+
 export const SIGN_IN_TITLE =
 	"Sign in at the server in a window of the browser; Sitegloss then syncs your cases with your team, both ways";
 const SIGN_OUT_TITLE =

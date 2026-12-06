@@ -29,6 +29,11 @@ import {
 	type UserRef,
 } from "../lib/case.ts";
 import { debugLog } from "../lib/debug.ts";
+import {
+	handOverNow,
+	questionForPerson,
+	questionOf,
+} from "../lib/hand-back.ts";
 import { caseSync, teamOf } from "./cloud-view.ts";
 import type { PanelState } from "./state.ts";
 
@@ -44,11 +49,19 @@ export type StepAction =
 	| "verify"
 	| "close"
 	/** The Assign menu: the team's members, and Nobody (DEC-071). */
-	| "assign";
+	| "assign"
+	/** The hand-back question's one button (DEC-089): `NextStep.assign`. */
+	| "assign-to";
 
 export interface NextStep {
 	text: string;
 	actions: StepAction[];
+	/**
+	 * The question's one button (DEC-089): to whom, its label, and who had
+	 * the case when it was asked (`from`, null nobody): pressed after the
+	 * case went to someone else meanwhile, it changes nothing.
+	 */
+	assign?: { to: UserRef; label: string; from: string | null };
 }
 
 /** Where the case is, as far as this browser knows. */
@@ -276,6 +289,8 @@ export function nextStep(
 		mayAssign = false,
 		mayVerify = true,
 		reporterHere = true,
+		handBack = false,
+		members,
 	}: {
 		adding: boolean;
 		mayClose: boolean;
@@ -283,6 +298,10 @@ export function nextStep(
 		mayAssign?: boolean;
 		mayVerify?: boolean;
 		reporterHere?: boolean;
+		/** The server has the hand-back model (DEC-089, `serverHandsBack`). */
+		handBack?: boolean;
+		/** The team's members as last listed: a team of one; whom a case was assigned back from. */
+		members?: readonly UserRef[];
 	},
 ): NextStep | undefined {
 	if (c.closed !== undefined) return undefined;
@@ -303,6 +322,17 @@ export function nextStep(
 			: c.assignRefused !== undefined && n.open > 0
 				? ` ${c.assignRefused.text}`
 				: "";
+	if (handBack) {
+		const step = handedBack(c, where, {
+			me,
+			mayAssign,
+			mayVerify,
+			mayClose,
+			reporterHere,
+			members,
+		});
+		return { ...step, text: `${step.text}${waits}` };
+	}
 	const reporter = reporterHere ? c.createdBy : undefined;
 	const mine = reporter !== undefined && reporter.id === me;
 	const open =
@@ -356,6 +386,151 @@ export function nextStep(
 }
 
 /**
+ * The next step on a server with the hand-back model (DEC-089, the
+ * server's DEC-059), in the service's words (`nextStep` in sitegloss.dev's
+ * `apps/app/src/lib/next-step.ts`): the one who acts is the assignee (else
+ * the reporter). A case its own reporter has, with open marks, was given to
+ * nobody yet. Where the next step is someone else's (no mark open, the case
+ * still with whoever fixed them; a mark open again while its reporter has
+ * it), the sentence is the question, with its one button (`assign-to`)
+ * first. The Assign menu stands last in every state, for whoever may
+ * assign: only a person moves a case.
+ */
+function handedBack(
+	c: Case,
+	where: Extract<Where, { kind: "team" }>,
+	o: {
+		me: string;
+		mayAssign: boolean;
+		mayVerify: boolean;
+		mayClose: boolean;
+		reporterHere: boolean;
+		members: readonly UserRef[] | undefined;
+	},
+): NextStep {
+	const { me, mayAssign, mayVerify, mayClose } = o;
+	const n = caseCounts(c);
+	const assignee = handOverNow(c).assignee ?? null;
+	const reporter = o.reporterHere ? (c.createdBy ?? null) : null;
+	const reporterIsViewer = reporter !== null && reporter.id === me;
+	/** Who does what the case waits for: its assignee, else its reporter. */
+	const holder = assignee ?? reporter;
+	const holderIsViewer = holder !== null && holder.id === me;
+	const open = marksAre(n.open);
+	const them = n.open === 1 ? "it" : "them";
+	// A team of one has nobody else to assign it to: no menu.
+	const alone =
+		o.members !== undefined &&
+		o.members.length === 1 &&
+		o.members[0]?.id === me;
+	const menu: StepAction[] = mayAssign && !alone ? ["assign"] : [];
+	const link = where.link !== undefined;
+	const question = questionOf(c, o.reporterHere, o.members);
+	/** The question, its button first, then what else the viewer does here. */
+	const asked = (more: StepAction[]): NextStep | undefined => {
+		if (question === null) return undefined;
+		const said = questionForPerson(question, me, mayAssign);
+		return {
+			text: said.text,
+			actions: [...(said.assign ? (["assign-to"] as const) : []), ...more],
+			...(said.assign
+				? { assign: { ...said.assign, from: assignee?.id ?? null } }
+				: {}),
+		};
+	};
+	/** While marks are open: who has them, and what is the viewer's to do. */
+	const forOpen = (): NextStep => {
+		// Nobody given it yet: nobody, or still its reporter. They fix it themselves or hand it on.
+		if (assignee === null || assignee.id === reporter?.id) {
+			if (mayAssign)
+				return {
+					text: alone
+						? `${open}: fix ${them}, or hand the case to an AI app.`
+						: reporterIsViewer && assignee !== null
+							? `${open}: fix ${them}, or assign the case to whoever fixes ${them}.`
+							: `${open}: assign the case to whoever fixes ${them}.`,
+					actions: [
+						...menu,
+						...(link ? (["copy-link", "copy-ai"] as const) : []),
+					],
+				};
+			return {
+				text: `${open}, and nobody is on it yet.`,
+				actions: link ? ["copy-link", "copy-ai"] : [],
+			};
+		}
+		if (assignee.id === me)
+			return {
+				text: `It is assigned to you: ${open}.`,
+				actions: [...(link ? (["copy-ai"] as const) : []), ...menu],
+			};
+		return {
+			text: `${assignee.name} is on it: ${open}.`,
+			actions: [...(link ? (["copy-link"] as const) : []), ...menu],
+		};
+	};
+	/** The question's step with the menu after it, or `orElse`. */
+	const askedOr = (more: StepAction[], orElse: () => NextStep): NextStep => {
+		const step = asked(more);
+		return step === undefined
+			? orElse()
+			: { ...step, actions: [...step.actions, ...menu] };
+	};
+	if (n.open > 0) {
+		const step = askedOr([], forOpen);
+		// Fixed marks wait too: whoever checks them reads that first (DEC-071).
+		return n.toVerify > 0 &&
+			(reporterIsViewer || (reporter === null && mayVerify))
+			? {
+					...step,
+					text: `Check the fixed marks on the page that has the fix. ${step.text}`,
+					actions: [
+						...(mayVerify ? (["verify"] as const) : []),
+						...step.actions,
+					],
+				}
+			: step;
+	}
+	if (n.toVerify > 0)
+		return askedOr(reporterIsViewer && mayVerify ? ["verify"] : [], () => {
+			if (holder === null)
+				return mayVerify
+					? {
+							text: `Every open mark is fixed, ${GONE}: check them and verify.`,
+							actions: ["verify", ...menu],
+						}
+					: { text: `Every open mark is fixed, ${GONE}.`, actions: menu };
+			return holderIsViewer
+				? {
+						text: "Every open mark is fixed: check them and verify.",
+						actions: [...(mayVerify ? (["verify"] as const) : []), ...menu],
+					}
+				: {
+						text: `Every open mark is fixed: ${holder.name} checks them and verifies.`,
+						actions: menu,
+					};
+		});
+	return askedOr(reporterIsViewer && mayClose ? ["close"] : [], () => {
+		if (holder === null)
+			return mayClose
+				? {
+						text: `Every mark is settled, ${GONE}: close the case.`,
+						actions: ["close", ...menu],
+					}
+				: { text: `Every mark is settled, ${GONE}.`, actions: menu };
+		return holderIsViewer
+			? {
+					text: "Every mark is settled: close the case.",
+					actions: [...(mayClose ? (["close"] as const) : []), ...menu],
+				}
+			: {
+					text: `Every mark is settled: ${holder.name} closes the case.`,
+					actions: menu,
+				};
+	});
+}
+
+/**
  * The step where whose turn it is is not known (DEC-069 as it was): a case
  * only in this browser, one not at the server yet, or one whose server
  * told no assignee.
@@ -375,6 +550,35 @@ function untold(c: Case, where: Where, mayClose: boolean): NextStep {
 		actions: ["verify", ...(open?.actions ?? [])],
 	};
 }
+
+/**
+ * What the question's button does to case `c` as it is now (DEC-089):
+ * `assign` the case to whom it names; `done` it has them already (a
+ * second press, or the first went through); `moved` someone assigned it
+ * to another than whoever had it when the question was asked (`from`):
+ * nothing changes, and the panel says so.
+ */
+export function answerOf(
+	c: Case,
+	answer: { to: UserRef; from: string | null },
+):
+	| { kind: "assign" }
+	| { kind: "done" }
+	| { kind: "moved"; to: UserRef | null } {
+	const has = assigneeOf(c) ?? null;
+	if (has?.id === answer.to.id) return { kind: "done" };
+	if ((has?.id ?? null) !== answer.from) return { kind: "moved", to: has };
+	return { kind: "assign" };
+}
+
+/** What the panel says of a question answered after the case moved (`answerOf`). */
+export const movedText = (
+	to: UserRef | null,
+	me: string | undefined,
+): string =>
+	to === null
+		? "The case was assigned to nobody meanwhile, so nothing was changed."
+		: `The case was assigned to ${to.id === me ? "you" : to.name} meanwhile, so nothing was changed.`;
 
 /**
  * The mark "Start verifying" goes to: the lowest-numbered of those to verify,

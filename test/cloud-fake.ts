@@ -62,6 +62,8 @@ import {
 	ApiFailure,
 	type AppRef,
 	type Changes,
+	type Contract,
+	caseFieldsIn,
 	type ImageRef,
 	type Me,
 	type Op,
@@ -201,6 +203,13 @@ export class FakeServer {
 	beforeAttention = false;
 	/** A server that lists the flag but refuses, whole, any request holding one (a schema it does not meet). */
 	refuseFlagRequests = false;
+	/**
+	 * A server from before the hand-back model (the service's DEC-059): a
+	 * new case is nobody's, an assignment is stamped as a person's only,
+	 * nothing remembers whom a case was assigned back from, and its document
+	 * gives a case no `handedBackFrom`.
+	 */
+	beforeHandBack = false;
 
 	#tick(): string {
 		this.now = new Date(this.now.getTime() + 1000);
@@ -236,7 +245,7 @@ export class FakeServer {
 	 */
 	caseOut(c: WireCase): WireCase {
 		if (this.beforeAssignees) {
-			const { assignee: _a, assignedBy: _b, ...rest } = c;
+			const { assignee: _a, assignedBy: _b, handedBackFrom: _h, ...rest } = c;
 			return rest;
 		}
 		return { ...c, assignee: c.assignee ?? null };
@@ -302,6 +311,17 @@ export class FakeServer {
 		return this.beforeAttention
 			? types.filter((type) => type !== "mark.attention")
 			: types;
+	}
+
+	/** What its API document lists: the operations, and a case's fields (DEC-089 here). */
+	contract(): Contract {
+		const caseFields = caseFieldsIn(contract);
+		return {
+			ops: this.opTypes(),
+			caseFields: this.beforeHandBack
+				? caseFields.filter((name) => name !== "handedBackFrom")
+				: caseFields,
+		};
 	}
 
 	caseOf(caseId: string): WireCase | undefined {
@@ -585,7 +605,16 @@ export class FakeServer {
 						importedAt: op.case.importedAt ?? null,
 						closed: null,
 						createdBy: user,
-						...(this.beforeAssignees ? {} : { assignee: null }),
+						// A new case is its creator's (the service's DEC-059): the
+						// one assignment the server makes.
+						...(this.beforeAssignees
+							? {}
+							: this.beforeHandBack
+								? { assignee: null }
+								: {
+										assignee: user,
+										assignedBy: { at, user, auto: true as const },
+									}),
 						createdAt: op.case.createdAt ?? at,
 						updatedAt: at,
 						rev,
@@ -606,12 +635,46 @@ export class FakeServer {
 							"invalid",
 							"The assignee is no member of the team.",
 						);
-					if ((v.assignee?.id ?? null) !== (to?.id ?? null)) {
-						const { assignedBy: _s, ...rest } = v;
+					// The same again changes nothing, unless the server had assigned
+					// them itself (a new case's creator): then it is a person's now.
+					if (
+						(v.assignee?.id ?? null) !== (to?.id ?? null) ||
+						(to !== null && v.assignedBy?.auto === true)
+					) {
+						const { assignedBy: _s, handedBackFrom: _h, ...rest } = v;
+						const marks = this.marksOf(op.caseId);
+						// Marks, and none open: assigned to verify (DEC-059).
+						const noneOpen =
+							!this.beforeHandBack &&
+							v.closed === null &&
+							marks.length > 0 &&
+							marks.every((m) => m.status !== "open");
+						// To its reporter from another member who still is one and
+						// was assigned to fix it, not to verify it: remembered.
+						const back =
+							noneOpen &&
+							to !== null &&
+							to.id === v.createdBy?.id &&
+							v.assignee !== undefined &&
+							v.assignee !== null &&
+							v.assignee.id !== to.id &&
+							v.assignedBy?.toVerify !== true &&
+							this.members.has(v.assignee.id)
+								? v.assignee
+								: undefined;
 						v =
 							to === null
 								? { ...rest, assignee: null }
-								: { ...rest, assignee: to, assignedBy: { at, user } };
+								: {
+										...rest,
+										assignee: to,
+										assignedBy: {
+											at,
+											user,
+											...(noneOpen ? { toVerify: true as const } : {}),
+										},
+										...(back === undefined ? {} : { handedBackFrom: back }),
+									};
 					}
 				}
 				row.value = {
@@ -1219,9 +1282,9 @@ export class FakeServer {
 					? undefined
 					: structuredClone([...server.members.values()]);
 			},
-			async opTypes() {
+			async contract() {
 				reach("GET openapi");
-				return server.opTypes();
+				return server.contract();
 			},
 			async getCase(_team, caseId) {
 				reach(`GET case ${caseId}`);
@@ -1395,25 +1458,28 @@ export function fakeHttp(
 		if (url.pathname === "/api/v1/me") return Response.json(await api.me());
 		if (url.pathname === "/api/v1/openapi.json")
 			return Response.json(
-				server.beforeAttention
-					? {
-							...contract,
-							components: {
-								...contract.components,
-								schemas: {
-									...contract.components.schemas,
-									Op: {
-										...contract.components.schemas.Op,
-										oneOf: contract.components.schemas.Op.oneOf.filter(
-											(v) =>
-												(v.properties.type as { const?: string }).const !==
-												"mark.attention",
-										),
+				withoutHandBack(
+					server.beforeHandBack,
+					server.beforeAttention
+						? {
+								...contract,
+								components: {
+									...contract.components,
+									schemas: {
+										...contract.components.schemas,
+										Op: {
+											...contract.components.schemas.Op,
+											oneOf: contract.components.schemas.Op.oneOf.filter(
+												(v) =>
+													(v.properties.type as { const?: string }).const !==
+													"mark.attention",
+											),
+										},
 									},
 								},
-							},
-						}
-					: contract,
+							}
+						: contract,
+				),
 			);
 		const one = /^\/api\/v1\/teams\/([^/]+)\/cases\/([^/]+)$/.exec(
 			url.pathname,
@@ -1465,4 +1531,24 @@ export function fakeHttp(
 			: no(404, "not_found", "No such image.");
 	}
 	return { fetch: fetcher, state };
+}
+
+/** The document of a server from before the hand-back model: its case has no `handedBackFrom`. */
+function withoutHandBack<T extends typeof contract>(
+	before: boolean,
+	document: T,
+): T {
+	if (!before) return document;
+	const { handedBackFrom: _h, ...properties } =
+		document.components.schemas.Case.properties;
+	return {
+		...document,
+		components: {
+			...document.components,
+			schemas: {
+				...document.components.schemas,
+				Case: { ...document.components.schemas.Case, properties },
+			},
+		},
+	};
 }
