@@ -39,6 +39,8 @@ import {
 	confirmedTeam,
 	KEYS,
 	type Queue,
+	serverHandsBack,
+	serverTakes,
 } from "../src/lib/cloud/book.ts";
 import { undoAdd } from "../src/lib/save.ts";
 import type { StoredImage } from "../src/lib/store.ts";
@@ -353,6 +355,7 @@ describe("the status line, from the engine's real states (DEC-045)", () => {
 			members: undefined,
 			flags: false,
 			flagsKnown: false,
+			handBack: false,
 			signingIn: false,
 			problem: undefined,
 			live,
@@ -424,6 +427,42 @@ describe("the status line, from the engine's real states (DEC-045)", () => {
 		await tess.engine.request();
 		tess.api.offline = false;
 		expect(status(tess)?.waiting).toBe(1);
+	});
+
+	test("a held flag of a case that waits for its read is not counted apart: the line and Sync now agree", async () => {
+		server.beforeAttention = true;
+		await shared();
+		await change(tess, "c_flow", (c, now) =>
+			withAttention(c, "m2", { on: true, note: "Pale?" }, now),
+		);
+		await sync(tess);
+		expect(status(tess)?.flagsWaiting).toBe(1);
+		// The case now waits for a read of the team's copy, not due yet.
+		const kept = book(tess, "c_flow") as CaseBook;
+		await tess.kv.set({
+			"case:c_flow": {
+				...kept,
+				reread: { why: "resumed", tries: 0, after: Date.now() + 3_600_000 },
+			},
+		});
+		await tess.engine.request();
+		expect(status(tess)?.waiting).toBe(0);
+		expect(status(tess)?.flagsWaiting).toBeUndefined();
+		const panel = await panelOf(tess, true);
+		expect(statusLine(panel)).toStartWith("Up to date");
+		expect(syncNowHelps(panel)).toBe(false);
+	});
+
+	test("a flag the server keeps refusing with its whole request is said as that, not as a change that came back", async () => {
+		await shared();
+		server.refuseFlagRequests = true;
+		await change(tess, "c_flow", (c, now) =>
+			withAttention(c, "m1", { on: true, note: "Which total?" }, now),
+		);
+		for (let run = 0; run < 4; run++) await tess.engine.request();
+		expect(status(tess)?.problems.map((p) => p.text)).toEqual([
+			"The team's server keeps refusing a flag set here, so it is not sent again. Sync now tries once more.",
+		]);
 	});
 
 	test("what is not the team's does not wait: a case kept on this device, one not decided about, one without a mark", async () => {
@@ -3500,8 +3539,8 @@ describe("a mark's flag with the team (DEC-087)", () => {
 		expect(asked()).toBe(0);
 		// Failing: remembered as such, not asked on every run.
 		tess.clock.now = new Date(tess.clock.now.getTime() + 11 * 60_000);
-		const opTypes = tess.api.opTypes;
-		tess.api.opTypes = async () => {
+		const contract = tess.api.contract;
+		tess.api.contract = async () => {
 			tess.api.calls.push("GET openapi");
 			throw new ApiFailure("server", "Busy.", 503);
 		};
@@ -3516,15 +3555,34 @@ describe("a mark's flag with the team (DEC-087)", () => {
 		await change(tess, "c_flow", (c, now) => withTitle(c, "Cart 2", now));
 		await sync(tess);
 		expect(asked()).toBe(1);
-		tess.api.opTypes = opTypes;
+		tess.api.contract = contract;
 		// A stored time ahead of the clock (the clock set back) is no fresh read.
 		tess.kv.data.set(KEYS.ops, {
 			types: [],
+			caseFields: [],
 			at: tess.clock.now.getTime() + 3_600_000,
 		});
 		await change(tess, "c_flow", (c, now) => withTitle(c, "Cart 3", now));
 		await sync(tess);
 		expect(asked()).toBe(2);
+		// One written by a build before the hand-back's gate (no case fields)
+		// is read again at once, and the one read gives both gates (DEC-089).
+		tess.kv.data.set(KEYS.ops, {
+			types: ["mark.attention"],
+			at: tess.clock.now.getTime(),
+		});
+		await change(tess, "c_flow", (c, now) => withTitle(c, "Cart 4", now));
+		await sync(tess);
+		expect(asked()).toBe(3);
+		expect(serverHandsBack(tess.kv.data.get(KEYS.ops))).toBe(true);
+		expect(serverTakes(tess.kv.data.get(KEYS.ops), "mark.attention")).toBe(
+			true,
+		);
+		server.beforeHandBack = true;
+		tess.clock.now = new Date(tess.clock.now.getTime() + 11 * 60_000);
+		await change(tess, "c_flow", (c, now) => withTitle(c, "Cart 5", now));
+		await sync(tess);
+		expect(serverHandsBack(tess.kv.data.get(KEYS.ops))).toBe(false);
 	});
 
 	test("each of the team's cases is read whole once for the flags, 25 a run, then never again, whatever the gate does", async () => {
@@ -3614,8 +3672,8 @@ describe("a mark's flag with the team (DEC-087)", () => {
 		// The server rolled back, and its document cannot be read: the same.
 		server.refuseFlagRequests = false;
 		server.beforeAttention = true;
-		const opTypes = tess.api.opTypes;
-		tess.api.opTypes = async () => {
+		const contract = tess.api.contract;
+		tess.api.contract = async () => {
 			throw new ApiFailure("server", "Busy.", 503);
 		};
 		await change(tess, "c_flow", (c, now) =>
@@ -3626,7 +3684,7 @@ describe("a mark's flag with the team (DEC-087)", () => {
 			note: "Which total, really?",
 		});
 		expect(status(tess)?.notes ?? []).toEqual([]);
-		tess.api.opTypes = opTypes;
+		tess.api.contract = contract;
 	});
 
 	test("a flag waiting here on a mark settled at the server meanwhile: the server's word stands, no flag here", async () => {

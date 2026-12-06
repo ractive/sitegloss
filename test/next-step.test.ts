@@ -4,10 +4,12 @@ import type { Case, Mark, Resolution } from "../src/lib/case.ts";
 import type { CloudStatus } from "../src/lib/cloud/book.ts";
 import {
 	AI_COPIED,
+	answerOf,
 	COPY_FAILED,
 	copyStep,
 	firstToVerify,
 	linkCopied,
+	movedText,
 	nextStep,
 	type StepAction,
 	type Where,
@@ -424,5 +426,173 @@ describe("the team's case with an assignee: whose turn it is, in the service's w
 				withMarks("open"),
 			),
 		).toEqual({ ...TEAM_HAS, offline: true });
+	});
+});
+
+describe("the next step with the hand-back model: the service's sentences, and the question with its button (DEC-089)", () => {
+	const TESS = { id: "u_tess", name: "Tess Tester" };
+	const DANA = { id: "u_dana", name: "Dana Developer" };
+	const PAT = { id: "u_pat", name: "Pat Product" };
+	const MEMBERS = [TESS, DANA, PAT];
+	/** As `me` sees the case Tess started, held by `to`, on a server with the model. */
+	const as = (
+		c: Case,
+		me: string,
+		to: typeof DANA | null,
+		more: Partial<Parameters<typeof nextStep>[2]> & {
+			back?: typeof DANA;
+			toVerify?: boolean;
+		} = {},
+	) =>
+		nextStep(
+			{
+				...c,
+				createdBy: TESS,
+				assignee: to,
+				...(to === null
+					? {}
+					: {
+							assignedBy: {
+								at: AT,
+								...(more.toVerify ? { toVerify: true as const } : {}),
+							},
+						}),
+				...(more.back ? { handedBackFrom: more.back } : {}),
+			},
+			TEAM_HAS,
+			{
+				adding: false,
+				mayClose: true,
+				me,
+				mayAssign: true,
+				handBack: true,
+				members: MEMBERS,
+				...more,
+			},
+		);
+	/** Mark `n` reopened once. */
+	const reopened = (c: Case, n: number): Case => ({
+		...c,
+		marks: c.marks.map((a) =>
+			a.number === n
+				? { ...a, reopens: [{ at: AT, was: { kind: "fixed", at: AT } }] }
+				: a,
+		),
+	});
+
+	test("a case its reporter has, with open marks, claims nobody is on it", () => {
+		const c = withMarks("open", "open", "open");
+		expect(as(c, TESS.id, TESS)).toEqual({
+			text: "3 marks are open: fix them, or assign the case to whoever fixes them.",
+			actions: ["assign", "copy-link", "copy-ai"],
+		});
+		expect(as(c, DANA.id, TESS)?.text).toBe(
+			"3 marks are open: assign the case to whoever fixes them.",
+		);
+		expect(as(c, PAT.id, TESS, { mayAssign: false })).toEqual({
+			text: "3 marks are open, and nobody is on it yet.",
+			actions: ["copy-link", "copy-ai"],
+		});
+		// A team of one: nobody else to assign it to.
+		expect(as(c, TESS.id, TESS, { members: [TESS] })).toEqual({
+			text: "3 marks are open: fix them, or hand the case to an AI app.",
+			actions: ["copy-link", "copy-ai"],
+		});
+		expect(as(c, DANA.id, DANA)?.text).toBe(
+			"It is assigned to you: 3 marks are open.",
+		);
+	});
+
+	test("no mark open any more, the case still with whoever fixed them: the question, with one button", () => {
+		const c = withMarks("fixed", "fixed");
+		const asked = (me: string, more = {}) => {
+			const s = as(c, me, DANA, more);
+			return [s?.text, s?.actions, s?.assign];
+		};
+		expect(asked(DANA.id)).toEqual([
+			"No mark is open any more: assign the case to Tess Tester to verify.",
+			["assign-to", "assign"],
+			{ to: TESS, label: "Assign to Tess Tester", from: DANA.id },
+		]);
+		expect(asked(TESS.id)).toEqual([
+			"No mark is open any more. The case is still assigned to Dana Developer.",
+			["assign-to", "verify", "assign"],
+			{ to: TESS, label: "Assign to me", from: DANA.id },
+		]);
+		expect(asked(PAT.id, { mayAssign: false })).toEqual([
+			"No mark is open any more. The case is still assigned to Dana Developer.",
+			[],
+			undefined,
+		]);
+		// Nothing to verify: to close.
+		expect(as(withMarks("verified"), PAT.id, DANA)?.text).toBe(
+			"No mark is open any more: assign the case to Tess Tester to close.",
+		);
+		// Its reporter left: nobody is there to verify it.
+		expect(as(c, DANA.id, DANA, { reporterHere: false })?.text).toBe(
+			"No mark is open any more, and whoever started the case is no longer in the team: nobody is there to verify it. The case is still assigned to you.",
+		);
+	});
+
+	test("assigned while no mark was open: to verify, no question", () => {
+		const c = withMarks("fixed");
+		expect(as(c, PAT.id, PAT, { toVerify: true })).toEqual({
+			text: "Every open mark is fixed: check them and verify.",
+			actions: ["verify", "assign"],
+		});
+		expect(as(c, TESS.id, PAT, { toVerify: true })?.text).toBe(
+			"Every open mark is fixed: Pat Product checks them and verifies.",
+		);
+	});
+
+	test("a mark open again while the reporter has it back: assign it to whoever fixed it?", () => {
+		const c = reopened(withMarks("fixed", "fixed", "open"), 3);
+		expect(as(c, TESS.id, TESS, { back: DANA })).toMatchObject({
+			text: "Check the fixed marks on the page that has the fix. Mark 3 is open again: assign the case to Dana Developer?",
+			actions: ["verify", "assign-to", "assign"],
+			assign: { to: DANA, label: "Assign to Dana Developer", from: TESS.id },
+		});
+		// Never the reader in the third person.
+		expect(as(c, DANA.id, TESS, { back: DANA })).toMatchObject({
+			text: "Mark 3 is open again: assign the case to yourself?",
+			assign: { label: "Assign to me" },
+		});
+		expect(as(c, PAT.id, TESS, { back: DANA, mayAssign: false })?.text).toBe(
+			"Mark 3 is open again. The case is still assigned to Tess Tester.",
+		);
+		// A new mark, not reopened.
+		expect(
+			as(withMarks("fixed", "open"), TESS.id, TESS, { back: DANA })?.text,
+		).toEndWith("Mark 2 is open: assign the case to Dana Developer?");
+		// Nobody to give it back to: the reporter's own sentence.
+		expect(as(withMarks("open"), TESS.id, TESS)?.text).toBe(
+			"1 mark is open: fix it, or assign the case to whoever fixes it.",
+		);
+	});
+
+	test("a server from before: the sentences of before, no question", () => {
+		expect(as(withMarks("fixed"), DANA.id, DANA, { handBack: false })).toEqual({
+			text: "Every open mark is fixed: Tess Tester checks them and verifies.",
+			actions: [],
+		});
+	});
+
+	test("the button, decided again on the case as it is now: assigns once, and not after someone else moved it", () => {
+		const c = { ...withMarks("fixed"), createdBy: TESS, assignee: DANA };
+		const answer = { to: TESS, from: DANA.id };
+		expect(answerOf(c, answer)).toEqual({ kind: "assign" });
+		// Pressed again: the first is waiting to go, or went.
+		expect(answerOf({ ...c, assign: { to: TESS, at: AT } }, answer)).toEqual({
+			kind: "done",
+		});
+		expect(answerOf({ ...c, assignee: TESS }, answer)).toEqual({
+			kind: "done",
+		});
+		// Someone assigned it to Pat meanwhile: nothing, and said.
+		const moved = answerOf({ ...c, assignee: PAT }, answer);
+		expect(moved).toEqual({ kind: "moved", to: PAT });
+		expect(movedText(PAT, TESS.id)).toBe(
+			"The case was assigned to Pat Product meanwhile, so nothing was changed.",
+		);
 	});
 });

@@ -334,7 +334,8 @@ describe("the hand-over (DEC-071)", () => {
 			id: DANA.id,
 			name: DANA.name,
 		});
-		expect(server.caseOf("c_flow")?.assignee).toBeNull();
+		// Still its creator's, as the server made it (DEC-089).
+		expect(server.caseOf("c_flow")?.assignee).toEqual(TESS);
 		tess.api.offline = false;
 		await sync(tess);
 		expect(server.caseOf("c_flow")?.assignee).toEqual(DANA);
@@ -382,10 +383,10 @@ describe("the hand-over (DEC-071)", () => {
 		);
 		await sync(tess);
 		expect(server.caseOf("c_flow")?.title).toBe("Cart and pay page");
-		expect(server.caseOf("c_flow")?.assignee).toBeNull();
+		expect(server.caseOf("c_flow")?.assignee).toEqual(TESS);
 		const here = await caseHere(tess);
 		expect(here.assign).toBeUndefined();
-		expect(here.assignee).toBeNull();
+		expect(here.assignee).toEqual(TESS);
 		expect(here.assignRefused?.text).toBe(
 			"Gone is not in the team any more, so the case was not assigned to them.",
 		);
@@ -496,6 +497,8 @@ describe("the hand-over (DEC-071)", () => {
 	});
 
 	test("a case synced before this version is read again once, and is nobody's until then", async () => {
+		// A server from before the hand-back model: a new case is nobody's.
+		server.beforeHandBack = true;
 		await shared();
 		// As a build before DEC-071 left it: no reporter, no assignee, a
 		// shadow that never heard of one.
@@ -1029,5 +1032,121 @@ describe("an arrow's ends (DEC-047; the server's DEC-020)", () => {
 		// Nothing waits on either side.
 		await sync(tess, dana);
 		expect(sent(tess, "mark.patch")).toHaveLength(1);
+	});
+});
+
+describe("the hand-back's records (DEC-089)", () => {
+	/** Tess's case, assigned to Dana, both marks fixed by her, and given back to Tess. */
+	async function handedBack(): Promise<void> {
+		await shared();
+		await change(tess, "c_flow", (c, now) =>
+			withAssigned(c, { id: DANA.id, name: DANA.name }, now),
+		);
+		await sync(tess, dana);
+		for (const { id } of (await caseHere(dana)).marks)
+			await change(dana, "c_flow", (c, now) =>
+				withResolution(c, id, { kind: "fixed", note: "" }, now),
+			);
+		await change(dana, "c_flow", (c, now) =>
+			withAssigned(c, { id: TESS.id, name: TESS.name }, now),
+		);
+		await sync(dana, tess);
+	}
+
+	test("come from the server, survive an unrelated edit, and are never sent", async () => {
+		await shared();
+		// A new case is its creator's: the server's one assignment.
+		expect((await caseHere(tess)).assignedBy).toMatchObject({ auto: true });
+		await handedBack();
+		expect(server.caseOf("c_flow")?.handedBackFrom).toEqual(DANA);
+		const here = await caseHere(tess);
+		expect(here.assignee).toEqual(TESS);
+		expect(here.handedBackFrom).toEqual(DANA);
+		expect(here.assignedBy).toMatchObject({ toVerify: true });
+		expect(book(tess, "c_flow")?.shadow?.handedBackFrom).toBe(DANA.id);
+		recording(tess);
+		await change(tess, "c_flow", (c, now) =>
+			withVerdict(c, "Both fixed on staging.", now),
+		);
+		await sync(tess);
+		const patches = sent(tess, "case.patch");
+		expect(patches.length).toBe(1);
+		for (const op of patches)
+			for (const key of ["handedBackFrom", "assignedBy", "assignee", "auto"])
+				expect(key in op).toBe(false);
+		const after = await caseHere(tess);
+		expect(after.handedBackFrom).toEqual(DANA);
+		expect(after.assignedBy).toMatchObject({ toVerify: true });
+		expect(server.caseOf("c_flow")?.handedBackFrom).toEqual(DANA);
+	});
+
+	test("an upgrade reads each case once to learn them, in one read with the flag's; again only where a build read past them", async () => {
+		await handedBack();
+		/** The case and its book as a build that read past the records left them. */
+		const asBefore = async (flagsRead: boolean) => {
+			const {
+				handedBackFrom: _h,
+				assignedBy: _b,
+				...old
+			} = await caseHere(tess);
+			await tess.store.updateCase("c_flow", () => ({ value: old }));
+			const kept = book(tess, "c_flow") as CaseBook;
+			const { handedBackFrom: _s, ...shadow } = kept.shadow as NonNullable<
+				CaseBook["shadow"]
+			>;
+			const { flagsRead: _f, ...rest } = kept;
+			await tess.kv.set({
+				"case:c_flow": {
+					...rest,
+					shadow,
+					...(flagsRead ? { flagsRead: true } : {}),
+				},
+			});
+			if (flagsRead) await tess.kv.set({ [KEYS.flagsRead]: [TEAM] });
+			else await tess.kv.remove(KEYS.flagsRead);
+			// The worker starts again with this build.
+			tess.engine = device("tess", tess.api, false, {
+				store: tess.store,
+				kv: tess.kv,
+			}).engine;
+			calls(tess);
+		};
+		const reads = () =>
+			calls(tess).filter((c) => c.startsWith("GET case ")).length;
+		// From a build before the flag: the flag's read and this one are one read.
+		await asBefore(false);
+		await tess.engine.request();
+		expect(reads()).toBe(1);
+		expect((await caseHere(tess)).handedBackFrom).toEqual(DANA);
+		expect(book(tess, "c_flow")?.flagsRead).toBe(true);
+		await tess.engine.request();
+		expect(reads()).toBe(0);
+		// From a build that did the flag's read already: read once all the same.
+		await asBefore(true);
+		await tess.engine.request();
+		expect(reads()).toBe(1);
+		expect((await caseHere(tess)).assignedBy).toMatchObject({
+			toVerify: true,
+		});
+		await tess.engine.request();
+		expect(reads()).toBe(0);
+	});
+
+	test("a server without the model: no such read, and nothing of it", async () => {
+		server.beforeHandBack = true;
+		await shared();
+		const kept = book(tess, "c_flow") as CaseBook;
+		const { handedBackFrom: _s, ...shadow } = kept.shadow as NonNullable<
+			CaseBook["shadow"]
+		>;
+		await tess.kv.set({ "case:c_flow": { ...kept, shadow } });
+		tess.engine = device("tess", tess.api, false, {
+			store: tess.store,
+			kv: tess.kv,
+		}).engine;
+		calls(tess);
+		await tess.engine.request();
+		expect(calls(tess).filter((c) => c.startsWith("GET case "))).toEqual([]);
+		expect((await caseHere(tess)).assignee).toBeNull();
 	});
 });

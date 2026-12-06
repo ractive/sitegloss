@@ -23,6 +23,7 @@ import {
 	newId,
 	nextNumbers,
 	type PageInfo,
+	type UserRef,
 	validateCase,
 	viewportAt,
 	withAssigned,
@@ -122,7 +123,14 @@ import {
 	tryShow,
 	verifiesHere,
 } from "./mark-link.ts";
-import { type Copied, copyStep, firstToVerify, whereIs } from "./next-step.ts";
+import {
+	answerOf,
+	type Copied,
+	copyStep,
+	firstToVerify,
+	movedText,
+	whereIs,
+} from "./next-step.ts";
 import { highestMark, pageFilterEnds, statusLeft } from "./page-filter.ts";
 import { isCasePageAddress } from "./page-hosts.ts";
 import { markAsked } from "./picked.ts";
@@ -1403,6 +1411,28 @@ function followHint(): (text: CaseHint | undefined) => void {
 	};
 }
 
+/**
+ * The hand-back question's button (DEC-089): an ordinary assignment by the
+ * person, through the sync as the Assign menu's. Decided again on the case
+ * as it is now: given to `to` already (a second press, or the first went
+ * through), nothing; with someone else than whoever had it when the
+ * question was asked (a teammate assigned it meanwhile), nothing, and said.
+ */
+async function answerQuestion(
+	caseId: string,
+	answer: { to: UserRef; from: string | null },
+): Promise<void> {
+	const hint = caseHintWriter();
+	let moved: { to: UserRef | null } | undefined;
+	const saved = await changeThread(caseId, (c, now) => {
+		const found = answerOf(c, answer);
+		moved = found.kind === "moved" ? found : undefined;
+		return found.kind === "assign" ? withAssigned(c, answer.to, now) : c;
+	});
+	if (saved && moved !== undefined)
+		hint(movedText(moved.to, state.cloud.account?.userId));
+}
+
 /** How long the next step says what its copy did (DEC-069). */
 const COPIED_MS = 8000;
 
@@ -2311,6 +2341,7 @@ const actions: Actions = {
 	// while the server cannot be reached, and the block says so.
 	assignCase: (caseId, to) =>
 		void changeThread(caseId, (c, now) => withAssigned(c, to, now)),
+	answerQuestion: (caseId, answer) => void answerQuestion(caseId, answer),
 
 	showMine(on) {
 		update((s) => (s.mine = on));

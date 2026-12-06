@@ -43,6 +43,7 @@ import {
 	KEYS,
 	membersOf,
 	readAccount,
+	serverHandsBack,
 	serverOpsKnown,
 	serverTakes,
 	teamOf,
@@ -265,6 +266,7 @@ export class Cloud {
 			mayFlag: (team.permissions ?? []).includes("comment:create"),
 			flags: serverTakes(await kv.get(KEYS.ops), "mark.attention"),
 			flagsKnown: serverOpsKnown(await kv.get(KEYS.ops)),
+			handBack: serverHandsBack(await kv.get(KEYS.ops)),
 			synced: (caseId) => {
 				const mode = modes?.[caseId];
 				return mode === undefined || mode === "synced";

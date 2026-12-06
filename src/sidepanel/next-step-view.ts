@@ -37,6 +37,8 @@ export interface AssignChoices {
 	/** Who is looking. */
 	me: string;
 	pick: (to: UserRef | null) => void;
+	/** The server has the hand-back model (DEC-089): the menu's tooltip says so. */
+	handBack?: boolean;
 }
 
 /**
@@ -98,7 +100,18 @@ const LABEL: Record<
 		title:
 			"Choose who fixes the open marks: a member of the team. They see it under My cases; when every open mark is fixed, it comes back to whoever started the case to verify",
 	},
+	// Its words are the question's (`NextStep.assign`, DEC-089).
+	"assign-to": {
+		icon: "assign",
+		label: "Assign",
+		title:
+			"Assign the case as the sentence beside it asks; nothing else of it changes",
+	},
 };
+
+/** The Assign menu's tooltip with the hand-back model (DEC-089): nothing moves a case by itself. */
+const ASSIGN_TITLE_HAND_BACK =
+	"Choose who has the case: a member of the team, or nobody. It is under Assigned to me for them; nothing assigns it by itself";
 
 export function nextStepParts(): StepParts {
 	const text = h("p", {
@@ -175,6 +188,9 @@ export function renderNextStep(
 		actions.includes("assign") && assign !== undefined
 			? [assign.members, assign.current?.id ?? null, assign.me]
 			: null,
+		step?.assign === undefined
+			? null
+			: [step.assign.to.id, step.assign.label, step.assign.from],
 	]);
 	if (key === p.key) return;
 	p.key = key;
@@ -188,7 +204,12 @@ export function renderNextStep(
 			const why = off[action];
 			if (action === "assign" && assign !== undefined)
 				return assignMenu(p, assign, why);
-			const { label, title, iconOnly } = LABEL[action];
+			const { title, iconOnly } = LABEL[action];
+			// The question's button says whom (DEC-089): "Assign to Tess Tester".
+			const label =
+				action === "assign-to" && step?.assign !== undefined
+					? step.assign.label
+					: LABEL[action].label;
 			return h(
 				"button",
 				{
@@ -207,12 +228,19 @@ export function renderNextStep(
 	);
 	p.row.hidden = actions.length === 0;
 	// (The menu's button holds the action's name too: the focus finds it.)
+	// The question answered (DEC-089): on to what the step offers now (Start
+	// verifying, Close case), not the menu; else the block, whose sentence
+	// says where the case went.
 	if (had)
 		(
 			p.row.querySelector<HTMLElement>(
 				`button[data-step="${pressed}"]:not(:disabled)`,
 			) ??
-			p.row.querySelector<HTMLElement>("button:not(:disabled)") ??
+			p.row.querySelector<HTMLElement>(
+				pressed === "assign-to"
+					? 'button:not(:disabled):not([data-step="assign"])'
+					: "button:not(:disabled)",
+			) ??
 			p.el
 		).focus();
 }
@@ -293,7 +321,8 @@ function assignMenu(
 			"aria-haspopup": "menu",
 			"aria-expanded": "false",
 			"aria-controls": "assign-menu",
-			title: off ?? LABEL.assign.title,
+			title:
+				off ?? (choices.handBack ? ASSIGN_TITLE_HAND_BACK : LABEL.assign.title),
 			disabled: off !== undefined,
 			onclick: () => {
 				if (!menu.hidden) return close(true);

@@ -332,6 +332,11 @@ export interface PanelState {
 		flags: boolean;
 		/** The server's API document was read at least once (DEC-087). */
 		flagsKnown: boolean;
+		/**
+		 * The server has the hand-back model (DEC-089, `serverHandsBack`):
+		 * "Assigned to me", and the next step's question with its button.
+		 */
+		handBack: boolean;
 		/** The browser's sign-in window is open. */
 		signingIn: boolean;
 		/** What the panel itself could not do (the sign-in, the address). */
@@ -438,6 +443,7 @@ export const initialState = (): PanelState => ({
 		members: undefined,
 		flags: false,
 		flagsKnown: false,
+		handBack: false,
 		signingIn: false,
 		problem: undefined,
 		live: undefined,

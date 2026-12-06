@@ -462,6 +462,13 @@ Sitegloss works without an account, and nothing in it asks for one. If your team
   assignee, and the reporter when the case is ready to check. All of this shows only
   where the team's server assigns cases. Sitegloss 0.3.1 and older show no assignee and
   leave it as it is.
+- Where the team's server has the newer hand-over, a new case is assigned to whoever
+  starts it, and only a person assigns a case after that. The list's filter is
+  "Assigned to me": the open cases assigned to you, and those you started that nobody
+  has. When no mark is open any more and the case is still with whoever fixed them, the
+  case asks, with one button, to assign it to whoever started it to verify; when a mark
+  is open again in a case given back so, it asks whether to assign it to whoever fixed
+  it before. An AI app is told to ask you, and to assign only on your yes.
 - Deleting a case the team has deletes it for the team; the button says so. A case
   deleted for the team goes here too. What you delete while signed out is not deleted
   for the team: at the next sign-in the team's marks are back, and Sitegloss says so.

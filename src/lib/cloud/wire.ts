@@ -6,6 +6,7 @@
  */
 
 import {
+	type AssignedBy,
 	type Attention,
 	addedImage,
 	CASE_FORMAT,
@@ -710,6 +711,8 @@ export function deriveOps(
 	relink(c, book);
 	const ops: Op[] = [];
 	const missing: string[] = [];
+	/** An assignment that goes after the marks (DEC-089). */
+	let afterMarks: Op | undefined;
 	const shadow = book.shadow;
 	const content = caseContent(c);
 	// An AI app's change names the app (DEC-046); the person's never does.
@@ -738,14 +741,20 @@ export function deriveOps(
 		// summary or the link. Only ever from `Case.assign`, the person's
 		// (or their AI app's) doing here: the server's record is never sent.
 		const assignee = assignWaiting(c, shadow);
-		if (assignee !== undefined)
-			ops.push({
+		if (assignee !== undefined) {
+			const op: Op = {
 				opId: newId("o"),
 				type: "case.patch",
 				caseId: c.id,
 				assignee,
 				...via,
-			});
+			};
+			// Made while no mark was open here (DEC-089): it goes after the
+			// marks, so that the server, too, takes it with none open (to
+			// verify, and whom it was assigned back from). Otherwise first.
+			if (c.assign?.toVerify === true) afterMarks = op;
+			else ops.push(op);
+		}
 		// Open again before any mark goes (a mark sent first would open it
 		// at the server by itself, and the reopen would be a duplicate).
 		if (shadow.closed === true && c.closed === undefined)
@@ -870,6 +879,7 @@ export function deriveOps(
 		);
 	}
 	ops.push(...commentOps(c, book, newId, me));
+	if (afterMarks !== undefined) ops.push(afterMarks);
 	// Closed once the marks are there: a new open mark sent after the close
 	// would open it again at the server.
 	if (closing)
@@ -1504,21 +1514,36 @@ function caseOf(w: WireCase, shots: readonly WireShot[]): Case {
 function handOverIn(
 	w: WireCase,
 	c: Case | undefined,
-): Pick<Case, "createdBy" | "assignee" | "assignedBy"> {
+): Pick<Case, "createdBy" | "assignee" | "assignedBy" | "handedBackFrom"> {
 	const createdBy = userIn(w.createdBy).user ?? c?.createdBy;
 	if (w.assignee === undefined)
 		return {
 			...(createdBy === undefined ? {} : { createdBy }),
 			...(c?.assignee === undefined ? {} : { assignee: c.assignee }),
 			...(c?.assignedBy === undefined ? {} : { assignedBy: c.assignedBy }),
+			...(c?.handedBackFrom === undefined
+				? {}
+				: { handedBackFrom: c.handedBackFrom }),
 		};
 	const assignee = userIn(w.assignee).user ?? null;
+	// Whom it was assigned back from (DEC-089): absent from the server is none.
+	const back = userIn(w.handedBackFrom).user;
 	return {
 		...(createdBy === undefined ? {} : { createdBy }),
 		assignee,
 		...(assignee !== null && w.assignedBy !== undefined
-			? { assignedBy: stampIn(w.assignedBy) }
+			? { assignedBy: assignedByIn(w.assignedBy) }
 			: {}),
+		...(back === undefined ? {} : { handedBackFrom: back }),
+	};
+}
+
+/** Who assigned a case (DEC-089): the stamp, and `auto` and `toVerify` as the server says them. */
+function assignedByIn(w: NonNullable<WireCase["assignedBy"]>): AssignedBy {
+	return {
+		...stampIn(w),
+		...(w.auto === true ? { auto: true } : {}),
+		...(w.toVerify === true ? { toVerify: true } : {}),
 	};
 }
 
@@ -2145,6 +2170,7 @@ export function mergeCase(
 				createdBy: _b,
 				assignee: _a,
 				assignedBy: _s,
+				handedBackFrom: _h,
 				assign,
 				assignRefused,
 				...rest
@@ -2166,7 +2192,11 @@ export function mergeCase(
 				...(assign === undefined || taken ? {} : { assign }),
 				...(assignRefused === undefined || moved ? {} : { assignRefused }),
 			};
-			if (w.assignee !== undefined) shadow.assignee = w.assignee?.id ?? null;
+			if (w.assignee !== undefined) {
+				shadow.assignee = w.assignee?.id ?? null;
+				// Read by this build (DEC-089): a book without it is read once more.
+				shadow.handedBackFrom = userIn(w.handedBackFrom).user?.id ?? null;
+			}
 		}
 		// Who wrote the summary as it reads now: the server's record, unless
 		// the summary was changed here since, which is sent next.

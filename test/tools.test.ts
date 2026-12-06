@@ -490,6 +490,75 @@ describe("tools", () => {
 			);
 		});
 
+		test("with the hand-back model (DEC-089): the turn as clients from before, the question for the user, whom it was assigned back from", async () => {
+			const AT = "2026-12-06T09:00:00Z";
+			await seed();
+			const fixed = (c: Case): Case => ({
+				...c,
+				marks: c.marks.map((a) => ({
+					...a,
+					resolution: { kind: "fixed", at: AT },
+				})),
+			});
+			await store.updateCase("c_1", (c) => ({
+				value: fixed({
+					...(c as Case),
+					createdBy: TESS,
+					assignee: DANA,
+					assignedBy: { at: AT, user: DANA },
+				}),
+			}));
+			await putCase(store, {
+				...sampleCase("c_own"),
+				createdBy: TESS,
+				assignee: TESS,
+				assignedBy: { at: AT, user: TESS, auto: true },
+			});
+			build({ handOver: async () => team({ handBack: true }) });
+			const view = textOf(await call("get_case", { caseId: "c_1" }));
+			expect(view).toContain(
+				"State: to verify. Turn, as clients from before DEC-059 work it out: reporter (Tess).",
+			);
+			expect(view).toContain(
+				"Not closed.\nNo mark is open any more. The case is still assigned to Dana: ask the user whether to assign it to the user to verify, and call assign_case only on their yes.\nPages",
+			);
+			expect(textOf(await call("get_case", { caseId: "c_own" }))).toContain(
+				"Assigned to: Tess (id u_tess), by Sitegloss itself, when the case was created at 2026-12-06T09:00:00Z. Started by: Tess.",
+			);
+			// Mine is "assigned to me": Dana has c_1, though it is Tess's turn by the old rule.
+			const mine = () =>
+				call("list_cases", { mine: true }).then((r) =>
+					cases(r).map((c: { caseId: string }) => c.caseId),
+				);
+			expect(await mine()).toEqual(["c_own"]);
+			build({ handOver: async () => team() });
+			expect((await mine()).sort()).toEqual(["c_1", "c_own"]);
+			// Given back to Tess, then a mark reopened: whom to give it back to.
+			await store.updateCase("c_1", (c) => ({
+				value: { ...(c as Case), assignee: TESS, handedBackFrom: DANA },
+			}));
+			build({ handOver: async () => team({ handBack: true }) });
+			expect(textOf(await call("get_case", { caseId: "c_1" }))).toContain(
+				"Assigned to: Tess (id u_tess), by Dana at 2026-12-06T09:00:00Z. Assigned back from Dana: when a mark is open again, ask the user whether to assign it to them. Started by: Tess.",
+			);
+			const said = textOf(
+				await call("set_mark_status", {
+					caseId: "c_1",
+					marks: [1],
+					status: "open",
+					note: "Still cut off",
+				}),
+			);
+			expect(said.split("\n").at(-1)).toBe(
+				"Mark 1 is open again. The case is assigned to the user: ask the user whether to assign it to Dana, and call assign_case only on their yes.",
+			);
+			// A server from before: no question, the old words.
+			build({ handOver: async () => team() });
+			const before = textOf(await call("get_case", { caseId: "c_1" }));
+			expect(before).toContain("State: in progress. Turn: assignee (Tess).");
+			expect(before).not.toContain("ask the user whether");
+		});
+
 		test("assign_case: a member by name, me or null; through the sync, said so", async () => {
 			await seed();
 			build({ handOver: async () => team() });

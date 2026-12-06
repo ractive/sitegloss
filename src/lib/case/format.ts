@@ -628,6 +628,14 @@ export interface Stamp {
 	app?: FindingApp;
 }
 
+/** Who assigned a case (DEC-071, DEC-089): a stamp, and how the server came to it. */
+export interface AssignedBy extends Stamp {
+	/** The server assigned it itself: a new case to whoever created it. */
+	auto?: true;
+	/** Assigned while the case had marks and none open: to verify, not to fix. */
+	toVerify?: true;
+}
+
 /**
  * A comment in a case's thread (DEC-046): the team's conversation about the
  * case, apart from its summary. `mark`: the mark it is about, by its id
@@ -919,15 +927,35 @@ export interface Case {
 	 * is `assign`.
 	 */
 	assignee?: UserRef | null;
-	/** Who assigned it, and when: the server's stamp, while it has an assignee. */
-	assignedBy?: Stamp;
+	/**
+	 * Who assigned it, and when: the server's stamp, while it has an
+	 * assignee. `auto`: the server assigned a new case to its creator;
+	 * `toVerify`: assigned while the case had marks and none open, to verify
+	 * the fixes (DEC-089). The server's, never sent.
+	 */
+	assignedBy?: AssignedBy;
+	/**
+	 * Whom the case was assigned back from (DEC-089): the server's record,
+	 * set when a person assigned a case with marks, none open, to its
+	 * reporter from another member. Never sent.
+	 */
+	handedBackFrom?: UserRef;
 	/**
 	 * An assignment made in this browser and not taken by the server yet
 	 * (DEC-071): `to` the member, `null` nobody. Sent as `case.patch`'s
 	 * `assignee` with the next sync, and gone once the server's copy says
 	 * it. This browser's note, never in a file.
 	 */
-	assign?: { to: UserRef | null; at: string };
+	assign?: {
+		to: UserRef | null;
+		at: string;
+		/**
+		 * Made while the case had marks and none open (DEC-089): the server
+		 * takes it as an assignment to verify, as it stands when the
+		 * assignment goes (it goes before the marks changed here since).
+		 */
+		toVerify?: true;
+	};
 	/**
 	 * The server refused the last assignment made here (DEC-071): why, in
 	 * words for the person. Said in the case until the next assignment.

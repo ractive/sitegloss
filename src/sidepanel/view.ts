@@ -86,6 +86,7 @@ import { pageCases } from "./closed.ts";
 import {
 	type CloudActions,
 	caseSync,
+	HAND_BACK_NOTE,
 	HAND_OVER_NOTE,
 	hostOf,
 	renderCloudBanner,
@@ -111,7 +112,9 @@ import {
 	type CardHandOver,
 	cardHandOver,
 	mineTest,
+	NO_OTHER_ASSIGNED,
 	NO_OTHER_MINE,
+	NONE_ASSIGNED,
 	NONE_MINE,
 	teamAssigns,
 	waitsText,
@@ -163,6 +166,14 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 	verifyCase(id: string): void;
 	/** The next step's Assign menu: the case to a member, or to nobody (DEC-071). */
 	assignCase(caseId: string, to: UserRef | null): void;
+	/**
+	 * The hand-back question's button (DEC-089): the case to `to`, while it
+	 * is still with whoever had it when the question was asked (`from`).
+	 */
+	answerQuestion(
+		caseId: string,
+		answer: { to: UserRef; label: string; from: string | null },
+	): void;
 	/** "My cases" in the list of cases, on or off (DEC-071). */
 	showMine(on: boolean): void;
 	/** "New case for this page": a new case, stored at once and opened (DEC-026). */
@@ -827,7 +838,8 @@ function cardName(
 		c.closed !== undefined ? "closed" : hand.state?.toLowerCase(),
 		hand.assignee
 			?.replace(/^Assigned/, "assigned")
-			.replace(/^Nobody/, "nobody"),
+			.replace(/^Nobody/, "nobody")
+			.replace(/^Not/, "not"),
 		team ? "shared with the team" : undefined,
 		deviceOnly ? "on this device only" : undefined,
 	].filter(Boolean);
@@ -1019,6 +1031,7 @@ function renderCases(state: PanelState, actions: Actions): void {
 						state.mine,
 						mineCount,
 						actions,
+						state.cloud.handBack,
 						mine === undefined
 							? 0
 							: open.filter(mine).reduce((n, c) => n + flaggedCount(c), 0),
@@ -1036,8 +1049,12 @@ function renderCases(state: PanelState, actions: Actions): void {
 						{ class: "empty" },
 						mineOnly
 							? mineCount > 0
-								? NO_OTHER_MINE
-								: NONE_MINE
+								? state.cloud.handBack
+									? NO_OTHER_ASSIGNED
+									: NO_OTHER_MINE
+								: state.cloud.handBack
+									? NONE_ASSIGNED
+									: NONE_MINE
 							: open.length === 0
 								? "No open cases."
 								: "No cases for other pages.",
@@ -1081,13 +1098,21 @@ export const EMPTY_LIST = [
  * signing in the Team section says it, under Sign in: once on the page.
  */
 const emptyList = (cloud: PanelState["cloud"]): string[] =>
-	teamAssigns(cloud) ? EMPTY_LIST : EMPTY_LIST.slice(0, 1);
+	!teamAssigns(cloud)
+		? EMPTY_LIST.slice(0, 1)
+		: cloud.handBack
+			? [...EMPTY_LIST.slice(0, 1), HAND_BACK_NOTE]
+			: EMPTY_LIST;
 
-/** "My cases" and how many (DEC-071): a chip to press, as the open case's status chips are. */
+/**
+ * "My cases" and how many (DEC-071): a chip to press, as the open case's
+ * status chips are; "Assigned to me" with the hand-back model (DEC-089).
+ */
 function mineFilter(
 	on: boolean,
 	count: number,
 	actions: Actions,
+	handBack: boolean,
 	/** The marks flagged as needing attention in those cases (DEC-087). */
 	flagged = 0,
 ): HTMLElement {
@@ -1107,10 +1132,12 @@ function mineFilter(
 				"aria-pressed": String(on),
 				title: on
 					? "Show every case again"
-					: "Show only the cases where it is your turn: assigned to you with open marks, or started by you and waiting for you to hand them over, check them or close them",
+					: handBack
+						? "Show only the open cases assigned to you, and those you started that nobody is assigned to"
+						: "Show only the cases where it is your turn: assigned to you with open marks, or started by you and waiting for you to hand them over, check them or close them",
 				onclick: () => actions.showMine(!on),
 			},
-			"My cases",
+			handBack ? "Assigned to me" : "My cases",
 			h("span", { class: "n" }, String(count)),
 			flagged === 0
 				? null
@@ -2458,6 +2485,8 @@ function renderStep(
 		mayAssign,
 		mayVerify: teamOf(state.cloud)?.permissions.includes("mark:update") ?? true,
 		reporterHere: reporterHere(c, members),
+		handBack: state.cloud.handBack,
+		...(members === undefined ? {} : { members }),
 	});
 	// Not there where the tool bar's is not: a tab without access (DEC-076).
 	const step =
@@ -2494,6 +2523,11 @@ function renderStep(
 					return actions.setCaseClosed(now.id, true);
 				case "assign":
 					return;
+				// The question's button (DEC-089): an assignment as the menu's.
+				case "assign-to":
+					return step?.assign === undefined
+						? undefined
+						: actions.answerQuestion(now.id, step.assign);
 			}
 		},
 		off,
@@ -2503,6 +2537,7 @@ function renderStep(
 					current: assigneeOf(c) ?? null,
 					me,
 					pick: (to) => actions.assignCase(p.current.id, to),
+					handBack: state.cloud.handBack,
 				}
 			: undefined,
 	);

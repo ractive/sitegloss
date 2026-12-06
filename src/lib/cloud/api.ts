@@ -104,11 +104,13 @@ export interface Api {
 	 */
 	members(teamId: string): Promise<Member[] | undefined>;
 	/**
-	 * The operations the server takes, by type, as its API document
-	 * (`/api/v1/openapi.json`) lists them (DEC-087): what a server from
-	 * before does not list, it refuses. None: it has no such document.
+	 * What the server's API document (`/api/v1/openapi.json`) lists, read
+	 * once for both: the operations it takes, by type (DEC-087: what a
+	 * server from before does not list, it refuses), and the fields of its
+	 * `Case` (DEC-089: `handedBackFrom` comes with the hand-back model).
+	 * None: it has no such document.
 	 */
-	opTypes(): Promise<string[] | undefined>;
+	contract(): Promise<Contract | undefined>;
 	ops(teamId: string, ops: readonly Op[]): Promise<OpsResponse>;
 	hasBlob(teamId: string, sha256: string): Promise<boolean>;
 	putBlob(teamId: string, sha256: string, image: Blob): Promise<void>;
@@ -245,12 +247,12 @@ export function httpApi(options: HttpApiOptions): Api {
 			const { members } = await json<{ members?: unknown }>(response);
 			return membersIn(members);
 		},
-		async opTypes() {
+		async contract() {
 			const response = await call("/api/v1/openapi.json", {}, [404]);
 			if (response.status === 404) return undefined;
 			const bytes = await bodyOf(response, MAX_CONTRACT_BYTES);
 			try {
-				return opTypesIn(JSON.parse(new TextDecoder().decode(bytes)));
+				return contractIn(JSON.parse(new TextDecoder().decode(bytes)));
 			} catch {
 				throw new ApiFailure(
 					"server",
@@ -328,6 +330,46 @@ export function opTypesIn(document: unknown): string[] {
 		if (typeof type === "string" && type.length <= 64) types.add(type);
 	}
 	return [...types].sort();
+}
+
+/** What an API document lists that the sync goes by (DEC-087, DEC-089). */
+export interface Contract {
+	/** The operation types (`opTypesIn`). */
+	ops: string[];
+	/** The properties of its `Case` schema (`caseFieldsIn`). */
+	caseFields: string[];
+}
+
+/** Both of what the sync reads in an API document, from one read of it. */
+export const contractIn = (document: unknown): Contract => ({
+	ops: opTypesIn(document),
+	caseFields: caseFieldsIn(document),
+});
+
+/**
+ * The properties an API document gives its `Case` schema (DEC-089):
+ * `components.schemas.Case.properties`, by name. A document without the
+ * schema gives none.
+ */
+export function caseFieldsIn(document: unknown): string[] {
+	const at = (value: unknown, key: string): unknown =>
+		typeof value === "object" && value !== null && !Array.isArray(value)
+			? (value as Record<string, unknown>)[key]
+			: undefined;
+	const properties = at(
+		at(at(at(document, "components"), "schemas"), "Case"),
+		"properties",
+	);
+	if (
+		typeof properties !== "object" ||
+		properties === null ||
+		Array.isArray(properties)
+	)
+		return [];
+	return Object.keys(properties)
+		.filter((name) => name.length <= 64)
+		.slice(0, 1000)
+		.sort();
 }
 
 /** The most members a list keeps: a team larger than this is not listed whole. */

@@ -1,8 +1,8 @@
 /**
  * Where a case stands, and whose turn it is (DEC-071): worked out, never
  * stored, from the case's marks counted by status group and whether it is
- * closed. The server's rule (`caseState`, `caseTurn` and `isMine` in
- * sitegloss.dev's `packages/api/src/v1/case-state.ts`), kept here as its own
+ * closed. The server's rule (`caseState`, `caseTurn`, `isMine` and
+ * `isAssignedTo` in sitegloss.dev's `packages/api/src/v1/case-state.ts`), kept here as its own
  * code; `test/case-state.json` is a byte copy of the server's vectors, copied
  * again when they change (as `pageKey`'s are).
  *
@@ -91,6 +91,23 @@ export function isMine(
 	}
 }
 
+/**
+ * Whether an open case is assigned to a person: "Assigned to me" (the
+ * server's DEC-059, the extension's DEC-089). The assignee is whoever has
+ * the case: a new case is its creator's, and after that only a person
+ * assigns it. A case with no assignee (one from before, or one assigned to
+ * nobody) is its reporter's. Closed: nobody's. `isMine` stays for a server
+ * from before; the two differ where a case with no open mark is still with
+ * someone other than its reporter (`test/case-state.json` has both).
+ */
+export function isAssignedTo(
+	state: CaseState,
+	who: { assignee: boolean; reporter: boolean; assigned: boolean },
+): boolean {
+	if (state === "closed") return false;
+	return who.assigned ? who.assignee : who.reporter;
+}
+
 /** Where case `c` stands, from its marks here. */
 export const stateOf = (c: Case): CaseState =>
 	caseState(caseCounts(c), c.closed !== undefined);
@@ -136,6 +153,25 @@ export function mineFor(c: Case, me: string, team: boolean): boolean {
 	if (!handOverKnown(c)) return false;
 	const assignee = assignedTo(c);
 	return isMine(state, {
+		assigned: assignee !== null,
+		assignee: assignee?.id === me,
+		reporter: c.createdBy !== undefined && c.createdBy.id === me,
+	});
+}
+
+/**
+ * Whether case `c` is among the cases assigned to the person signed in as
+ * `me` ("Assigned to me", DEC-089), on a server that has that model: as
+ * `mineFor`, with the server's `isAssignedTo` in place of `isMine`. A case
+ * of this browser only is theirs while it is open; a team's case whose
+ * hand-over is not known is nobody's.
+ */
+export function assignedToFor(c: Case, me: string, team: boolean): boolean {
+	const state = stateOf(c);
+	if (!team) return state !== "closed";
+	if (!handOverKnown(c)) return false;
+	const assignee = assignedTo(c);
+	return isAssignedTo(state, {
 		assigned: assignee !== null,
 		assignee: assignee?.id === me,
 		reporter: c.createdBy !== undefined && c.createdBy.id === me,

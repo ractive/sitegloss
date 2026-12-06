@@ -122,6 +122,9 @@ const handOverOf = (c: Case): Partial<Case> => ({
 	...(c.createdBy === undefined ? {} : { createdBy: c.createdBy }),
 	...(c.assignee === undefined ? {} : { assignee: c.assignee }),
 	...(c.assignedBy === undefined ? {} : { assignedBy: c.assignedBy }),
+	...(c.handedBackFrom === undefined
+		? {}
+		: { handedBackFrom: c.handedBackFrom }),
 });
 
 /** A case's files, each name after `folder` (`""`: at the top), case.json first. */
@@ -499,6 +502,7 @@ export async function storeImport(
 		createdBy: _by,
 		assignee: _to,
 		assignedBy: _from,
+		handedBackFrom: _back,
 		...fromFile
 	} = withoutSyncNotes(parsed.case);
 	// A file put in place of a case here replaces its marks and screenshots,
