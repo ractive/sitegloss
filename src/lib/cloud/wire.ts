@@ -6,6 +6,7 @@
  */
 
 import {
+	type Attention,
 	addedImage,
 	CASE_FORMAT,
 	type Case,
@@ -24,6 +25,7 @@ import {
 	isSafeId,
 	LANGUAGE,
 	lookOf,
+	MAX_ATTENTION_NOTE,
 	MAX_CASE_COMMENT,
 	MAX_CASE_COMMENTS,
 	MAX_COMMENT,
@@ -43,6 +45,7 @@ import {
 	type MarkImage,
 	markIdOf,
 	markSignature,
+	mayFlag,
 	pageAt,
 	pageKey,
 	queryField,
@@ -184,6 +187,49 @@ export function markContent(a: Mark): MarkContent {
 		resolution: a.resolution ?? null,
 		reopens: a.reopens ?? [],
 		images: (a.images ?? []).map((x) => ({ id: x.id, added: x.added })),
+		attention: a.attention ?? null,
+	};
+}
+
+/**
+ * Whether two marks' flags (DEC-087) are the same as far as the sync goes:
+ * both off, or both on with the same note. Who flagged it and when are the
+ * server's stamp, set from the caller: a flag set here has neither yet, and
+ * the server's reads as the same flag. Absent (a shadow from before the
+ * flag) is off.
+ */
+export function sameFlag(
+	a: MarkContent["attention"],
+	b: MarkContent["attention"],
+): boolean {
+	if (a == null || b == null) return a == null && b == null;
+	return (a.note ?? "") === (b.note ?? "");
+}
+
+/**
+ * The `mark.attention` operation that makes the server's flag of a mark what
+ * it is here (DEC-087); none: nothing to say. On: with the note, and the AI
+ * app that set it through this browser (a flag set here names no person: the
+ * server stamps who). Off: a mark the server cleared by itself (a settle, a
+ * close) is a duplicate there, which is no refusal.
+ */
+export function attentionOp(
+	local: MarkContent,
+	before: MarkContent,
+	markId: string,
+	newId: (prefix: string) => string,
+): OpOf<"mark.attention"> | undefined {
+	if (sameFlag(local.attention, before.attention)) return undefined;
+	const flag = local.attention;
+	return {
+		opId: newId("o"),
+		type: "mark.attention",
+		markId,
+		on: flag != null,
+		...(flag?.note ? { note: flag.note } : {}),
+		...(flag?.app !== undefined && flag.user === undefined
+			? { via: appOut(flag.app) }
+			: {}),
 	};
 }
 
@@ -449,6 +495,25 @@ export function markPatch(
 	return Object.keys(patch).length > 0 ? patch : undefined;
 }
 
+/**
+ * Whether a mark's resolution going from `was` to `now` settles it as the
+ * server counts it (DEC-087): a resolution it did not have (another kind,
+ * or set anew) or a verification. That clears the flag at the server; a
+ * note changed, or a reopen, does not.
+ */
+export function settles(
+	was: MarkContent["resolution"],
+	now: MarkContent["resolution"],
+): boolean {
+	if (now == null) return false;
+	return (
+		was == null ||
+		now.at !== was.at ||
+		now.kind !== was.kind ||
+		(now.verified != null && was.verified == null)
+	);
+}
+
 /** What a case's patch has to say. */
 export function casePatch(
 	local: CaseContent,
@@ -625,7 +690,23 @@ export function deriveOps(
 	newId: (prefix: string) => string,
 	/** Who is signed in: only their own comments are deleted from here. */
 	me?: string,
-): { ops: Op[]; missing: string[] } {
+	options: {
+		/**
+		 * The server takes `mark.attention` (DEC-087, `serverTakes`): only
+		 * then is a mark's flag sent. One from before refuses an operation
+		 * it does not know; a flag set here then waits.
+		 */
+		flags?: boolean;
+	} = {},
+): {
+	ops: Op[];
+	missing: string[];
+	/**
+	 * Flags set or cleared here that wait for a server that takes them
+	 * (DEC-087): the case is not clean while there are any.
+	 */
+	flagsWaiting: number;
+} {
 	relink(c, book);
 	const ops: Op[] = [];
 	const missing: string[] = [];
@@ -673,6 +754,21 @@ export function deriveOps(
 	const marks = shadow?.marks ?? {};
 	const shots = shadow?.shots ?? {};
 	const byId = new Map(c.marks.map((a) => [a.id, a]));
+	/** Closed here and not at the server: `case.close` goes last, and clears the flags there. */
+	const closing = c.closed !== undefined && shadow?.closed !== true;
+	let flagsWaiting = 0;
+	/**
+	 * The flag of mark `a` as it is to be at the server (DEC-087): sent where
+	 * the server takes it, else counted as waiting. Never set on a mark the
+	 * server would refuse it on (settled, or in a closed case): the server's
+	 * answer wins.
+	 */
+	const flag = (a: Mark, before: MarkContent, wire: string) => {
+		const op = attentionOp(markContent(a), before, wire, newId);
+		if (op === undefined || (op.on && !mayFlag(c, a))) return;
+		if (options.flags) ops.push(op);
+		else flagsWaiting++;
+	};
 	// A mark whose drawing is another one now (a file replaced the case) is
 	// another mark: the old one goes, this one is new.
 	for (const a of c.marks) {
@@ -744,6 +840,8 @@ export function deriveOps(
 			// Made through an AI app of this browser's: that app.
 			...(a.createdVia === undefined ? {} : { via: appOut(a.createdVia) }),
 		});
+		// A new mark is made without a flag: one set here follows it (DEC-087).
+		flag(a, { ...markContent(a), attention: null }, id);
 	}
 	for (const a of sorted) {
 		const wire = book.marks[a.id];
@@ -758,13 +856,25 @@ export function deriveOps(
 				...patch,
 				...markViaOf(a),
 			});
+		// The flag after the patch, which opens a mark it reopens (DEC-087).
+		// What the server clears by itself is not sent: a settle in the
+		// patch, or the case closed by this run.
+		const cleared =
+			closing ||
+			(patch?.state !== undefined &&
+				settles(before.content.resolution, patch.state.resolution));
+		flag(
+			a,
+			cleared ? { ...before.content, attention: null } : before.content,
+			wire,
+		);
 	}
 	ops.push(...commentOps(c, book, newId, me));
 	// Closed once the marks are there: a new open mark sent after the close
 	// would open it again at the server.
-	if (c.closed !== undefined && shadow?.closed !== true)
+	if (closing)
 		ops.push({ opId: newId("o"), type: "case.close", caseId: c.id, ...via });
-	return { ops, missing };
+	return { ops, missing, flagsWaiting };
 }
 
 /**
@@ -900,6 +1010,9 @@ export function applyOp(book: CaseBook, op: Op, number?: number): void {
 			if (op.comment !== undefined) c.comment = op.comment;
 			if (op.author !== undefined) c.author = op.author;
 			if (op.state !== undefined) {
+				// A new resolution, or a verification, clears the flag at the
+				// server (DEC-087): the shadow follows, so nothing is sent for it.
+				if (settles(c.resolution, op.state.resolution)) c.attention = null;
 				c.resolution = op.state.resolution;
 				c.reopens = op.state.reopens;
 			}
@@ -913,11 +1026,23 @@ export function applyOp(book: CaseBook, op: Op, number?: number): void {
 			}
 			return;
 		}
+		case "mark.attention": {
+			const mark = shadow.marks[op.markId];
+			if (mark === undefined) return;
+			// Who and when are the server's: the next read brings them.
+			mark.content.attention = op.on
+				? { at: "", ...(op.note ? { note: op.note } : {}) }
+				: null;
+			return;
+		}
 		case "mark.delete":
 			dropMark(book, op.markId);
 			return;
 		case "case.close":
 			shadow.closed = true;
+			// Closing clears its marks' flags at the server (DEC-087).
+			for (const mark of Object.values(shadow.marks))
+				if (mark.content.attention != null) mark.content.attention = null;
 			return;
 		case "case.reopen":
 			shadow.closed = false;
@@ -1085,6 +1210,18 @@ export function contentIn(m: WireMark): MarkContent {
 		// Its findings are not read (DEC-081): the server's are comments on the mark.
 		// Absent: a server that does not keep images says nothing of them.
 		...(m.images === undefined ? {} : { images: imagesIn(m.images) }),
+		// Absent: not flagged, or a server from before the flag (DEC-087).
+		attention: m.attention === undefined ? null : attentionIn(m.attention),
+	};
+}
+
+/** A mark's flag as the server has it (DEC-087), within what a case here holds. */
+function attentionIn(w: NonNullable<WireMark["attention"]>): Attention {
+	return {
+		...stampIn(w),
+		// The server stamps who from the caller: without one, the account is gone.
+		...(w.user == null ? { userGone: true as const } : {}),
+		...(w.note ? { note: text(w.note, MAX_ATTENTION_NOTE) } : {}),
 	};
 }
 
@@ -1391,6 +1528,7 @@ const withContent = (a: Mark, content: MarkContent): Mark => {
 		reopens: _o,
 		images: _i,
 		heldImages: _h,
+		attention: _f,
 		...rest
 	} = a;
 	// Not told of images: the mark keeps its own.
@@ -1419,6 +1557,14 @@ const withContent = (a: Mark, content: MarkContent): Mark => {
 		...(content.reopens.length > 0
 			? { reopens: content.reopens as Reopen[] }
 			: {}),
+		// Not told (a shadow from before the flag): the mark keeps its own.
+		...(content.attention === undefined
+			? a.attention === undefined
+				? {}
+				: { attention: a.attention }
+			: content.attention === null
+				? {}
+				: { attention: content.attention }),
 	};
 };
 
@@ -1448,9 +1594,56 @@ export function mergeContent(
 			author: text ? incoming.author : local.author,
 			resolution: state ? incoming.resolution : local.resolution,
 			reopens: state ? incoming.reopens : local.reopens,
+			attention: mergeFlag(
+				local.attention,
+				before.attention,
+				incoming.attention,
+			),
 		},
 		mergeImages(local, before, incoming),
 	);
+}
+
+/**
+ * A mark's flag merged (DEC-087), on its own: not changed here since the
+ * server last had it, the server's, stamp and all; set or cleared here, it
+ * stays and is sent. But a clear here yields to a newer flag there: the
+ * server has another flag (another stamp) than the one cleared here, a
+ * question someone asked since, which a clear sent now would drop unread.
+ */
+export function mergeFlag(
+	local: MarkContent["attention"],
+	before: MarkContent["attention"],
+	incoming: MarkContent["attention"],
+): Attention | null {
+	if (sameFlag(local, before)) return incoming ?? null;
+	if (local == null && newerThere(before, incoming)) return incoming ?? null;
+	return local ?? null;
+}
+
+/**
+ * The server's flag is another one than `before`, the one known here: both
+ * set, and their stamps differ. A stamp not known yet (`at` empty: a flag
+ * sent from here and not read back) is this device's own flag.
+ */
+export const newerThere = (
+	before: MarkContent["attention"],
+	there: MarkContent["attention"],
+): boolean =>
+	before != null && there != null && before.at !== "" && there.at !== before.at;
+
+/** `c` without the flags of marks that may not be flagged: settled, or in a closed case (DEC-087). */
+export function withoutUnflaggable(c: Case): Case {
+	if (!c.marks.some((a) => a.attention !== undefined && !mayFlag(c, a)))
+		return c;
+	return {
+		...c,
+		marks: c.marks.map((a) => {
+			if (a.attention === undefined || mayFlag(c, a)) return a;
+			const { attention: _f, ...rest } = a;
+			return rest;
+		}),
+	};
 }
 
 /** `content` with `images`; none: not told. */
@@ -1986,6 +2179,10 @@ export function mergeCase(
 		}
 	}
 	for (const path of out.images.keys()) out.deleteImages.delete(path);
+	// The server's answer wins (DEC-087): a mark settled there, or a case
+	// closed there, keeps no flag set here meanwhile; the server would refuse
+	// it, and the local rules would never have let it be.
+	c = withoutUnflaggable(c);
 
 	const changed = current === undefined || !same(strip(current), strip(c));
 	if (changed) {
@@ -2145,6 +2342,7 @@ export function isClean(c: Case, book: CaseBook, me?: string): boolean {
 		if (wire === undefined || before === undefined) return false;
 		if (before.fixed !== fixedOf(a)) return false;
 		if (markPatch(markContent(a), before.content) !== undefined) return false;
+		if (!sameFlag(a.attention ?? null, before.content.attention)) return false;
 		wires.add(wire);
 	}
 	if (!Object.keys(shadow.marks).every((wire) => wires.has(wire))) return false;

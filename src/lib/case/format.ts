@@ -555,7 +555,39 @@ export interface Mark {
 	 * or changed.
 	 */
 	findings?: unknown[];
+	/**
+	 * Flagged as needing a person's attention (DEC-087, the server's DEC-058):
+	 * who flagged it, when and why. Only an open mark or one fixed (to
+	 * verify) of an open case is flagged; settling the mark or closing the
+	 * case clears it. None: not flagged. This browser's and the team's
+	 * record: never in a file.
+	 */
+	attention?: Attention;
 }
+
+/**
+ * A mark's "needs attention" flag (DEC-087): when and by whom it was set (in
+ * a case synced with a team the server's record, else this browser's, with
+ * the AI app that set it through a tool), and the note why.
+ */
+export interface Attention extends Stamp {
+	note?: string;
+	/**
+	 * The server's flag names nobody: the account that set it is gone. A
+	 * flag set here and not taken by the server yet names nobody either, and
+	 * has no such mark.
+	 */
+	userGone?: true;
+}
+
+/**
+ * Whether a mark of `c` may be flagged as needing attention (DEC-087): an
+ * open mark, or one fixed and waiting to be verified, of an open case; the
+ * server's rule. A flag is cleared on any mark.
+ */
+export const mayFlag = (c: Pick<Case, "closed">, a: Mark): boolean =>
+	c.closed === undefined &&
+	(markStatus(a) === "open" || markStatus(a) === "fixed");
 
 /**
  * A picture a person added to a mark (DEC-058), for what Sitegloss cannot
@@ -711,6 +743,9 @@ export const MAX_REOPENS = 20;
 
 /** The longest reopen note, in characters: get_case stays readable. */
 export const MAX_REOPEN_NOTE = 2000;
+
+/** The longest note of a mark's "needs attention" flag, in characters (the server's `LIMITS.attentionNote`). */
+export const MAX_ATTENTION_NOTE = 2000;
 
 /** A mark's status: derived from its resolution, never stored as such. */
 export const MARK_STATUSES = [

@@ -201,6 +201,13 @@ export interface components {
 			/** @constant */
 			verified?: true;
 		};
+		/** @description A mark flagged as needing a person's attention (DEC-058): someone, or an AI app for them, could not settle it (it is unclear, cannot be reproduced, needs a decision) and asks. at, user and app: who flagged it and when, a Stamp set by the server from the caller. note: why, in a few words; absent when none was given. Set with mark.attention on an open or fixed mark of an open case, and cleared with it; settling the mark (fixed, verified, wontfix, cantreproduce) clears it, and so does closing its case (case.close); reopening the mark or the case does not set it again. */
+		Attention: {
+			at: components["schemas"]["Timestamp"];
+			user?: components["schemas"]["UserRef"];
+			app?: components["schemas"]["AppRef"];
+			note?: string;
+		};
 		/** @description The colour that shows behind the element: its own background colour or, while that is transparent or translucent, composited over its ancestors' until an opaque one. color: as computed. depth: how many steps up the opaque background is (0: the element itself), an integer of at most 1,000; with depth, an opaque background was found that many steps up. Without depth no contrast ratio holds: either no opaque background was found up to the page and color is the browser's default canvas for the page's colour scheme (not measured), or color is in a form that was not worked out (for instance oklch(...)) and is given as written, or a malformed depth was dropped. image: true when a background image or gradient on the way may show instead of the colour. The server drops the whole backdrop when color is empty, longer than 300 characters or names a URL (as a style value), and depth when it is not such an integer; not refused. Hard bound: color of at most 2,000 characters. */
 		Backdrop: {
 			color: string;
@@ -316,6 +323,8 @@ export interface components {
 			counts: components["schemas"]["CaseCounts"];
 			state?: components["schemas"]["CaseState"];
 			turn?: components["schemas"]["CaseTurn"];
+			/** @description How many of the case's marks are flagged as needing a person's attention (DEC-058), 0 for none. Sent by a server that knows the flag; absent from one from before. */
+			attention?: number;
 		};
 		/**
 		 * @description Whose turn it is (DEC-042): assignee in new and in progress while the case has one (nobody while it has none: it is unassigned); reporter (who started the case) in empty, to verify and settled, while they are a member of the team (nobody once they left it, or when none is on record); nobody in closed.
@@ -422,6 +431,8 @@ export interface components {
 			createdBy: components["schemas"]["UserRef"] | null;
 			createdVia?: components["schemas"]["AppRef"];
 			commentBy?: components["schemas"]["Stamp"];
+			/** @description Set while the mark is flagged as needing a person's attention (DEC-058): who flagged it, when, and the note why. Absent when it is not flagged, and from a server from before the flag; a client that does not know it shows the mark as it would without. */
+			attention?: components["schemas"]["Attention"];
 			createdAt: components["schemas"]["Timestamp"];
 			updatedAt: components["schemas"]["Timestamp"];
 			rev: number;
@@ -589,6 +600,15 @@ export interface components {
 					/** @constant */
 					type: "mark.delete";
 					markId: components["schemas"]["Id"];
+			  }
+			| {
+					opId: components["schemas"]["Id"];
+					/** @constant */
+					type: "mark.attention";
+					markId: components["schemas"]["Id"];
+					on: boolean;
+					note?: string;
+					via?: components["schemas"]["AppRef"];
 			  }
 			| {
 					opId: components["schemas"]["Id"];

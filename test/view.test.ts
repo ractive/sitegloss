@@ -2398,9 +2398,11 @@ describe("Verify (DEC-023)", () => {
 			"Verified",
 			"Won't fix",
 		]);
+		// Needs attention… where the mark may be flagged: open or to verify (DEC-087).
 		expect(actionsOf("m1")).toEqual([
 			"Resolve…",
 			"Edit comment",
+			"Needs attention…",
 			"Delete mark",
 		]);
 		expect(actionsOf("m2")).toEqual([
@@ -2408,6 +2410,7 @@ describe("Verify (DEC-023)", () => {
 			"Reopen…",
 			"Change…",
 			"Edit comment",
+			"Needs attention…",
 			"Delete mark",
 		]);
 		for (const id of ["m3", "m4"])
@@ -7504,5 +7507,215 @@ describe("the hand-over in the panel (DEC-071)", () => {
 		render(old, actions);
 		expect(el("my-cases")).toBeNull();
 		expect(window.document.querySelector(".card-assignee")).toBeNull();
+	});
+});
+
+describe("a mark that needs attention (DEC-087)", () => {
+	const mark = (n: number, more: Partial<Mark> = {}): Mark => ({
+		id: `m${n}`,
+		number: n,
+		shot: "s1",
+		comment: `Mark ${n}`,
+		author: "user",
+		shape: { kind: "note", at: { x: 1, y: 1 } },
+		crop: `crops/m${n}.webp`,
+		element: null,
+		...more,
+	});
+	const flagged = (): Case => ({
+		...sampleCase("c_flag"),
+		marks: [
+			mark(1, {
+				attention: {
+					at: "2026-11-20T09:00:00Z",
+					user: { id: "u_dana", name: "Dana Developer" },
+					note: "Which button is meant?\nThe one in the footer too?",
+				},
+			}),
+			mark(2),
+			mark(3, { resolution: { kind: "wontfix", at: "2026-11-14T09:00:00Z" } }),
+		],
+	});
+	const row = (id: string) =>
+		window.document.querySelector(
+			`[data-mark="${id}"]`,
+		) as unknown as HTMLElement;
+	const actionsOf = (id: string) =>
+		[...row(id).querySelectorAll(".mark-actions [data-mark-action]")].map(
+			(b) => b.textContent,
+		);
+	/** The team's case: its server takes the flag or not (`null`: not asked yet), and the role. */
+	const ofTeam =
+		(flags: boolean | null, permissions = ["comment:create"]) =>
+		(s: PanelState) => {
+			s.cloud.account = {
+				name: "Tess Tester",
+				email: "tess@example.com",
+				userId: "u_tess",
+				server: "https://app.sitegloss.dev",
+				teams: [{ id: "t_1", name: "Pedal & Pine web", permissions }],
+				teamId: "t_1",
+				expired: false,
+			};
+			s.cloud.modes = { c_flag: "synced" };
+			s.cloud.flags = flags === true;
+			s.cloud.flagsKnown = flags !== null;
+		};
+
+	test("its row stands out, says so in words with the note in its title, and the opened mark says who, when and why, with Clear flag", () => {
+		const cleared: string[] = [];
+		render(
+			onItsPage(flagged()),
+			actionsWith({ clearFlag: (_c, a) => void cleared.push(a.id) }),
+		);
+		expect(row("m1").hasAttribute("data-attention")).toBe(true);
+		expect(row("m2").hasAttribute("data-attention")).toBe(false);
+		const badge = row("m1").querySelector(".mark-sub .flag-badge");
+		expect(badge?.textContent).toBe("Needs attention");
+		expect(badge?.getAttribute("title")).toBe(
+			"Needs attention: Which button is meant? The one in the footer too?",
+		);
+		// The sign is a picture beside the words, hidden from a screen reader.
+		expect(badge?.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+			"true",
+		);
+		const block = row("m1").querySelector(".flag-block");
+		expect(block?.querySelector(".meta")?.textContent).toContain(
+			"by Dana Developer",
+		);
+		// The row says "Needs attention" once; the opened mark who, when and why.
+		expect(row("m1").querySelectorAll(".flag-badge")).toHaveLength(1);
+		expect(block?.querySelector(".flag-badge")).toBeNull();
+		expect(block?.querySelector(".flag-note")?.textContent).toBe(
+			"Which button is meant?\nThe one in the footer too?",
+		);
+		(
+			row("m1").querySelector(
+				'.flag-block [data-mark-action="clear-flag"]',
+			) as unknown as HTMLButtonElement
+		).click();
+		expect(cleared).toEqual(["m1"]);
+		// Flagged already: cleared there, not flagged again; a dismissed mark is not flagged.
+		expect(actionsOf("m1")).not.toContain("Needs attention…");
+		expect(actionsOf("m2")).toContain("Needs attention…");
+		expect(actionsOf("m3")).not.toContain("Needs attention…");
+	});
+
+	test("the status filter has it while a mark is flagged, and shows only those", () => {
+		const asked: (string | undefined)[] = [];
+		// A case of its own: the panel keeps a case's drawn parts.
+		const c = { ...flagged(), id: "c_flag_filter" };
+		render(
+			onItsPage(c),
+			actionsWith({ filterMarks: (_id, g) => void asked.push(g) }),
+		);
+		const chip = window.document.querySelector(
+			'#case-status .chip[data-group="attention"]',
+		) as unknown as HTMLButtonElement;
+		expect(chip.textContent?.trim().replace(/\s+/g, " ")).toBe(
+			"Needs attention 1",
+		);
+		chip.click();
+		expect(asked).toEqual(["attention"]);
+		render(
+			onItsPage(c, (s) => {
+				s.markFilter = { caseId: c.id, group: "attention", upTo: 3 };
+			}),
+			noActions,
+		);
+		expect(
+			[...window.document.querySelectorAll("li.mark")].map((li) =>
+				li.getAttribute("data-mark"),
+			),
+		).toEqual(["m1"]);
+		// None flagged: no such chip.
+		render(onItsPage({ ...c, id: "c_none", marks: [mark(2)] }), noActions);
+		expect(
+			window.document.querySelector('.chip[data-group="attention"]'),
+		).toBeNull();
+	});
+
+	test("Needs attention… opens its form; Flag sends the note", () => {
+		const flags: string[] = [];
+		const c = flagged();
+		render(
+			onItsPage(c, (s) => {
+				s.markEdit = {
+					markId: "m2",
+					mark: "",
+					mode: "attention",
+					kind: "fixed",
+					text: "Unclear",
+				};
+			}),
+			actionsWith({
+				flagMark: (_c, a, note) => void flags.push(`${a.id}:${note}`),
+			}),
+		);
+		const form = row("m2").querySelector('[data-form="attention"]');
+		expect(form?.querySelector("legend")?.textContent).toBe(
+			"Flag mark 2 as needing attention",
+		);
+		(
+			row("m2").querySelector(
+				'[data-form="attention"] [data-mark-action="attention-done"]',
+			) as unknown as HTMLButtonElement
+		).click();
+		expect(flags).toEqual(["m2:Unclear"]);
+	});
+
+	test("the team's case where the flag is not offered: no dead controls, but a flag set here and not sent can always be cleared", () => {
+		const commands = () =>
+			[
+				...window.document.querySelectorAll(
+					'[data-mark-action="attention"], [data-mark-action="clear-flag"]',
+				),
+			].map(
+				(b) =>
+					`${b.closest("li.mark")?.getAttribute("data-mark")} ${b.textContent}`,
+			);
+		/** Mark 1 flagged by Dana at the server, mark 2 flagged here and not sent. */
+		const both = (at: string): Case => {
+			const c = flagged();
+			return {
+				...c,
+				updatedAt: at,
+				marks: c.marks.map((a) =>
+					a.id === "m2"
+						? { ...a, attention: { at: "2026-11-21T08:00:00Z", note: "Mine" } }
+						: a,
+				),
+			};
+		};
+		for (const [at, gate] of [
+			["2026-11-21T01:00:00Z", ofTeam(false)],
+			["2026-11-21T02:00:00Z", ofTeam(null)],
+			["2026-11-21T03:00:00Z", ofTeam(true, ["case:read"])],
+		] as const) {
+			render(onItsPage(both(at), gate), noActions);
+			expect(commands()).toEqual(["m2 Clear flag"]);
+		}
+		// Offered: Needs attention… on the open mark not flagged, Clear flag on both.
+		const open = both("2026-11-21T04:00:00Z");
+		open.marks = [...open.marks, mark(5)];
+		render(onItsPage(open, ofTeam(true)), noActions);
+		expect(commands()).toEqual([
+			"m1 Clear flag",
+			"m2 Clear flag",
+			"m5 Needs attention…",
+		]);
+	});
+
+	test("a case's card counts its flagged marks", () => {
+		const state = initialState();
+		state.cases = [flagged()];
+		render(state, noActions);
+		const card = window.document.querySelector(
+			'.case-card[data-case="c_flag"]',
+		);
+		expect(card?.querySelector(".card-chips .flag-badge")?.textContent).toBe(
+			"1 needs attention",
+		);
+		expect(card?.getAttribute("aria-label")).toContain("1 needs attention");
 	});
 });

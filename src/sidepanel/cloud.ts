@@ -22,6 +22,8 @@ import {
 	KEYS,
 	membersOf,
 	type SyncMode,
+	serverOpsKnown,
+	serverTakes,
 } from "../lib/cloud/book.ts";
 import { chosenServer, scopedKv, serverProblem } from "../lib/cloud/servers.ts";
 import { listen } from "../lib/cloud/sse.ts";
@@ -171,7 +173,14 @@ export function startCloud(
 			// (DEC-051): until then they may be a build before this one's.
 			const ours = await casesForgotten(kv);
 			for (const key of ours
-				? [KEYS.account, KEYS.status, KEYS.modes, KEYS.atTeam, KEYS.members]
+				? [
+						KEYS.account,
+						KEYS.status,
+						KEYS.modes,
+						KEYS.atTeam,
+						KEYS.members,
+						KEYS.ops,
+					]
 				: [KEYS.account])
 				all[key] = await mine.get(key);
 		} catch (error) {
@@ -204,6 +213,8 @@ export function startCloud(
 			s.cloud.modes = (all[KEYS.modes] as Record<string, SyncMode>) ?? {};
 			s.cloud.atTeam = (all[KEYS.atTeam] as Record<string, string>) ?? {};
 			s.cloud.members = membersOf(all[KEYS.members], account?.teamId);
+			s.cloud.flags = serverTakes(all[KEYS.ops], "mark.attention");
+			s.cloud.flagsKnown = serverOpsKnown(all[KEYS.ops]);
 		});
 		follow(account);
 	}

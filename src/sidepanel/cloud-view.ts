@@ -128,6 +128,10 @@ export function ago(iso: string, now: number = Date.now()): string {
 const waits = (n: number) =>
 	`${cases(n)} ${n === 1 ? "waits" : "wait"} to be sent.`;
 
+/** Why a case waits that Sync now cannot send (DEC-087). */
+export const FLAG_WAITS_LINE =
+	"A flag set here waits until the team's server takes it.";
+
 /**
  * The line that says what the sync is at (DEC-045): the state, not a time.
  * From the worker's last run (its state, what waits to be sent) and this
@@ -152,7 +156,11 @@ export function statusLine(cloud: Cloud, now: number = Date.now()): string {
 		case "signed-out":
 			return status.text ?? "Sign in again to go on syncing.";
 		case "synced": {
-			if (waiting > 0) return waits(waiting);
+			// Waiting only for the server to take a flag (DEC-087): said why.
+			const flagsOnly = status.flagsWaiting ?? 0;
+			if (waiting > 0 && waiting === flagsOnly) return FLAG_WAITS_LINE;
+			if (waiting > 0)
+				return `${waits(waiting)}${flagsOnly > 0 ? ` ${FLAG_WAITS_LINE}` : ""}`;
 			if (cloud.live === true) return "Up to date. Changes sync as you work.";
 			const when =
 				status.lastSyncedAt === undefined ? "" : ago(status.lastSyncedAt, now);
@@ -176,10 +184,11 @@ export function syncNowHelps(cloud: Cloud): boolean {
 	if (teamOf(cloud) === undefined) return true;
 	if (status === undefined) return true;
 	if (status.state === "syncing") return false;
+	// A flag that waits for the server to take it: Sync now does not help (DEC-087).
 	return !(
 		status.state === "synced" &&
 		cloud.live === true &&
-		(status.waiting ?? 0) === 0 &&
+		(status.waiting ?? 0) - (status.flagsWaiting ?? 0) === 0 &&
 		status.problems.length === 0
 	);
 }

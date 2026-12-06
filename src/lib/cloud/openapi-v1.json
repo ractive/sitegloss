@@ -812,6 +812,28 @@
 				],
 				"description": "An AI app: its client id, the name it declares, and a host: of its id when that is an address, else of where its sign-in returns to."
 			},
+			"Attention": {
+				"type": "object",
+				"properties": {
+					"at": {
+						"$ref": "#/components/schemas/Timestamp"
+					},
+					"user": {
+						"$ref": "#/components/schemas/UserRef"
+					},
+					"app": {
+						"$ref": "#/components/schemas/AppRef"
+					},
+					"note": {
+						"type": "string",
+						"maxLength": 2000
+					}
+				},
+				"required": [
+					"at"
+				],
+				"description": "A mark flagged as needing a person's attention (DEC-058): someone, or an AI app for them, could not settle it (it is unclear, cannot be reproduced, needs a decision) and asks. at, user and app: who flagged it and when, a Stamp set by the server from the caller. note: why, in a few words; absent when none was given. Set with mark.attention on an open or fixed mark of an open case, and cleared with it; settling the mark (fixed, verified, wontfix, cantreproduce) clears it, and so does closing its case (case.close); reopening the mark or the case does not set it again."
+			},
 			"Backdrop": {
 				"type": "object",
 				"properties": {
@@ -1372,6 +1394,12 @@
 					},
 					"turn": {
 						"$ref": "#/components/schemas/CaseTurn"
+					},
+					"attention": {
+						"description": "How many of the case's marks are flagged as needing a person's attention (DEC-058), 0 for none. Sent by a server that knows the flag; absent from one from before.",
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
 					}
 				},
 				"required": [
@@ -1812,6 +1840,10 @@
 					},
 					"commentBy": {
 						"$ref": "#/components/schemas/Stamp"
+					},
+					"attention": {
+						"description": "Set while the mark is flagged as needing a person's attention (DEC-058): who flagged it, when, and the note why. Absent when it is not flagged, and from a server from before the flag; a client that does not know it shows the mark as it would without.",
+						"$ref": "#/components/schemas/Attention"
 					},
 					"createdAt": {
 						"$ref": "#/components/schemas/Timestamp"
@@ -2514,6 +2546,38 @@
 							"type",
 							"markId"
 						]
+					},
+					{
+						"type": "object",
+						"properties": {
+							"opId": {
+								"$ref": "#/components/schemas/Id"
+							},
+							"type": {
+								"type": "string",
+								"const": "mark.attention"
+							},
+							"markId": {
+								"$ref": "#/components/schemas/Id"
+							},
+							"on": {
+								"type": "boolean"
+							},
+							"note": {
+								"type": "string",
+								"maxLength": 2000
+							},
+							"via": {
+								"$ref": "#/components/schemas/AppRef"
+							}
+						},
+						"required": [
+							"opId",
+							"type",
+							"markId",
+							"on"
+						],
+						"description": "Flags a mark as needing a person's attention (on: true), with an optional note why, or clears the flag (on: false; a note is ignored). Who and when are the server's, from the caller. Only an open mark or a fixed one (to verify) of an open case can be flagged: on: true is refused with invalid in a closed case and on a mark that is verified, wontfix or cantreproduce; clearing is allowed on any. Flagging a flagged mark again replaces who, when and the note; clearing one that is not flagged is a duplicate. Needs comment:create: whoever may ask about a mark in a comment may flag it. Settling the mark (a mark.patch that sets a resolution) clears the flag too, and so does closing its case (case.close); reopening does not set it again. A server from before DEC-058 refuses the request: a client sends it only to one whose marks carry attention."
 					},
 					{
 						"type": "object",

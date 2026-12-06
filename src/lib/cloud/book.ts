@@ -12,12 +12,13 @@
  * is which here.
  */
 
-import type { CaseComment, ImageAdded } from "../case.ts";
+import type { Attention, CaseComment, ImageAdded } from "../case.ts";
 import type { Kv } from "../kv.ts";
 import type {
 	ImageRef,
 	Member,
 	Op,
+	OpType,
 	Team,
 	WireReopen,
 	WireResolution,
@@ -51,6 +52,18 @@ export const KEYS = {
 	 * panel and the AI app's tools, so the menu works offline too.
 	 */
 	members: "members",
+	/**
+	 * The operations the server takes (DEC-087, `ServerOps`): read by the
+	 * engine, the panel and the AI app's tools, which offer a mark's flag
+	 * only where the server takes `mark.attention`.
+	 */
+	ops: "ops",
+	/**
+	 * The teams (their ids) whose cases were each read whole once since their
+	 * server took the flag (DEC-087, `#readFlagsOnce`): flags set in the web
+	 * app before this build, or before the server took them, show.
+	 */
+	flagsRead: "flagsRead",
 } as const;
 
 /** What a case's book is kept under, before the case's id. */
@@ -129,6 +142,41 @@ export interface TeamMembers {
 	at: number;
 }
 
+/**
+ * The operation types the server's API document listed (DEC-087), and when
+ * (ms). `types` null: it has no document, or one that lists none.
+ */
+export interface ServerOps {
+	types: string[] | null;
+	at: number;
+	/**
+	 * The last read failed (not reached, refused): `types` is what was known
+	 * before, `null` if nothing; asked again after the same while.
+	 */
+	failed?: true;
+}
+
+/**
+ * Whether the server's operations are known at all (DEC-087): one read of
+ * its document worked. Not known, nothing is said of what it takes.
+ */
+export function serverOpsKnown(value: unknown): boolean {
+	const stored = value as ServerOps | undefined;
+	return (
+		stored !== undefined && (stored.failed !== true || stored.types !== null)
+	);
+}
+
+/**
+ * Whether the server, as last read, takes operations of `type` (DEC-087).
+ * Not read yet, or a server from before: no. A server that does not take an
+ * operation refuses the request it is in.
+ */
+export function serverTakes(value: unknown, type: OpType): boolean {
+	const stored = value as ServerOps | undefined;
+	return Array.isArray(stored?.types) && stored.types.includes(type);
+}
+
 /** The members of the team `teamId`, as stored; none: not known. */
 export function membersOf(
 	value: unknown,
@@ -193,6 +241,13 @@ export interface MarkContent {
 	 * reads as none for what is sent and removes nothing here.
 	 */
 	images?: ContentImage[];
+	/**
+	 * Its "needs attention" flag (DEC-087), as the server has it, or as this
+	 * device has it; `null`: not flagged. Absent: a shadow written before
+	 * the flag, which reads as none. Only whether it is set and its note
+	 * are compared (`sameFlag`): who and when are the server's to stamp.
+	 */
+	attention?: Attention | null;
 }
 
 /**
@@ -296,7 +351,22 @@ export interface CaseBook {
 	 * passed by, with nothing read, hashed or asked, and `texts` is what
 	 * there is to say about it. "Sync now" looks again.
 	 */
-	idle?: { at: string; may: string; texts: string[] };
+	/**
+	 * Its whole read for the flags was asked for (DEC-087, `#readFlagsOnce`):
+	 * each case of a team once.
+	 */
+	flagsRead?: true;
+	idle?: {
+		at: string;
+		may: string;
+		texts: string[];
+		/**
+		 * A flag set or cleared here waits for a server that takes it
+		 * (DEC-087): said as waiting, and taken up once the gate in `may`
+		 * opens.
+		 */
+		flags?: true;
+	};
 	/** Its title, for a sentence about it once it is gone. */
 	title?: string;
 	/**
@@ -422,6 +492,11 @@ export interface CloudStatus {
 	 * there are none of. Unknown from a build before it.
 	 */
 	waiting?: number;
+	/**
+	 * Of `waiting`, the cases that wait only for the team's server to take a
+	 * flag set or cleared here (DEC-087): Sync now does not help them.
+	 */
+	flagsWaiting?: number;
 	/**
 	 * Of the cases not decided about yet: how many the team already has
 	 * (under the same id), and how many of their marks say something else

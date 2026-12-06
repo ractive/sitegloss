@@ -25,8 +25,10 @@ import {
 	shapeOnBox,
 	textLength,
 	validateCase,
+	withAttention,
 	withCaseCommentText,
 	withChoice,
+	withClosed,
 	withComment,
 	withImages,
 	withLink,
@@ -1171,5 +1173,61 @@ describe("the thread's rules (DEC-046)", () => {
 			"2026-11-20T13:00:00.000Z",
 		);
 		expect(again.closed).toBeUndefined();
+	});
+});
+
+describe("a mark's flag (DEC-087): the server's rules, here before the server answers", () => {
+	const NOW = "2026-11-20T10:00:00.000Z";
+	const one = () => withOneMark(sampleCase());
+	const flag = (c: Case, note = "Which shade?") =>
+		withAttention(c, "m1", { on: true, note }, NOW);
+	const flagOf = (c: Case) => c.marks[0]?.attention;
+
+	test("an open or fixed mark of an open case is flagged, with its note; again replaces the note; a clear of none changes nothing", () => {
+		const flagged = flag(one());
+		expect(flagOf(flagged)).toEqual({ at: NOW, note: "Which shade?" });
+		expect(flagOf(flag(flagged, "  Footer too?  "))?.note).toBe("Footer too?");
+		const fixed = withResolution(one(), "m1", { kind: "fixed" }, NOW);
+		expect(flagOf(flag(fixed))).toBeDefined();
+		const plain = one();
+		expect(withAttention(plain, "m1", { on: false }, NOW)).toBe(plain);
+		expect(
+			flagOf(withAttention(flagged, "m1", { on: false }, NOW)),
+		).toBeUndefined();
+		// Validated as the store keeps it.
+		expect(flagOf(validateCase(flagged))).toEqual(flagOf(flagged));
+	});
+
+	test("refused on a settled mark and in a closed case; a flag is cleared on any", () => {
+		for (const done of [
+			withChoice(one(), "m1", "verified", "", NOW),
+			withChoice(one(), "m1", "wontfix", "", NOW),
+			withChoice(one(), "m1", "cantreproduce", "", NOW),
+		])
+			expect(() => flag(done)).toThrow("reopen it first");
+		const closed = withClosed(one(), true, NOW);
+		expect(() => flag(closed)).toThrow("The case is closed");
+	});
+
+	test("settling the mark, verifying it or closing the case clears it; a note changed, a reopen and opening the case again do not set or clear it", () => {
+		for (const kind of ["fixed", "wontfix", "cantreproduce"] as const)
+			expect(
+				flagOf(withChoice(flag(one()), "m1", kind, "", NOW)),
+			).toBeUndefined();
+		const fixed = flag(withChoice(one(), "m1", "fixed", "Darker", NOW));
+		expect(flagOf(withVerified(fixed, "m1", undefined, NOW))).toBeUndefined();
+		expect(
+			flagOf(withChoice(fixed, "m1", "verified", "Darker", NOW)),
+		).toBeUndefined();
+		// The same status with another note is no settle.
+		expect(
+			flagOf(withChoice(fixed, "m1", "fixed", "Much darker", NOW)),
+		).toBeDefined();
+		expect(
+			flagOf(withReopen(fixed, "m1", { note: "Still pale" }, NOW)),
+		).toBeDefined();
+		const closed = withClosed(flag(one()), true, NOW);
+		expect(flagOf(closed)).toBeUndefined();
+		expect(flagOf(withClosed(closed, false, NOW))).toBeUndefined();
 	});
 });

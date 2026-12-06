@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { type Case, MAX_COMMENT } from "../src/lib/case.ts";
-import type { MarkRequest } from "../src/lib/messages.ts";
-import { markChange } from "../src/sidepanel/mark-change.ts";
+import { isMarkRequest, type MarkRequest } from "../src/lib/messages.ts";
+import { flagRefusal, markChange } from "../src/sidepanel/mark-change.ts";
 import { sampleCase, withOneMark } from "./fixtures.ts";
 
 type Command = Exclude<MarkRequest, { type: "mark:picked" | "mark:add-image" }>;
@@ -63,4 +63,57 @@ test("Reopen… on a mark opened meanwhile stores nothing and says the note is n
 	expect(() =>
 		after(open, { type: "mark:reopen", ...ids, note: "Still pale" }),
 	).toThrow("Your note is not saved");
+});
+
+test("the popover's Needs attention… and Clear flag flag and clear the mark as the panel's buttons do (DEC-087)", () => {
+	const c = withOneMark(sampleCase("c_1"));
+	const flagged = after(c, {
+		type: "mark:attention",
+		...ids,
+		on: true,
+		note: " Which button? ",
+	});
+	expect(flagged.marks[0]?.attention).toMatchObject({ note: "Which button?" });
+	const cleared = after(flagged, {
+		type: "mark:attention",
+		...ids,
+		on: false,
+		note: "",
+	});
+	expect(cleared.marks[0]?.attention).toBeUndefined();
+	expect(
+		isMarkRequest({ type: "mark:attention", ...ids, on: "yes", note: "" }),
+	).toBe(false);
+	expect(
+		isMarkRequest({ type: "mark:attention", ...ids, on: true, note: "" }),
+	).toBe(true);
+});
+
+test("the page's flag command is refused where the panel does not offer it; a flag set here and not sent is cleared all the same (DEC-087)", () => {
+	const on = { type: "mark:attention" as const, ...ids, on: true, note: "" };
+	const off = { ...on, on: false };
+	const theirs = {
+		attention: { at: "t", user: { id: "u_dana", name: "Dana" } },
+	};
+	const mine = { attention: { at: "t" } };
+	expect(flagRefusal(on, { offered: true }, {})).toBeUndefined();
+	expect(flagRefusal(on, { offered: false, why: "server" }, {})).toBe(
+		"The team's server does not take this flag yet: ask in a comment on the mark instead.",
+	);
+	expect(flagRefusal(on, { offered: false, why: "role" }, {})).toBe(
+		"Your role in the team does not allow comments, and so no flag.",
+	);
+	expect(
+		flagRefusal(off, { offered: false, why: "unknown" }, theirs),
+	).toContain("has not reached the team's server yet");
+	expect(
+		flagRefusal(off, { offered: false, why: "server" }, mine),
+	).toBeUndefined();
+	expect(
+		flagRefusal(
+			{ type: "mark:verify", ...ids },
+			{ offered: false, why: "server" },
+			theirs,
+		),
+	).toBeUndefined();
 });

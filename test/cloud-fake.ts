@@ -67,6 +67,7 @@ import {
 	type Op,
 	type OpResult,
 	type OpsResponse,
+	opTypesIn,
 	type Removed,
 	sha256Of,
 	type UserRef,
@@ -110,6 +111,7 @@ const PERMISSION: Record<Op["type"], string> = {
 	"comment.create": "comment:create",
 	"comment.patch": "comment:create",
 	"comment.delete": "comment:create",
+	"mark.attention": "comment:create",
 };
 
 /** An app as the server stores a client's word for it: never verified. */
@@ -191,6 +193,14 @@ export class FakeServer {
 	readonly members = new Map<string, UserRef>();
 	/** A server from before assignees: no members, no assignee on a case, `assignee` in a patch ignored. */
 	beforeAssignees = false;
+	/**
+	 * A server from before the "needs attention" flag (the service's DEC-058):
+	 * its API document lists no `mark.attention`, and a request that holds one
+	 * is refused as a whole, as its schemas refuse an operation they do not name.
+	 */
+	beforeAttention = false;
+	/** A server that lists the flag but refuses, whole, any request holding one (a schema it does not meet). */
+	refuseFlagRequests = false;
 
 	#tick(): string {
 		this.now = new Date(this.now.getTime() + 1000);
@@ -284,6 +294,14 @@ export class FakeServer {
 			this.#touch(this.#live(mark.value.caseId), rev, this.now.toISOString());
 		}
 		this.heldFindings.clear();
+	}
+
+	/** The operation types its API document lists (DEC-087 here). */
+	opTypes(): string[] {
+		const types = opTypesIn(contract);
+		return this.beforeAttention
+			? types.filter((type) => type !== "mark.attention")
+			: types;
 	}
 
 	caseOf(caseId: string): WireCase | undefined {
@@ -625,6 +643,15 @@ export class FakeServer {
 					...row.value,
 					closed: closing ? stampOf(at, user, op.via) : null,
 				};
+				// Filed away: its marks' flags go (DEC-058 there).
+				if (closing)
+					for (const mark of this.marks.values()) {
+						if (mark.deleted || mark.value.caseId !== op.caseId) continue;
+						if (mark.value.attention === undefined) continue;
+						const { attention: _f, ...rest } = mark.value;
+						mark.value = { ...rest, updatedAt: at, rev };
+						mark.rev = rev;
+					}
 				this.#touch(row, rev, at);
 				return { status: "applied" };
 			}
@@ -895,6 +922,17 @@ export class FakeServer {
 						op.state.resolution,
 						imports,
 					);
+					// Settling a mark answers its flag (DEC-058 there).
+					if (
+						v.attention !== undefined &&
+						resolution !== null &&
+						(resolution.at !== v.resolution?.at ||
+							resolution.kind !== v.resolution?.kind ||
+							(resolution.verified != null && v.resolution?.verified == null))
+					) {
+						const { attention: _f, ...rest } = v;
+						v = rest;
+					}
 					v = {
 						...v,
 						reopens: this.#stampReopens(
@@ -938,6 +976,47 @@ export class FakeServer {
 				this.#touch(owner, rev, at);
 				return { status: "applied" };
 			}
+			case "mark.attention": {
+				const row = this.marks.get(op.markId);
+				if (row === undefined || row.deleted)
+					throw new Refusal(
+						"not_found",
+						"The mark does not exist, or was deleted.",
+					);
+				if (!op.on && row.value.attention === undefined)
+					return { status: "duplicate" };
+				if (op.on) {
+					if (this.#live(row.value.caseId).value.closed !== null)
+						throw new Refusal(
+							"invalid",
+							"The case is closed: a mark in it cannot be flagged.",
+						);
+					const status = statusOf(row.value.resolution);
+					if (status !== "open" && status !== "fixed")
+						throw new Refusal(
+							"invalid",
+							"The mark is already resolved (verified, wontfix or cantreproduce): reopen it first, or ask in a comment.",
+						);
+				}
+				const { attention: _f, ...rest } = row.value;
+				const note = op.note?.trim();
+				row.value = {
+					...rest,
+					...(op.on
+						? {
+								attention: {
+									...stampOf(at, user, op.via),
+									...(note ? { note } : {}),
+								},
+							}
+						: {}),
+					updatedAt: at,
+					rev,
+				};
+				row.rev = rev;
+				this.#touch(this.#live(row.value.caseId), rev, at);
+				return { status: "applied" };
+			}
 			case "mark.delete": {
 				const row = this.marks.get(op.markId);
 				if (row === undefined)
@@ -945,7 +1024,8 @@ export class FakeServer {
 				if (row.deleted) return { status: "duplicate" };
 				row.deleted = true;
 				row.rev = rev;
-				row.value = { ...row.value, findings: [], comment: "", rev };
+				const { attention: _f, ...live } = row.value;
+				row.value = { ...live, findings: [], comment: "", rev };
 				const shotId = row.value.shotId;
 				if (!this.marksOf(row.value.caseId).some((m) => m.shotId === shotId)) {
 					const shot = this.shots.get(shotId);
@@ -1139,6 +1219,10 @@ export class FakeServer {
 					? undefined
 					: structuredClone([...server.members.values()]);
 			},
+			async opTypes() {
+				reach("GET openapi");
+				return server.opTypes();
+			},
 			async getCase(_team, caseId) {
 				reach(`GET case ${caseId}`);
 				const row = server.cases.get(caseId);
@@ -1154,7 +1238,15 @@ export class FakeServer {
 				reach(`POST ops ${ops.length}`);
 				// Refused as a whole, as the server refuses what its schemas
 				// do not take: nothing of it is applied.
-				const wrong = requestProblem(ops);
+				const wrong =
+					(server.beforeAttention || server.refuseFlagRequests) &&
+					ops.some((op) => op.type === "mark.attention")
+						? {
+								status: 400,
+								message:
+									"The request is not one the API takes: an operation of an unknown type.",
+							}
+						: requestProblem(ops);
 				if (wrong !== undefined)
 					throw new ApiFailure(
 						"refused",
@@ -1301,6 +1393,28 @@ export function fakeHttp(
 		const api = server.api(user);
 		api.permissions = state.permissions;
 		if (url.pathname === "/api/v1/me") return Response.json(await api.me());
+		if (url.pathname === "/api/v1/openapi.json")
+			return Response.json(
+				server.beforeAttention
+					? {
+							...contract,
+							components: {
+								...contract.components,
+								schemas: {
+									...contract.components.schemas,
+									Op: {
+										...contract.components.schemas.Op,
+										oneOf: contract.components.schemas.Op.oneOf.filter(
+											(v) =>
+												(v.properties.type as { const?: string }).const !==
+												"mark.attention",
+										),
+									},
+								},
+							},
+						}
+					: contract,
+			);
 		const one = /^\/api\/v1\/teams\/([^/]+)\/cases\/([^/]+)$/.exec(
 			url.pathname,
 		);

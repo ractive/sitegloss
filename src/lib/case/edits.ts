@@ -4,6 +4,7 @@
  */
 
 import {
+	type Attention,
 	addedImage,
 	type Case,
 	type CaseComment,
@@ -11,6 +12,7 @@ import {
 	cropImage,
 	cutText,
 	type FindingApp,
+	MAX_ATTENTION_NOTE,
 	MAX_CASE_COMMENT,
 	MAX_CASE_COMMENTS,
 	MAX_COMMENT,
@@ -22,6 +24,7 @@ import {
 	type Mark,
 	type MarkImage,
 	markStatus,
+	mayFlag,
 	type Reopen,
 	type ResolutionKind,
 	type ResolveChoice,
@@ -81,7 +84,8 @@ export function withResolution(
 					? (a.resolution?.verified ?? { at: now })
 					: undefined;
 			return {
-				...a,
+				// Settled: its flag is answered (DEC-087).
+				...unflagged(a),
 				resolution: {
 					kind: change.kind,
 					...(note ? { note } : {}),
@@ -123,7 +127,10 @@ export function withChoice(
 			(a) => {
 				const { note: _n, verified: _v, ...kept } = r;
 				return {
-					...a,
+					// Verified now: its flag is answered; a note changed is no settle (DEC-087).
+					...(verified !== undefined && r.verified === undefined
+						? unflagged(a)
+						: a),
 					resolution: {
 						...kept,
 						...(text ? { note: text } : {}),
@@ -159,7 +166,8 @@ export function withVerified(
 					`Mark ${a.number} is ${STATUS_LABEL[markStatus(a)].toLowerCase()}: only a fixed mark can be verified.`,
 				);
 			return {
-				...a,
+				// Verified: its flag is answered (DEC-087).
+				...unflagged(a),
 				resolution: { ...r, verified: { at: now, ...(app ? { app } : {}) } },
 			};
 		},
@@ -228,6 +236,52 @@ function openedBy(c: Case, next: Case): Case {
 	const { closed: _c, ...open } = next;
 	return open;
 }
+
+/** `a` without its "needs attention" flag (DEC-087). */
+function unflagged(a: Mark): Mark {
+	if (a.attention === undefined) return a;
+	const { attention: _f, ...rest } = a;
+	return rest;
+}
+
+/**
+ * The case with the mark flagged as needing a person's attention, with
+ * `note` why (`on`), or its flag cleared (DEC-087, the server's DEC-058).
+ * Only an open mark or one fixed (to verify) of an open case is flagged:
+ * else a `CaseError` that says so; a flag is cleared on any mark. Flagging a
+ * flagged mark again replaces who, when and the note; clearing a mark that
+ * is not flagged changes nothing.
+ */
+export function withAttention(
+	c: Case,
+	markId: string,
+	change: { on: boolean; note?: string; app?: FindingApp },
+	now: string,
+): Case {
+	const a = c.marks.find((x) => x.id === markId);
+	if (a === undefined) throw new CaseError("The mark no longer exists.");
+	if (!change.on)
+		return a.attention === undefined ? c : changed(c, markId, unflagged, now);
+	if (c.closed !== undefined)
+		throw new CaseError(
+			"The case is closed: a mark in it cannot be flagged. Open the case again first.",
+		);
+	if (!mayFlag(c, a))
+		throw new CaseError(
+			`Mark ${a.number} is already resolved (${STATUS_LABEL[markStatus(a)].toLowerCase()}): reopen it first, or ask in a comment.`,
+		);
+	const note = cutText(change.note?.trim() ?? "", MAX_ATTENTION_NOTE);
+	const attention: Attention = {
+		at: now,
+		...(change.app ? { app: change.app } : {}),
+		...(note ? { note } : {}),
+	};
+	return changed(c, markId, (x) => ({ ...x, attention }), now);
+}
+
+/** How many marks of `c` are flagged as needing attention (DEC-087). */
+export const flaggedCount = (c: Pick<Case, "marks">): number =>
+	c.marks.filter((a) => a.attention !== undefined).length;
 
 export function withComment(
 	c: Case,
@@ -732,7 +786,13 @@ export function withClosed(
 	const { closed: _c, ...rest } = c;
 	return changedBy(
 		closed
-			? { ...rest, closed: { at: now, ...(app === undefined ? {} : { app }) } }
+			? {
+					...rest,
+					// Filed away, nothing waits on it: its marks' flags go, and
+					// stay gone when it is opened again (DEC-087).
+					marks: rest.marks.map(unflagged),
+					closed: { at: now, ...(app === undefined ? {} : { app }) },
+				}
 			: rest,
 		now,
 		app,

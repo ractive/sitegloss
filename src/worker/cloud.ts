@@ -43,6 +43,8 @@ import {
 	KEYS,
 	membersOf,
 	readAccount,
+	serverOpsKnown,
+	serverTakes,
 	teamOf,
 } from "../lib/cloud/book.ts";
 import { CloudSync } from "../lib/cloud/engine.ts";
@@ -260,6 +262,9 @@ export class Cloud {
 			team: team.name,
 			members: membersOf(await kv.get(KEYS.members), team.id),
 			mayAssign: (team.permissions ?? []).includes("case:update"),
+			mayFlag: (team.permissions ?? []).includes("comment:create"),
+			flags: serverTakes(await kv.get(KEYS.ops), "mark.attention"),
+			flagsKnown: serverOpsKnown(await kv.get(KEYS.ops)),
 			synced: (caseId) => {
 				const mode = modes?.[caseId];
 				return mode === undefined || mode === "synced";

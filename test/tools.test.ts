@@ -1649,7 +1649,7 @@ describe("tools", () => {
 			).toBeGreaterThan(report);
 			expect(INSTRUCTIONS).toContain("gets wontfix with the reason");
 			expect(INSTRUCTIONS).toContain(
-				"ask in a comment on that mark and tell the user",
+				"ask in a comment on that mark and flag it with set_mark_attention",
 			);
 		});
 	});
@@ -1844,6 +1844,7 @@ describe("tools", () => {
 			"add_mark",
 			"set_summary",
 			"set_mark_status",
+			"set_mark_attention",
 			"list_comments",
 			"add_comment",
 			"edit_comment",
@@ -2347,6 +2348,7 @@ describe("through a relay", () => {
 				"load_case",
 				"open_case",
 				"set_case_status",
+				"set_mark_attention",
 				"set_mark_status",
 				"set_summary",
 			]);
@@ -2812,5 +2814,182 @@ describe("where a mark was made, and open_case (DEC-050)", () => {
 			"Case: “Button contrast” (www.example.com and 1 more page, 2 marks).",
 			"Page: http://localhost:3000/search?q=boots",
 		]);
+	});
+});
+
+describe("set_mark_attention and the flag in the reads (DEC-087)", () => {
+	const flag = (input: Record<string, unknown>, client?: ToolCallClient) =>
+		call("set_mark_attention", { caseId: "c_1", ...input }, undefined, client);
+	const team = (more: Partial<HandOver> = {}): HandOver => ({
+		me: "u_tess",
+		team: "Web",
+		members: undefined,
+		mayAssign: true,
+		mayFlag: true,
+		flags: true,
+		synced: () => true,
+		...more,
+	});
+
+	test("flags and clears a mark, records the app, and the reads name it as the server's do", async () => {
+		await seed();
+		expect(
+			textOf(await flag({ mark: 2, on: true, note: " Which button? " })),
+		).toBe(
+			'Mark 2 is flagged as needing attention, note: "Which button?". Ask the question in a comment on it (add_comment with mark 2) if you have not, and tell the user.',
+		);
+		const stored = (await store.getCase("c_1"))?.marks[1]?.attention;
+		expect(stored).toMatchObject({
+			note: "Which button?",
+			app: { host: "claude.ai" },
+		});
+		expect(changed).toEqual(["c_1"]);
+		const read = textOf(await call("get_case", { caseId: "c_1" }));
+		expect(read).toContain(" Needing attention: #2.");
+		expect(read).toContain(
+			'#2 open p1 box · needs attention "Which button?" · ',
+		);
+		expect(
+			textOf(await call("get_mark", { caseId: "c_1", mark: 2 })),
+		).toContain(
+			`Needs attention: flagged by Claude at ${stored?.at}, note: "Which button?". Answer it in a comment on the mark; set_mark_attention with on: false clears the flag.`,
+		);
+		expect(textOf(await flag({ mark: 2, on: false }))).toBe(
+			"Mark 2's flag is cleared.",
+		);
+		expect(textOf(await flag({ mark: 2, on: false }))).toBe(
+			"Mark 2 is not flagged: nothing to clear.",
+		);
+		expect(textOf(await call("get_case", { caseId: "c_1" }))).not.toContain(
+			"Needing attention",
+		);
+	});
+
+	test("refused as the server refuses: a settled mark, a closed case, a team's server without the flag, a call from no known app", async () => {
+		await seed();
+		await call("set_mark_status", {
+			caseId: "c_1",
+			mark: 1,
+			status: "wontfix",
+		});
+		await expect(flag({ mark: 1, on: true })).rejects.toThrow(
+			"Mark 1 is already resolved: reopen it first, or ask in a comment.",
+		);
+		await call("set_case_status", { caseId: "c_1", status: "closed" });
+		await expect(flag({ mark: 2, on: true })).rejects.toThrow(
+			"The case is closed",
+		);
+		await call("set_case_status", { caseId: "c_1", status: "open" });
+		build({ handOver: async () => team({ flags: false }) });
+		await expect(flag({ mark: 2, on: true })).rejects.toThrow(
+			"The team's server does not take this flag yet",
+		);
+		// The question says so before the user answers.
+		expect(
+			await ask(
+				"set_mark_attention",
+				{ caseId: "c_1", mark: 2, on: true },
+				CLAUDE,
+				{ handOver: async () => team({ flags: false }) },
+			),
+		).toContain(
+			"Sitegloss will refuse this whatever you answer: The team's server does not take this flag yet (it runs an older version): ask in a comment on mark 2 instead, and tell the user.",
+		);
+		build({ handOver: async () => team() });
+		expect(
+			await ask(
+				"set_mark_attention",
+				{ caseId: "c_1", mark: 2, on: true, note: "Why?" },
+				CLAUDE,
+				{ handOver: async () => team(), team: async () => "Web" },
+			),
+		).toEqual([
+			expect.stringContaining("Case: "),
+			"Mark 2: “Comment 2”, now open.",
+			"Flag it as needing attention, note: “Why?”.",
+			"It syncs with the team “Web”: its members see it.",
+		]);
+		await expect(
+			flag({ mark: 2, on: true }, { kind: "webmcp" } as ToolCallClient),
+		).rejects.toThrow("Only an AI app connected through Sitegloss's relay");
+	});
+
+	test("where the flag is not offered on a team's case, each reason in words; a flag set here and not sent is cleared all the same", async () => {
+		await seed();
+		const refused = (more: Partial<HandOver>) => {
+			build({ handOver: async () => team(more) });
+			return flag({ mark: 2, on: true });
+		};
+		await expect(refused({ mayFlag: false })).rejects.toThrow(
+			'The user\'s role in "Web" does not allow comments, and so no flag.',
+		);
+		await expect(refused({ flags: false, flagsKnown: false })).rejects.toThrow(
+			"Sitegloss could not ask the team's server yet whether it takes this flag",
+		);
+		// Flagged here, before the server took flags: cleared whatever the gate says.
+		build();
+		await flag({ mark: 2, on: true, note: "Mine" });
+		build({ handOver: async () => team({ flags: false }) });
+		expect(textOf(await flag({ mark: 2, on: false }))).toBe(
+			"Mark 2's flag is cleared.",
+		);
+		// A flag the server stamped is not cleared where it is not offered.
+		await store.updateCase("c_1", (c) => ({
+			value: {
+				...(c as Case),
+				marks: (c as Case).marks.map((a) =>
+					a.number === 2
+						? {
+								...a,
+								attention: { at: "t", user: { id: "u_dana", name: "Dana" } },
+							}
+						: a,
+				),
+			},
+		}));
+		await expect(flag({ mark: 2, on: false })).rejects.toThrow(
+			"The team's server does not take this flag yet",
+		);
+	});
+
+	test("a flag whose account is gone reads as the server's sentence, never as the user's", async () => {
+		await seed();
+		await store.updateCase("c_1", (c) => ({
+			value: {
+				...(c as Case),
+				marks: (c as Case).marks.map((a) =>
+					a.number === 2
+						? {
+								...a,
+								attention: {
+									at: "2026-11-20T09:00:00Z",
+									userGone: true as const,
+								},
+							}
+						: a,
+				),
+			},
+		}));
+		expect(
+			textOf(await call("get_mark", { caseId: "c_1", mark: 2 })),
+		).toContain(
+			"Needs attention: flagged by someone no longer on Sitegloss at 2026-11-20T09:00:00Z, no note.",
+		);
+	});
+
+	test("load_case tells the page the panel's offer: none where the role may not comment", async () => {
+		await seed();
+		build({ handOver: async () => team({ mayFlag: false }) });
+		tab.sent = [];
+		await call("load_case", { caseId: "c_1" });
+		expect(tab.sent.find((r) => r.type === "case:load")).toMatchObject({
+			flags: false,
+		});
+		build({ handOver: async () => team() });
+		tab.sent = [];
+		await call("load_case", { caseId: "c_1" });
+		expect(tab.sent.find((r) => r.type === "case:load")).toMatchObject({
+			flags: true,
+		});
 	});
 });

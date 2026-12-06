@@ -9,13 +9,11 @@ import {
 	type Case,
 	type CasePage,
 	casePages,
-	GROUP_OF,
 	type Mark,
-	markStatus,
 	pageInFront,
 	pageKey,
-	type StatusGroup,
 } from "../lib/case.ts";
+import { inGroup, type MarkGroup } from "./attention.ts";
 
 /** "here": the page in front, whichever it is; else a page of the case, by `pageKey`. */
 export type PageChoice = "here" | { page: string };
@@ -117,8 +115,8 @@ export function statusLeft(
 	c: Case,
 	chosen: ChosenPage | undefined,
 	tabUrl: string | undefined,
-	group: StatusGroup,
+	group: MarkGroup,
 ): boolean {
 	const { shows } = pageFilter(c, chosen, tabUrl);
-	return c.marks.some((a) => shows(a) && GROUP_OF[markStatus(a)] === group);
+	return c.marks.some((a) => shows(a) && inGroup(a, group));
 }
