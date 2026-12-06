@@ -950,11 +950,13 @@ export interface Case {
 		to: UserRef | null;
 		at: string;
 		/**
-		 * Made while the case had marks and none open (DEC-089): the server
-		 * takes it as an assignment to verify, as it stands when the
-		 * assignment goes (it goes before the marks changed here since).
+		 * The answer to the hand-back question (DEC-089): whom the case was
+		 * assigned to when the question was asked (the user id, `null`
+		 * nobody). Before it goes, the sync reads the case: assigned at the
+		 * server to anyone else than this or `to` meanwhile, it is dropped
+		 * and said. None: a pick in the Assign menu, which goes as it is.
 		 */
-		toVerify?: true;
+		from?: string | null;
 	};
 	/**
 	 * The server refused the last assignment made here (DEC-071): why, in

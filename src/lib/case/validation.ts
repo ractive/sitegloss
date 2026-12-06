@@ -581,7 +581,12 @@ function assignOf(value: unknown): NonNullable<Case["assign"]> {
 	return {
 		to: person(o["to"], "case.assign.to") ?? null,
 		at: str(o["at"], "case.assign.at", 64),
-		...(o["toVerify"] === true ? { toVerify: true as const } : {}),
+		...(o["from"] === undefined
+			? {}
+			: {
+					from:
+						o["from"] === null ? null : str(o["from"], "case.assign.from", 64),
+				}),
 	};
 }
 

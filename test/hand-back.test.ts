@@ -99,24 +99,44 @@ describe("what an AI app is told: ask the user, assign only on their yes", () =>
 
 describe("an assignment waiting here reads as the server will take it", () => {
 	test("to the reporter with no mark open, from another member: assigned back from them, to verify", () => {
-		// As withAssigned makes it while no mark is open.
 		const c = {
 			...withMarks("fixed"),
 			assignee: DANA,
-			assign: { to: TESS, at: AT, toVerify: true as const },
+			assign: { to: TESS, at: AT },
 		};
 		expect(handOverNow(c)).toMatchObject({
 			assignee: TESS,
 			handedBackFrom: DANA,
 			toVerify: true,
 		});
-		// A mark open again here before it went: it goes after that mark,
-		// so the server takes it as an assignment with marks open.
+		// A mark open again here before it went: the assignment goes after
+		// that mark, so the server takes it with a mark open.
 		const again = {
 			...c,
 			marks: c.marks.map(({ resolution: _r, ...a }) => a),
 		};
 		expect(handOverNow(again)).toMatchObject({
+			handedBackFrom: null,
+			toVerify: false,
+		});
+	});
+
+	test("the server's other conditions: not from someone assigned to verify, nor gone, nor in a closed case", () => {
+		const c = {
+			...withMarks("fixed"),
+			assignee: DANA,
+			assign: { to: TESS, at: AT },
+		};
+		// Dana was given it to verify, not to fix it: nobody is remembered.
+		expect(
+			handOverNow({ ...c, assignedBy: { at: AT, user: TESS, toVerify: true } })
+				.handedBackFrom,
+		).toBeNull();
+		// Dana left the team.
+		expect(handOverNow(c, [TESS, PAT]).handedBackFrom).toBeNull();
+		expect(handOverNow(c, [TESS, DANA]).handedBackFrom).toEqual(DANA);
+		// A closed case is not "no mark open" to the server: not to verify.
+		expect(handOverNow({ ...c, closed: { at: AT } })).toMatchObject({
 			handedBackFrom: null,
 			toVerify: false,
 		});

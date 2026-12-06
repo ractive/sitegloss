@@ -1427,7 +1427,9 @@ async function answerQuestion(
 	const saved = await changeThread(caseId, (c, now) => {
 		const found = answerOf(c, answer);
 		moved = found.kind === "moved" ? found : undefined;
-		return found.kind === "assign" ? withAssigned(c, answer.to, now) : c;
+		return found.kind === "assign"
+			? withAssigned(c, answer.to, now, undefined, answer.from)
+			: c;
 	});
 	if (saved && moved !== undefined)
 		hint(movedText(moved.to, state.cloud.account?.userId));

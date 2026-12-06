@@ -190,14 +190,20 @@ export const openedOf = (
 /**
  * The hand-over of `c` as this browser shows it (DEC-089): the server's
  * records, or, while an assignment made here waits to be sent, what the
- * server makes of it by its rule: assigned while the case had marks and
- * none open (`assign.toVerify`, and none open now: it is sent after the
- * marks), it is to verify; to its reporter from another
- * member then, the server remembers whom it was assigned back from; any
- * other assignment forgets that, and the same person again keeps it.
- * `assignee` undefined: not known (`handOverKnown`).
+ * server makes of it by its rule (`case.patch` in sitegloss.dev's
+ * `apps/app/src/server/store/case-ops.ts`). The assignment goes after the
+ * marks' changes here (`deriveOps`), so the server takes it with the marks
+ * as they are here: with marks and none open in an open case, it is to
+ * verify; to its reporter then, from another member who still is one and
+ * was not assigned to verify, the server remembers whom it was assigned
+ * back from; any other assignment forgets that, and the same person again
+ * keeps it. `members`: the team's, as last listed (none: not known, taken
+ * as members). `assignee` undefined: not known (`handOverKnown`).
  */
-export function handOverNow(c: Case): {
+export function handOverNow(
+	c: Case,
+	members?: readonly { id: string }[],
+): {
 	assignee: UserRef | null | undefined;
 	handedBackFrom: UserRef | null;
 	assignedBy: AssignedBy | undefined;
@@ -220,11 +226,9 @@ export function handOverNow(c: Case): {
 			assignedBy: c.assignedBy,
 			toVerify: c.assignedBy?.toVerify === true,
 		};
-	// Made while no mark was open, it goes after the marks changed here
-	// (deriveOps): the server takes it with none open if none is open now.
-	// Made with marks open, it goes before them: with marks open.
+	// The server's `settledNow`: marks, none open, and not closed.
 	const noneOpen =
-		c.assign.toVerify === true &&
+		c.closed === undefined &&
 		c.marks.length > 0 &&
 		c.marks.every((a) => markStatus(a) !== "open");
 	const back =
@@ -233,7 +237,9 @@ export function handOverNow(c: Case): {
 		c.createdBy !== undefined &&
 		to.id === c.createdBy.id &&
 		was !== null &&
-		was.id !== to.id;
+		was.id !== to.id &&
+		c.assignedBy?.toVerify !== true &&
+		(members === undefined || members.some((m) => m.id === was.id));
 	return {
 		assignee: to,
 		handedBackFrom: back ? was : null,
@@ -253,7 +259,7 @@ export function questionOf(
 	reporterHere: boolean,
 	members?: readonly { id: string }[],
 ): HandBackQuestion | null {
-	const now = handOverNow(c);
+	const now = handOverNow(c, members);
 	if (now.assignee === undefined) return null;
 	const back =
 		now.handedBackFrom !== null &&

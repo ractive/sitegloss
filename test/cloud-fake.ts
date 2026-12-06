@@ -646,16 +646,20 @@ export class FakeServer {
 						// Marks, and none open: assigned to verify (DEC-059).
 						const noneOpen =
 							!this.beforeHandBack &&
+							v.closed === null &&
 							marks.length > 0 &&
 							marks.every((m) => m.status !== "open");
-						// To its reporter from another member: remembered.
+						// To its reporter from another member who still is one and
+						// was assigned to fix it, not to verify it: remembered.
 						const back =
 							noneOpen &&
 							to !== null &&
 							to.id === v.createdBy?.id &&
 							v.assignee !== undefined &&
 							v.assignee !== null &&
-							v.assignee.id !== to.id
+							v.assignee.id !== to.id &&
+							v.assignedBy?.toVerify !== true &&
+							this.members.has(v.assignee.id)
 								? v.assignee
 								: undefined;
 						v =

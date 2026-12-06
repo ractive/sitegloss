@@ -749,11 +749,10 @@ export function deriveOps(
 				assignee,
 				...via,
 			};
-			// Made while no mark was open here (DEC-089): it goes after the
-			// marks, so that the server, too, takes it with none open (to
-			// verify, and whom it was assigned back from). Otherwise first.
-			if (c.assign?.toVerify === true) afterMarks = op;
-			else ops.push(op);
+			// After the marks' and the comments' changes, before a close
+			// (DEC-089): the server takes it with the marks as the person saw
+			// them (to verify or to fix, and whom it was assigned back from).
+			afterMarks = op;
 		}
 		// Open again before any mark goes (a mark sent first would open it
 		// at the server by itself, and the reopen would be a duplicate).

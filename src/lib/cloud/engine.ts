@@ -26,6 +26,7 @@ import {
 	MAX_CASE_COMMENTS,
 	type Rect,
 	newId as randomId,
+	type UserRef,
 	validateCase,
 } from "../case.ts";
 import { debugLog } from "../debug.ts";
@@ -1225,9 +1226,33 @@ export class CloudSync {
 		const queue = (await this.#deps.kv.get(KEYS.queue)) as Queue | undefined;
 		if (queue === undefined) return;
 		const book = await this.#books.get(queue.caseId);
-		if (queue.teamId === team.id && book !== undefined && queue.ops.length > 0)
-			await this.#send(api, team, book, queue.ops);
-		else await this.#deps.kv.remove(KEYS.queue);
+		if (
+			queue.teamId === team.id &&
+			book !== undefined &&
+			queue.ops.length > 0
+		) {
+			let ops = queue.ops;
+			// The hand-back question's answer, written down before the server
+			// could be reached: it, too, goes only while nobody assigned the
+			// case meanwhile (DEC-089).
+			const c = await this.#deps.store.getCase(queue.caseId);
+			const answer = ops.find(
+				(op) =>
+					op.type === "case.patch" &&
+					op.assignee !== undefined &&
+					c?.assign?.from !== undefined &&
+					op.assignee === (c.assign.to?.id ?? null),
+			);
+			if (c !== undefined && answer !== undefined) {
+				const moved = await this.#assignedMeanwhile(api, team, c, book);
+				if (moved !== undefined) {
+					ops = ops.filter((op) => op !== answer);
+					await this.#answerDropped(c, moved);
+				}
+			}
+			if (ops.length > 0) await this.#send(api, team, book, ops);
+			else await this.#deps.kv.remove(KEYS.queue);
+		} else await this.#deps.kv.remove(KEYS.queue);
 	}
 
 	/**
@@ -1818,6 +1843,19 @@ export class CloudSync {
 			sending = sending.filter((op) => !outrun.has(op));
 			flagsWaiting += outrun.size;
 		}
+		// The hand-back question's answer goes only while the server still
+		// has the case with whom it was asked about, or with whom it names
+		// (DEC-089): someone's assignment meanwhile stands, and is said.
+		const answer = sending.find(
+			(op) => op.type === "case.patch" && op.assignee !== undefined,
+		);
+		if (answer !== undefined && c.assign?.from !== undefined) {
+			const moved = await this.#assignedMeanwhile(api, team, c, book);
+			if (moved !== undefined) {
+				sending = sending.filter((op) => op !== answer);
+				await this.#answerDropped(c, moved);
+			}
+		}
 		if (sending.length === 0) {
 			if (ops.length === 0 && missing.length === 0 && flagsWaiting === 0) {
 				book.cleanAt = c.updatedAt;
@@ -1913,6 +1951,83 @@ export class CloudSync {
 				);
 			}),
 		);
+	}
+
+	/**
+	 * Whom the server has case `c` assigned to now, where that is neither
+	 * whom the hand-back question was asked about (`assign.from`) nor whom
+	 * the answer names (DEC-089); undefined: the answer may go. Read from
+	 * the server now (the run's first sends come before its fetch); where
+	 * that read fails, the book's copy of the server's case says it.
+	 */
+	async #assignedMeanwhile(
+		api: Api,
+		team: Team,
+		c: Case,
+		book: CaseBook,
+	): Promise<UserRef | null | undefined> {
+		const assign = c.assign;
+		if (assign?.from === undefined) return undefined;
+		let now: UserRef | null | undefined;
+		try {
+			const there = await api.getCase(team.id, c.id);
+			if (there?.assignee !== undefined)
+				now =
+					there.assignee === null
+						? null
+						: { id: there.assignee.id, name: there.assignee.name };
+		} catch (error) {
+			if (!(error instanceof ApiFailure)) throw error;
+		}
+		if (now === undefined) {
+			const id = book.shadow?.assignee;
+			if (id === undefined) return undefined;
+			const members = membersOf(await this.#deps.kv.get(KEYS.members), team.id);
+			now =
+				id === null
+					? null
+					: {
+							id,
+							name: members?.find((m) => m.id === id)?.name ?? "someone else",
+						};
+		}
+		const id = now?.id ?? null;
+		return id === assign.from || id === (assign.to?.id ?? null)
+			? undefined
+			: now;
+	}
+
+	/**
+	 * The hand-back question's answer, dropped because someone assigned the
+	 * case meanwhile (DEC-089): it goes here too, and is said once among the
+	 * status's notes. Only while the case still asks for that very answer.
+	 */
+	async #answerDropped(c: Case, to: UserRef | null): Promise<void> {
+		const at = c.assign?.at;
+		let dropped = false;
+		try {
+			this.#stored++;
+			await this.#deps.store.updateCase(c.id, (current) => {
+				if (current === undefined || current.assign?.at !== at) throw NOTHING;
+				const { assign: _a, ...rest } = current;
+				dropped = true;
+				return {
+					value: validateCase({
+						...rest,
+						updatedAt: this.#now().toISOString(),
+					}),
+				};
+			});
+		} catch (error) {
+			if (error !== NOTHING) throw error;
+		}
+		if (!dropped) return;
+		this.#notes.push({
+			caseId: c.id,
+			title: c.title,
+			text: `The case was assigned to ${to === null ? "nobody" : to.id === this.#me ? "you" : to.name} meanwhile.`,
+		});
+		this.#deps.onChange?.([c.id]);
 	}
 
 	/** Operations in requests the server takes: not too many, not too large. */
@@ -2196,6 +2311,10 @@ export class CloudSync {
 		const shadow = (await this.#books.get(caseId))?.shadow;
 		if (shadow === undefined || !("assignee" in shadow)) return;
 		const user = (await this.account())?.user;
+		const members = membersOf(
+			await this.#deps.kv.get(KEYS.members),
+			(await this.account())?.teamId,
+		);
 		let dropped = false;
 		try {
 			this.#stored++;
@@ -2209,7 +2328,7 @@ export class CloudSync {
 					throw NOTHING;
 				const { assign: _a, assignedBy, handedBackFrom: _h, ...rest } = current;
 				const same = (current.assignee?.id ?? null) === shadow.assignee;
-				const after = handOverNow(current);
+				const after = handOverNow(current, members);
 				const stamp = same
 					? assignedBy
 					: assign.to === null

@@ -5594,23 +5594,35 @@ stays exactly as it was (DEC-071) where it has not.
   also beside Start verifying; the others stay quiet.
 - **The button** is an ordinary assignment by the person (`withAssigned` through the sync,
   as the menu's); offline it waits as every change does, and the block says so. Pressed,
-  it is decided again on the case as it is (`answerOf`): given to that person already (a
-  second press) changes nothing; assigned to someone else since the question was drawn
-  changes nothing and says "The case was assigned to Pat Product meanwhile, so nothing was
-  changed." under the case's buttons. The focus goes on to what the step offers next
-  (Start verifying, Close case), else to the block, whose live sentence says where the
-  case went; never to the menu.
+  it is decided again on the case as this browser has it (`answerOf`): given to that
+  person already (a second press) changes nothing; assigned to someone else since the
+  question was drawn changes nothing and says "The case was assigned to Pat Product
+  meanwhile, so nothing was changed." under the case's buttons. The press also remembers
+  whom the case was assigned to when the question was asked (`Case.assign.from`). Before
+  the assignment is sent (from the run's push, or from the offline queue it was written
+  to), the sync reads the case from the server (`#assignedMeanwhile`; where that read
+  fails, the book's copy of the server's case); if its assignee is neither that person nor
+  the one the button names, the assignment is dropped here and the status says once, with
+  the case's title, "The case was assigned to Pat Product meanwhile." The server's
+  assignment stands. A pick in the Assign menu has no `from` and stays last-writer-wins,
+  as before. The focus goes on to what the step offers next (Start verifying, Close
+  case), else to the block, whose live sentence says where the case went; never to the
+  menu. The button is the row's primary one, filled (`strong`).
 - **The records** (`Case.handedBackFrom`, `AssignedBy` with `auto` and `toVerify`): the
   server's, read from it (`handOverIn`), kept, exported and imported with the other
   hand-over records (DEC-071), never sent: an edit sends what it names, and the assignee
-  only from `Case.assign`. An assignment made here records whether no mark was open
-  (`assign.toVerify`); such an assignment is sent after the marks' changes, so that the
-  server takes it with none open as the person saw it; any other is sent first, as
-  before. Until the server's copy comes back, the panel and the tools read it as the
-  server will take it (`handOverNow`): to the reporter with none open, from another
-  member, it remembers whom it was assigned back from; any other assignment forgets
-  that. Taken by the server, the case keeps that reading with a stamp of the person until
-  the next fetch.
+  only from `Case.assign`. Every assignment made here is sent after the case's mark and
+  comment operations and before a `case.close` (DEC-071 sent it first; nothing there or
+  in the code needed that: it is its own operation, so a refusal holds back nothing
+  either way). So the server takes it with the marks as the person saw them: a reopen
+  or a new open mark sent in the same run makes it an assignment to fix, the last fix
+  sent with it one to verify. Until the server's copy comes back, the panel and the tools
+  read it as the server will take it (`handOverNow`, the server's `case.patch` in
+  `case-ops.ts`): with marks, none open, in an open case, it is to verify; to the
+  reporter then, from another member who still is one and was not assigned to verify,
+  it remembers whom it was assigned back from; any other assignment forgets that, the
+  same person again keeps it. Taken by the server, the case keeps that reading with a
+  stamp of the person until the next fetch. The fake server keeps the same conditions.
 - **The upgrade**: the shadow records `handedBackFrom` (`null` for none) whenever the server
   tells the hand-over. A book without it was last given its case by a build that read
   past the new fields; where the gate is on, `#readHandOverOnce` reads each such case
@@ -5628,8 +5640,10 @@ stays exactly as it was (DEC-071) where it has not.
   yes.") after "Not closed."; `set_mark_status` answers with the question where the
   server's does (no mark open any more, or a mark reopened in a case its reporter has
   back), else as before; `add_mark` adds it where the new mark raised it; `list_cases`'
-  `mine` is "assigned to me"; `assign_case`'s description and the instructions tell the
-  AI app to ask the user and assign only on their yes. The extension has no
+  `mine` is "assigned to me" with the model, the old rule without; the instructions say
+  both ("assigned to them; on an older team server, where it is their turn", and "Assign
+  a case only on the user's yes.", within the instructions' 2,500 characters); `assign_case`'s description and the instructions tell the AI app to ask
+  the user and assign only on their yes. The extension has no
   `delete_mark`, so nothing there.
 - **Cases in no team** have no assignee: nothing of this applies to them.
 - **An older server** (production until it takes the change): no gate, so "My cases",
@@ -5646,7 +5660,11 @@ stays exactly as it was (DEC-071) where it has not.
   the server has that assignee, so nothing is sent); a notice after a change in the panel
   as the web app's toast (the next step's sentence is the panel's place for it); an
   end-to-end test (the rule is unit tests, the sync is tested on the fake server, which
-  now keeps the server's model and can be a server from before it). Known: an assignment
-  made with no mark open and a mark reopened here before it went is sent after the reopen,
-  so the server takes it with a mark open (not to verify, nothing remembered); the panel
-  reads it so too.
+  now keeps the server's model and can be a server from before it). Known: an offline
+  queue (`KEYS.queue`) written by 0.4.0 replays as it was written, with an assignment
+  ahead of the marks' changes: a hand-back made with the last fix waiting is then taken
+  with a mark open (no `toVerify`, nobody remembered); a one-off at the upgrade. Until
+  the server's document is read after the update (the first run reads it at once, but a
+  worker started just after a sync looks again only up to five minutes later, and a
+  failed read is not asked again for ten minutes), the panel shows the old model: "My
+  cases" and the sentences of DEC-071, no question. Nothing of the case is harmed.

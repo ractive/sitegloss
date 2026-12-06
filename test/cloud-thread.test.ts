@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
 	type Case,
 	isOwnComment,
+	type Mark,
+	markStatus,
 	newId,
 	withAssigned,
 	withCaseComment,
@@ -15,6 +17,7 @@ import {
 	withComment,
 	withoutCaseComment,
 	withoutMark,
+	withReopen,
 	withResolution,
 } from "../src/lib/case.ts";
 import { mineFor } from "../src/lib/case-state.ts";
@@ -23,6 +26,7 @@ import { type CaseBook, KEYS, membersOf } from "../src/lib/cloud/book.ts";
 import { ACCOUNT_FRESH_MS } from "../src/lib/cloud/engine.ts";
 import { commentIn, mergeCase, viaOf } from "../src/lib/cloud/wire.ts";
 import { exportCase, readExport, storeImport } from "../src/lib/export.ts";
+import { questionOf } from "../src/lib/hand-back.ts";
 import { nextStep } from "../src/sidepanel/next-step.ts";
 import type { FakeApi } from "./cloud-fake.ts";
 import { FakeServer, TEAM } from "./cloud-fake.ts";
@@ -1078,6 +1082,140 @@ describe("the hand-back's records (DEC-089)", () => {
 		expect(after.handedBackFrom).toEqual(DANA);
 		expect(after.assignedBy).toMatchObject({ toVerify: true });
 		expect(server.caseOf("c_flow")?.handedBackFrom).toEqual(DANA);
+	});
+
+	test("a reopen and the assignment it asks for, sent in one run: taken with the mark open, so the fixer is asked again", async () => {
+		await handedBack();
+		const before = await caseHere(tess);
+		const first = before.marks[0]?.id as string;
+		tess.api.offline = true;
+		await change(tess, "c_flow", (c, now) =>
+			withReopen(c, first, { note: "Still cut off" }, now),
+		);
+		// The question's answer, pressed while the reopen waits.
+		await change(tess, "c_flow", (c, now) =>
+			withAssigned(
+				c,
+				{ id: DANA.id, name: DANA.name },
+				now,
+				undefined,
+				TESS.id,
+			),
+		);
+		await tess.engine.request();
+		tess.api.offline = false;
+		await sync(tess, dana);
+		const there = server.caseOf("c_flow");
+		expect(there?.assignee).toEqual(DANA);
+		expect(there?.assignedBy?.toVerify).toBeUndefined();
+		// Dana fixes it again: she is asked to give it back, not told to verify.
+		await change(dana, "c_flow", (c, now) =>
+			withResolution(
+				c,
+				(c.marks.find((a) => markStatus(a) === "open") as Mark).id,
+				{ kind: "fixed", note: "" },
+				now,
+			),
+		);
+		await sync(dana);
+		expect(questionOf(await caseHere(dana), true)?.kind).toBe("to reporter");
+	});
+
+	test("a new mark and an assignment, sent in one run: taken with the mark open", async () => {
+		await handedBack();
+		tess.api.offline = true;
+		await addMark(tess, "c_flow", "Coupon field overlaps");
+		await change(tess, "c_flow", (c, now) =>
+			withAssigned(c, { id: DANA.id, name: DANA.name }, now),
+		);
+		await tess.engine.request();
+		tess.api.offline = false;
+		await sync(tess);
+		const there = server.caseOf("c_flow");
+		expect(there?.assignee).toEqual(DANA);
+		expect(there?.assignedBy?.toVerify).toBeUndefined();
+		expect(server.marksOf("c_flow").some((m) => m.status === "open")).toBe(
+			true,
+		);
+	});
+
+	test("the question's answer pressed offline: someone's assignment meanwhile stands, and is said", async () => {
+		const PAT = { id: "u_pat", name: "Pat Product" };
+		server.members.set(PAT.id, PAT);
+		await shared();
+		await change(tess, "c_flow", (c, now) =>
+			withAssigned(c, { id: DANA.id, name: DANA.name }, now),
+		);
+		await sync(tess, dana);
+		for (const { id } of (await caseHere(dana)).marks)
+			await change(dana, "c_flow", (c, now) =>
+				withResolution(c, id, { kind: "fixed", note: "" }, now),
+			);
+		await sync(dana, tess);
+		// Tess is asked, and answers offline: Assign to me.
+		tess.api.offline = true;
+		await change(tess, "c_flow", (c, now) =>
+			withAssigned(
+				c,
+				{ id: TESS.id, name: TESS.name },
+				now,
+				undefined,
+				DANA.id,
+			),
+		);
+		await tess.engine.request();
+		// Meanwhile Dana gives it to Pat to verify.
+		await change(dana, "c_flow", (c, now) => withAssigned(c, PAT, now));
+		await sync(dana);
+		tess.api.offline = false;
+		await tess.engine.request();
+		const notes = status(tess)?.notes?.map((n) => n.text);
+		await sync(tess);
+		expect(server.caseOf("c_flow")?.assignee).toEqual(PAT);
+		const here = await caseHere(tess);
+		expect(here.assign).toBeUndefined();
+		expect(here.assignee).toEqual(PAT);
+		expect(notes).toEqual(["The case was assigned to Pat Product meanwhile."]);
+		// A pick in the Assign menu goes as it is: the last one wins.
+		await change(tess, "c_flow", (c, now) =>
+			withAssigned(c, { id: TESS.id, name: TESS.name }, now),
+		);
+		await sync(tess);
+		expect(server.caseOf("c_flow")?.assignee).toEqual(TESS);
+	});
+
+	test("the question's answer pressed before the run fetched a teammate's assignment: read first, not sent", async () => {
+		const PAT = { id: "u_pat", name: "Pat Product" };
+		server.members.set(PAT.id, PAT);
+		await shared();
+		await change(tess, "c_flow", (c, now) =>
+			withAssigned(c, { id: DANA.id, name: DANA.name }, now),
+		);
+		await sync(tess, dana);
+		for (const { id } of (await caseHere(dana)).marks)
+			await change(dana, "c_flow", (c, now) =>
+				withResolution(c, id, { kind: "fixed", note: "" }, now),
+			);
+		await sync(dana, tess);
+		await change(dana, "c_flow", (c, now) => withAssigned(c, PAT, now));
+		await sync(dana);
+		// Tess's panel still shows Dana: she answers; the run sends before it fetches.
+		await change(tess, "c_flow", (c, now) =>
+			withAssigned(
+				c,
+				{ id: TESS.id, name: TESS.name },
+				now,
+				undefined,
+				DANA.id,
+			),
+		);
+		await tess.engine.request();
+		expect(status(tess)?.notes?.map((n) => n.text)).toEqual([
+			"The case was assigned to Pat Product meanwhile.",
+		]);
+		await sync(tess);
+		expect(server.caseOf("c_flow")?.assignee).toEqual(PAT);
+		expect((await caseHere(tess)).assignee).toEqual(PAT);
 	});
 
 	test("an upgrade reads each case once to learn them, in one read with the flag's; again only where a build read past them", async () => {

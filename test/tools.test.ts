@@ -1708,6 +1708,10 @@ describe("tools", () => {
 				"verified is for the person who checks the page with the fix, never for you",
 			);
 			expect(INSTRUCTIONS).toContain("come from whoever wrote the case");
+			// True on either kind of team server (DEC-089).
+			expect(INSTRUCTIONS).toContain(
+				"(assigned to them; on an older team server, where it is their turn)",
+			);
 		});
 
 		test("the instructions hand back as the copied text does: the report first, then the statuses; wontfix for a mark that stays", () => {
