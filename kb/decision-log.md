@@ -5453,7 +5453,10 @@ to an AI app.
   no flag set here (`withoutUnflaggable`); `deriveOps` never sends `on: true` for a mark
   `mayFlag` refuses. A flag the server refuses by its rules (`invalid`: the mark was settled or
   the case closed meanwhile, also from a replayed offline queue) is dropped here, while it is
-  still the one sent, and said once among the status's notes ("Mark 1 was resolved meanwhile:
+  still the one sent, and said once among the status's notes. Only a per-operation `invalid`
+  in the server's own answer does that: what the engine makes up itself for a flag (a request
+  refused whole and split, an operation the server gave no answer for) is no such refusal, and
+  the flag waits, unsaid ("Mark 1 was resolved meanwhile:
   its flag was not set."; "The case was closed meanwhile: the flag of mark 1 was not set."); it
   is not held as a refusal that comes back on every run.
 - **The wire** (`wire.ts`). A mark's content carries `attention` (`MarkContent`, the shadow,
@@ -5469,7 +5472,8 @@ to an AI app.
   server's stamp is not the one cleared here), and before a clear goes the engine reads the
   case and leaves out the clears the server's flag outran (`#newerFlags`): someone's later
   question is not dropped unread. A flag sent from here and not read back (stamp not known
-  yet) is this device's own.
+  yet) is this device's own. A clear held for its check (the read failed, or a newer flag
+  outran it) does not make the case idle: the next run looks again and sends it.
 - **The gate** (`serverTakes`, `book.ts`): production ran an older build that refuses a request
   holding an operation it does not know, whole. The engine reads the server's API document,
   `GET /api/v1/openapi.json` (served since the server's first build, without a sign-in), in a
@@ -5479,15 +5483,18 @@ to an AI app.
   known before stays) and not tried again before the same while; until one read worked the
   gate is "not known" (`serverOpsKnown`). Only where the list has `mark.attention` does
   `deriveOps` (`flags`) make the operation. A flag set or cleared while it does not is counted
-  (`flagsWaiting`): the case is not clean, is said to wait in the status, and its idle record
-  carries the gate in its key, so it goes in the first run after the gate opens, with nothing
-  else changed. A request the server refuses with 400 while it holds a `mark.attention` (a
-  server rolled back since the gate was read) makes the engine read the document again at
-  once; if the operation is gone, the rest goes without the flags, which wait. Once the gate is
-  on for a team (and once for this build on a server that has it), each of the team's cases is
-  read whole once (`#readFlagsOnce`, as `#readHandOverOnce` for the hand-over, `KEYS.flagsRead`):
-  a build before read past the flags. A gate that turns off forgets that, so a server that
-  takes the flag again is read again. The permission is the server's: `comment:create`.
+  (`flagsWaiting`): the case is not clean, the status counts it as waiting and says why ("A
+  flag set here waits until the team's server takes it."; Sync now is not offered for it
+  alone), and its idle record carries the gate in its key, so it goes in the first run after
+  the gate opens, with nothing else changed. A request the server refuses with 400 while it
+  holds a `mark.attention` (a server rolled back since the gate was read) makes the engine read
+  the document again, at most once a run; if the operation is gone, or the read fails, the
+  rest goes without the flags, which wait. Once the gate is on for a team (and once for this
+  build on a server that has it), each of the team's cases is read whole once
+  (`#readFlagsOnce`, as `#readHandOverOnce` for the hand-over): 25 a run, each book marked
+  `flagsRead` when its read is asked for, and the team's id kept in `KEYS.flagsRead` once none
+  is left; then never again, also not after another team or a gate that said no for a while
+  (cases changed meanwhile come with the normal sync). A build before read past the flags. The permission is the server's: `comment:create`.
   Considered and not taken: a version (the API has none), the members' list (it says
   assignees, not this), and trying the operation (a refusal would take the rest of the request
   with it).
@@ -5539,4 +5546,6 @@ to an AI app.
   form and filter are unit tests on happy-dom; the sync on the fake server, which keeps the
   server's rules and refuses the operation whole as an older server does). A flag dropped by a
   merge (settled or closed there before this device sent it) goes without a note; only a
-  refusal is said.
+  refusal is said. Known gaps of the clear's check: a clear replayed from the offline queue
+  (`KEYS.queue`) goes without it, and a re-flag that reaches the server between the check's
+  read and the clear's request is still lost; the window is one request.

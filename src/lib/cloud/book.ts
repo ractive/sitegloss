@@ -59,9 +59,9 @@ export const KEYS = {
 	 */
 	ops: "ops",
 	/**
-	 * The team whose cases were read whole once since its server took the
-	 * flag (DEC-087, `#readFlagsOnce`): flags set in the web app before this
-	 * build, or before the server took them, show.
+	 * The teams (their ids) whose cases were each read whole once since their
+	 * server took the flag (DEC-087, `#readFlagsOnce`): flags set in the web
+	 * app before this build, or before the server took them, show.
 	 */
 	flagsRead: "flagsRead",
 } as const;
@@ -351,6 +351,11 @@ export interface CaseBook {
 	 * passed by, with nothing read, hashed or asked, and `texts` is what
 	 * there is to say about it. "Sync now" looks again.
 	 */
+	/**
+	 * Its whole read for the flags was asked for (DEC-087, `#readFlagsOnce`):
+	 * each case of a team once.
+	 */
+	flagsRead?: true;
 	idle?: {
 		at: string;
 		may: string;
@@ -487,6 +492,11 @@ export interface CloudStatus {
 	 * there are none of. Unknown from a build before it.
 	 */
 	waiting?: number;
+	/**
+	 * Of `waiting`, the cases that wait only for the team's server to take a
+	 * flag set or cleared here (DEC-087): Sync now does not help them.
+	 */
+	flagsWaiting?: number;
 	/**
 	 * Of the cases not decided about yet: how many the team already has
 	 * (under the same id), and how many of their marks say something else

@@ -402,6 +402,30 @@ describe("the status line, from the engine's real states (DEC-045)", () => {
 		expect(statusLine(await panelOf(tess, true))).toStartWith("Up to date");
 	});
 
+	test("a flag that waits for the server to take it: said why, and Sync now is not offered for it (DEC-087)", async () => {
+		server.beforeAttention = true;
+		await shared();
+		await change(tess, "c_flow", (c, now) =>
+			withAttention(c, "m2", { on: true, note: "Pale?" }, now),
+		);
+		await sync(tess);
+		expect(status(tess)?.waiting).toBe(1);
+		expect(status(tess)?.flagsWaiting).toBe(1);
+		const panel = await panelOf(tess, true);
+		expect(statusLine(panel)).toBe(
+			"A flag set here waits until the team's server takes it.",
+		);
+		expect(syncNowHelps(panel)).toBe(false);
+		// Another change waits too: both said, and Sync now helps.
+		tess.api.offline = true;
+		await change(tess, "c_flow", (c, now) =>
+			withComment(c, "m1", "Edited offline", now),
+		);
+		await tess.engine.request();
+		tess.api.offline = false;
+		expect(status(tess)?.waiting).toBe(1);
+	});
+
 	test("what is not the team's does not wait: a case kept on this device, one not decided about, one without a mark", async () => {
 		await startCase(tess, "c_old");
 		await addMark(tess, "c_old", "Was here before");
@@ -3427,11 +3451,12 @@ describe("a mark's flag with the team (DEC-087)", () => {
 		for (const m of Object.values(b.shadow?.marks ?? {}))
 			delete (m.content as { attention?: unknown }).attention;
 		delete b.cleanAt;
+		delete b.flagsRead;
 		tess.kv.data.delete(KEYS.ops);
 		tess.kv.data.delete(KEYS.flagsRead);
 		await sync(tess);
 		expect(await flagOf(tess, 2)).toMatchObject({ note: "Pale?", user: DANA });
-		expect(tess.kv.data.get(KEYS.flagsRead)).toBe(TEAM);
+		expect(tess.kv.data.get(KEYS.flagsRead)).toEqual([TEAM]);
 		// Once: a later run reads only the changes.
 		tess.api.calls.length = 0;
 		await sync(tess);
@@ -3500,5 +3525,123 @@ describe("a mark's flag with the team (DEC-087)", () => {
 		await change(tess, "c_flow", (c, now) => withTitle(c, "Cart 3", now));
 		await sync(tess);
 		expect(asked()).toBe(2);
+	});
+
+	test("each of the team's cases is read whole once for the flags, 25 a run, then never again, whatever the gate does", async () => {
+		await signIn(tess);
+		const ids = Array.from(
+			{ length: 30 },
+			(_, i) => `c_${String(i).padStart(2, "0")}`,
+		);
+		for (const id of ids) {
+			await startCase(tess, id);
+			await addMark(tess, id, `Mark of ${id}`);
+		}
+		await sync(tess);
+		// As a build before the flag left the device: nothing read for it.
+		tess.kv.data.delete(KEYS.flagsRead);
+		for (const id of ids)
+			delete (book(tess, id) as { flagsRead?: true }).flagsRead;
+		const read = new Map<string, number>();
+		const perRun: number[] = [];
+		for (let run = 0; run < 4; run++) {
+			tess.api.calls.length = 0;
+			await tess.engine.request();
+			const gets = tess.api.calls.filter((c) => c.startsWith("GET case "));
+			for (const g of gets) {
+				const id = g.slice("GET case ".length);
+				read.set(id, (read.get(id) ?? 0) + 1);
+			}
+			perRun.push(gets.length);
+		}
+		expect(perRun).toEqual([25, 5, 0, 0]);
+		expect([...read.keys()].sort()).toEqual(ids);
+		expect([...read.values()].every((n) => n === 1)).toBe(true);
+		// A gate that says no for a while, then yes again: nothing is read again.
+		server.beforeAttention = true;
+		tess.clock.now = new Date(tess.clock.now.getTime() + 11 * 60_000);
+		await tess.engine.request();
+		server.beforeAttention = false;
+		tess.clock.now = new Date(tess.clock.now.getTime() + 11 * 60_000);
+		tess.api.calls.length = 0;
+		await tess.engine.request();
+		expect(tess.api.calls.filter((c) => c.startsWith("GET case "))).toEqual([]);
+		expect(tess.kv.data.get(KEYS.flagsRead)).toEqual([TEAM]);
+	});
+
+	test("a clear whose check could not be read goes with the next run, unasked", async () => {
+		await shared();
+		await change(dana, "c_flow", (c, now) =>
+			withAttention(c, "m1", { on: true, note: "Q1" }, now),
+		);
+		await sync(dana, tess);
+		await change(tess, "c_flow", (c, now) =>
+			withAttention(c, "m1", { on: false }, now),
+		);
+		const getCase = tess.api.getCase;
+		let failures = 1;
+		tess.api.getCase = async (team, id) => {
+			if (failures-- > 0) throw new ApiFailure("server", "Busy.", 503);
+			return getCase(team, id);
+		};
+		await tess.engine.request();
+		expect(server.marksOf("c_flow")[0]?.attention).toMatchObject({
+			note: "Q1",
+		});
+		// The next automatic run, nothing else changed: it goes.
+		await tess.engine.request();
+		expect(server.marksOf("c_flow")[0]?.attention).toBeUndefined();
+		expect(status(tess)?.waiting).toBe(0);
+	});
+
+	test("a flag refused with its whole request is no refusal by the rules: it waits, and nothing is said of a settled mark", async () => {
+		await shared();
+		// The server lists the flag but refuses any request that holds one.
+		server.refuseFlagRequests = true;
+		await change(tess, "c_flow", (c, now) =>
+			withComment(
+				withAttention(c, "m1", { on: true, note: "Which total?" }, now),
+				"m2",
+				"Pale",
+				now,
+			),
+		);
+		await tess.engine.request();
+		expect(server.marksOf("c_flow")[1]?.comment).toBe("Pale");
+		expect(await flagOf(tess, 1)).toMatchObject({ note: "Which total?" });
+		expect(status(tess)?.notes ?? []).toEqual([]);
+		expect(status(tess)?.problems ?? []).toEqual([]);
+		// The server rolled back, and its document cannot be read: the same.
+		server.refuseFlagRequests = false;
+		server.beforeAttention = true;
+		const opTypes = tess.api.opTypes;
+		tess.api.opTypes = async () => {
+			throw new ApiFailure("server", "Busy.", 503);
+		};
+		await change(tess, "c_flow", (c, now) =>
+			withAttention(c, "m1", { on: true, note: "Which total, really?" }, now),
+		);
+		await tess.engine.request();
+		expect(await flagOf(tess, 1)).toMatchObject({
+			note: "Which total, really?",
+		});
+		expect(status(tess)?.notes ?? []).toEqual([]);
+		tess.api.opTypes = opTypes;
+	});
+
+	test("a flag waiting here on a mark settled at the server meanwhile: the server's word stands, no flag here", async () => {
+		server.beforeAttention = true;
+		await shared();
+		await change(tess, "c_flow", (c, now) =>
+			withAttention(c, "m1", { on: true, note: "Which total?" }, now),
+		);
+		await sync(tess);
+		await change(dana, "c_flow", (c, now) =>
+			withChoice(c, "m1", "wontfix", "", now),
+		);
+		await sync(dana, tess);
+		const a = (await tess.store.getCase("c_flow"))?.marks[0];
+		expect(a?.resolution?.kind).toBe("wontfix");
+		expect(a?.attention).toBeUndefined();
 	});
 });

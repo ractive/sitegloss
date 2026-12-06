@@ -318,6 +318,16 @@ export const HAND_OVER_READS = 25;
 /** What `#post` answers for a flag a server no longer takes (DEC-087): it waits, unsaid. */
 const FLAG_WAITS = "sitegloss:flag-waits";
 
+/** The answer `#post` gives itself for a flag that was not answered by the server's rules: it waits. */
+const flagWaits = (op: Op): OpResult => ({
+	opId: op.opId,
+	status: "rejected",
+	error: {
+		code: FLAG_WAITS as NonNullable<OpResult["error"]>["code"],
+		message: "",
+	},
+});
+
 /** A flag the server refused by its rules (DEC-087), by the mark's id there. */
 interface FlagRefused {
 	markId: string;
@@ -377,6 +387,8 @@ export class CloudSync {
 	#threadsChecked: string | undefined;
 	/** The team whose books from before DEC-071 were looked for, at this start. */
 	#handOverChecked: string | undefined;
+	/** The server's document was read again in this run for a 400 (DEC-087): once a run. */
+	#gateForced = false;
 	/** And what it has to tell that is no problem (`CloudStatus.notes`). */
 	#notes: NonNullable<CloudStatus["notes"]> = [];
 
@@ -911,6 +923,8 @@ export class CloudSync {
 				? undefined
 				: permissionsKey(team, await this.#takesFlags());
 		let waiting = 0;
+		/** Of those, the cases that wait only for the server to take a flag (DEC-087). */
+		let flagsOnly = 0;
 		for (const c of cases) {
 			const book = books.get(c.id);
 			if (book !== undefined && book.mode !== "synced") continue;
@@ -918,12 +932,9 @@ export class CloudSync {
 			// Cannot go as things are (said among the problems), or waits to be
 			// read first, or has no mark yet (not sent until it has one).
 			// A flag that waits for the server to take it waits all the same (DEC-087).
-			if (
-				mayKey !== undefined &&
-				heldBack(book, c, mayKey) &&
-				book?.idle?.flags !== true
-			)
-				continue;
+			const held = mayKey !== undefined && heldBack(book, c, mayKey);
+			if (held && book?.idle?.flags !== true) continue;
+			if (held) flagsOnly++;
 			if (book?.reread !== undefined && blocks(book.reread)) continue;
 			if (book?.shadow === undefined && c.marks.length === 0) continue;
 			waiting++;
@@ -935,6 +946,7 @@ export class CloudSync {
 			...(Object.keys(notSent).length > 0 ? { notSent } : {}),
 			undecided,
 			waiting,
+			...(flagsOnly > 0 ? { flagsWaiting: flagsOnly } : {}),
 			...(joins.cases > 0 ? { joins } : {}),
 			...(before.lastSyncedAt === undefined
 				? {}
@@ -982,6 +994,7 @@ export class CloudSync {
 		}
 		this.#problems = [];
 		this.#notes = [];
+		this.#gateForced = false;
 		if (account.expired) {
 			await this.#say(
 				await this.#status("signed-out", {
@@ -1160,6 +1173,7 @@ export class CloudSync {
 	 * is stored stays.
 	 */
 	async #serverOps(api: Api, now = false): Promise<boolean> {
+		if (now) this.#gateForced = true;
 		const at = this.#now().getTime();
 		const stored = (await this.#deps.kv.get(KEYS.ops)) as ServerOps | undefined;
 		// A time ahead of the clock (the clock was set back) is no fresh read.
@@ -1179,12 +1193,7 @@ export class CloudSync {
 			next = { types: stored?.types ?? null, at, failed: true };
 		}
 		await this.#deps.kv.set({ [KEYS.ops]: next });
-		const takes = serverTakes(next, "mark.attention");
-		// Turned off (a server rolled back): its flags are read again once it
-		// takes them once more (`#readFlagsOnce`).
-		if (!takes && next.failed !== true)
-			await this.#deps.kv.remove(KEYS.flagsRead);
-		return takes;
+		return serverTakes(next, "mark.attention");
 	}
 
 	/** Whether the server, as last read, takes a mark's flag (DEC-087). */
@@ -1799,6 +1808,14 @@ export class CloudSync {
 				await this.#books.put(book);
 				return false;
 			}
+			// A clear held for its check (the read failed, or a newer flag
+			// outran it) is no reason to pass the case by: the next run looks
+			// again (DEC-087).
+			if (outrun.size > 0) {
+				const { idle: _i, ...looked } = book;
+				await this.#books.put(looked);
+				return false;
+			}
 			return rest(book);
 		}
 		for (const text of said)
@@ -1902,14 +1919,17 @@ export class CloudSync {
 			);
 			return batch.map(
 				(op): OpResult =>
-					results.get(op.opId) ?? {
-						opId: op.opId,
-						status: "rejected",
-						error: {
-							code: "invalid",
-							message: "The server gave no answer for it",
-						},
-					},
+					results.get(op.opId) ??
+					(op.type === "mark.attention"
+						? flagWaits(op)
+						: {
+								opId: op.opId,
+								status: "rejected",
+								error: {
+									code: "invalid",
+									message: "The server gave no answer for it",
+								},
+							}),
 			);
 		} catch (error) {
 			if (
@@ -1926,26 +1946,22 @@ export class CloudSync {
 			if (
 				error.status === 400 &&
 				batch.some((op) => op.type === "mark.attention") &&
-				!(await this.#serverOps(api, true))
+				!(await this.#serverOps(api, !this.#gateForced))
 			) {
 				const others = batch.filter((op) => op.type !== "mark.attention");
 				const taken =
 					others.length === 0 ? [] : await this.#post(api, team, others);
 				return batch.map((op): OpResult => {
 					const at = (others as readonly Op[]).indexOf(op);
-					return at >= 0
-						? (taken[at] as OpResult)
-						: {
-								opId: op.opId,
-								status: "rejected",
-								error: {
-									code: FLAG_WAITS as NonNullable<OpResult["error"]>["code"],
-									message: "",
-								},
-							};
+					return at >= 0 ? (taken[at] as OpResult) : flagWaits(op);
 				});
 			}
 			const [only] = batch;
+			// A flag refused with the whole request is no refusal by the
+			// server's rules (that is a per-operation answer): it waits, and
+			// nothing is said of a mark settled (DEC-087).
+			if (batch.length === 1 && only?.type === "mark.attention")
+				return [flagWaits(only)];
 			if (batch.length === 1 && only !== undefined)
 				return [
 					{
@@ -2441,24 +2457,33 @@ export class CloudSync {
 	 */
 	async #readFlagsOnce(team: Team): Promise<void> {
 		const kv = this.#deps.kv;
-		if ((await kv.get(KEYS.flagsRead)) === team.id) return;
+		const done = ((await kv.get(KEYS.flagsRead)) as string[] | undefined) ?? [];
+		if (Array.isArray(done) && done.includes(team.id)) return;
+		// Each case once: a book marked `flagsRead` was asked for already
+		// (its read waits, or was done), as `#readHandOverOnce` passes by a
+		// book whose shadow knows the assignee.
 		const before = [...(await this.#books.all()).values()].filter(
 			(b) =>
 				b.mode === "synced" &&
 				b.teamId === team.id &&
 				b.shadow !== undefined &&
-				b.reread === undefined,
+				b.flagsRead !== true,
 		);
 		const now = before.slice(0, HAND_OVER_READS);
 		if (now.length > 0)
 			await this.#books.put(
 				...now.map((b) => ({
 					...b,
-					reread: { why: "failed" as const, tries: 0, after: 0 },
+					flagsRead: true as const,
+					reread: b.reread ?? { why: "failed" as const, tries: 0, after: 0 },
 				})),
 			);
+		// The team is done once none is left: not looked at again, also not
+		// after another team or a gate that said no for a while.
 		if (before.length <= HAND_OVER_READS)
-			await kv.set({ [KEYS.flagsRead]: team.id });
+			await kv.set({
+				[KEYS.flagsRead]: [...(Array.isArray(done) ? done : []), team.id],
+			});
 	}
 
 	/** Fetch what the team changed; whether it was the team's whole state. */

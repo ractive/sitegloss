@@ -199,6 +199,8 @@ export class FakeServer {
 	 * is refused as a whole, as its schemas refuse an operation they do not name.
 	 */
 	beforeAttention = false;
+	/** A server that lists the flag but refuses, whole, any request holding one (a schema it does not meet). */
+	refuseFlagRequests = false;
 
 	#tick(): string {
 		this.now = new Date(this.now.getTime() + 1000);
@@ -1237,7 +1239,7 @@ export class FakeServer {
 				// Refused as a whole, as the server refuses what its schemas
 				// do not take: nothing of it is applied.
 				const wrong =
-					server.beforeAttention &&
+					(server.beforeAttention || server.refuseFlagRequests) &&
 					ops.some((op) => op.type === "mark.attention")
 						? {
 								status: 400,
