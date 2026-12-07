@@ -1,6 +1,6 @@
 /**
  * Nothing jumps (DEC-060): what a click acts on in the open case (a mark's
- * Verify, Resolve's or Reopen's Save, Delete mark, an image's Remove, a
+ * Verify, Set status…'s or Reopen's Save, Delete mark, an image's Remove, a
  * filter chip) stays where it was on screen while the panel draws the
  * result. The list is drawn anew for a change, its pictures load after it,
  * a chip row may wrap: all of that moved the acted row by a screen's part,

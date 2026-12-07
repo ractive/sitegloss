@@ -38,12 +38,11 @@ import {
 	mayFlag,
 	onPageInFront,
 	pageKey,
-	RESOLUTION_LABEL,
-	RESOLVE_CHOICES,
 	type Rect,
-	type ResolveChoice,
 	type Shape,
+	STATUS_CHOICES,
 	STATUS_LABEL,
+	type StatusChoice,
 	shapeBounds,
 	shapeOnBox,
 	translateHighlight,
@@ -207,12 +206,12 @@ const DELETE_CLICK_GAP_MS =
 /** How long one tick looks again for the marks a route did not have. */
 const STALE_BUDGET_MS = 25;
 
-/** The four ways Resolve… and Change… settle a mark, as the panel says them. */
-const CHOICE_LABEL: Record<ResolveChoice, string> = {
-	fixed: "Fixed, to verify",
-	verified: "Fixed and verified",
-	wontfix: RESOLUTION_LABEL.wontfix,
-	cantreproduce: RESOLUTION_LABEL.cantreproduce,
+/** What each of Set status…'s choices means, as the panel says it (DEC-090): the choice's tooltip here. */
+const CHOICE_HELP: Record<StatusChoice, string> = {
+	fixed: "The change is in; someone verifies it on the page.",
+	verified: "Fixed, and verified by you on the page that has the fix.",
+	wontfix: "It stays as it is, on purpose.",
+	cantreproduce: "It could not be seen.",
 };
 
 /**
@@ -231,7 +230,7 @@ interface OpenMark {
 	mark: string;
 	/** The case has more than one mark this could be: nothing is asked for it. */
 	lost?: boolean;
-	mode: "main" | "resolve" | "reopen" | "attention";
+	mode: "main" | "status" | "reopen" | "attention";
 	/** The comment as the case has it, and as typed here. */
 	base: string;
 	draft: string;
@@ -363,7 +362,7 @@ export class Reviewer {
 		| ((
 				caseId: string,
 				number: number,
-				what: "comment" | "resolve" | "reopen" | "attention",
+				what: "comment" | "status" | "reopen" | "attention",
 		  ) => void)
 		| undefined;
 	/** The marks were hidden or shown from the page (its bar or its pill). */
@@ -1181,16 +1180,16 @@ export class Reviewer {
 		};
 		let content: Node[];
 		let focus: { focus(): void };
-		if (open.mode === "resolve") {
-			label.append(pin, `Mark ${mark.number} is`);
-			const name = `sitegloss-resolution-${mark.id}`;
-			const chosen: ResolveChoice =
+		if (open.mode === "status") {
+			label.append(pin, `Set the status of mark ${mark.number}`);
+			const name = `sitegloss-status-${mark.id}`;
+			const chosen: StatusChoice =
 				open.status === "open" ? "fixed" : open.status;
 			const choices = doc.createElement("div");
 			choices.className = "choices";
 			choices.setAttribute("role", "radiogroup");
-			choices.setAttribute("aria-label", `Mark ${mark.number} is`);
-			for (const kind of RESOLVE_CHOICES) {
+			choices.setAttribute("aria-label", "Status");
+			for (const kind of STATUS_CHOICES) {
 				const radio = doc.createElement("input");
 				radio.type = "radio";
 				radio.name = name;
@@ -1198,7 +1197,8 @@ export class Reviewer {
 				radio.checked = kind === chosen;
 				const choice = doc.createElement("label");
 				choice.className = "choice";
-				choice.append(radio, CHOICE_LABEL[kind]);
+				choice.title = CHOICE_HELP[kind];
+				choice.append(radio, STATUS_LABEL[kind]);
 				choices.append(choice);
 			}
 			// A label that shows, not a placeholder in its place (DEC-060).
@@ -1214,9 +1214,9 @@ export class Reviewer {
 			});
 			const save = () => {
 				const kind = (choices.querySelector<HTMLInputElement>("input:checked")
-					?.value ?? chosen) as ResolveChoice;
+					?.value ?? chosen) as StatusChoice;
 				void this.#settle(open, {
-					type: "mark:resolve",
+					type: "mark:status",
 					caseId: now.c.id,
 					markId: mark.id,
 					kind,
@@ -1225,7 +1225,7 @@ export class Reviewer {
 			};
 			note.onSubmit = save;
 			note.onEscape = back;
-			note.onPanel = () => this.#toPanel(now.c.id, mark.number, "resolve");
+			note.onPanel = () => this.#toPanel(now.c.id, mark.number, "status");
 			content = [
 				label,
 				choices,
@@ -1235,7 +1235,7 @@ export class Reviewer {
 				row(
 					"row",
 					button("Cancel", "mark-back", back),
-					button("Save", "mark-resolve-done", save, true),
+					button("Save", "mark-set-status-done", save, true),
 				),
 			];
 			focus = note;
@@ -1284,7 +1284,7 @@ export class Reviewer {
 			const help = doc.createElement("p");
 			help.className = "help";
 			help.textContent =
-				"Ask the question itself in a comment on the mark. Resolving the mark or closing the case clears the flag.";
+				"Ask the question itself in a comment on the mark. Setting the mark's status or closing the case clears the flag.";
 			const note = new PageField(doc, {
 				label: "Note (optional): why, in a few words",
 				description: help.textContent,
@@ -1337,9 +1337,9 @@ export class Reviewer {
 			if (open.status === "open")
 				commands.push(
 					button(
-						"Resolve…",
-						"mark-resolve",
-						() => void this.#form(open, "resolve"),
+						"Set status…",
+						"mark-set-status",
+						() => void this.#form(open, "status"),
 					),
 				);
 			else {
@@ -1363,9 +1363,9 @@ export class Reviewer {
 						() => void this.#form(open, "reopen"),
 					),
 					button(
-						"Change…",
-						"mark-change",
-						() => void this.#form(open, "resolve"),
+						"Set status…",
+						"mark-set-status",
+						() => void this.#form(open, "status"),
 					),
 				);
 			}
@@ -1490,7 +1490,7 @@ export class Reviewer {
 	/** Resolve…, Change…, Reopen… or Needs attention…: its form takes the popover. */
 	async #form(
 		open: OpenMark,
-		mode: "resolve" | "reopen" | "attention",
+		mode: "status" | "reopen" | "attention",
 	): Promise<void> {
 		if (open.busy || this.#open !== open) return;
 		if (!(await this.#keep(open))) return;
@@ -1520,7 +1520,7 @@ export class Reviewer {
 	#toPanel(
 		caseId: string,
 		number: number,
-		what: "comment" | "resolve" | "reopen" | "attention",
+		what: "comment" | "status" | "reopen" | "attention",
 	): void {
 		this.onPanel?.(caseId, number, what);
 		this.#closeMark();
@@ -1840,9 +1840,7 @@ export class Reviewer {
 		const found = active.filter(
 			(e) => e.match.status !== "lost" && e.match.status !== "no-element",
 		).length;
-		const toVerify = active.filter(
-			(e) => markStatus(e.mark) === "fixed",
-		).length;
+		const fixed = active.filter((e) => markStatus(e.mark) === "fixed").length;
 		const title = doc.createElement("span");
 		title.className = "title";
 		title.textContent = this.#case?.title ?? "";
@@ -1852,8 +1850,8 @@ export class Reviewer {
 			this.#entries.length > 0 && own.length === 0
 				? "no marks on this page"
 				: active.length === 0 && own.length > 0
-					? "all verified or dismissed"
-					: `${found} of ${active.length} found${toVerify > 0 ? ` · ${toVerify} to verify` : ""}`;
+					? "none open or fixed"
+					: `${found} of ${active.length} found${fixed > 0 ? ` · ${fixed} fixed` : ""}`;
 		const sep = doc.createElement("span");
 		sep.className = "sep";
 		sep.setAttribute("aria-hidden", "true");

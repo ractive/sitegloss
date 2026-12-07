@@ -18,13 +18,14 @@ import {
 	byline,
 	type Case,
 	type CasePage,
-	caseCounts,
 	casePages,
 	cleanTitle,
+	countsText,
 	cutText,
 	type FindingApp,
 	flaggedCount,
-	GROUP_LABEL,
+	KIND_LABEL,
+	MARK_STATUSES,
 	MAX_ATTENTION_NOTE,
 	MAX_COMMENT,
 	MAX_MARK_IMAGES,
@@ -40,12 +41,12 @@ import {
 	onPageInFront,
 	pageInFront,
 	pageKey,
-	RESOLUTION_LABEL,
-	RESOLVE_CHOICES,
 	type Resolution,
-	type ResolveChoice,
-	STATUS_GROUPS,
-	type StatusGroup,
+	STATUS_CHOICES,
+	STATUS_LABEL,
+	type StatusChoice,
+	statusCounts,
+	statusWord,
 	textLength,
 	type UserRef,
 	viewportAt,
@@ -76,9 +77,6 @@ import {
 import {
 	attentionLabel,
 	flagOffer,
-	groupCount,
-	inGroup,
-	type MarkGroup,
 	marksNeedAttention,
 	needAttention,
 } from "./attention.ts";
@@ -102,6 +100,15 @@ import {
 	setLabel,
 	withIcon,
 } from "./icons.ts";
+import {
+	filterCount,
+	filterLine,
+	isFilterOn,
+	type MarkFilter,
+	NO_FILTER,
+	passesFilter,
+	toggleStatus,
+} from "./mark-filter.ts";
 import {
 	markTargets,
 	mayLoadAndShow,
@@ -185,19 +192,20 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 	closeSettings(): void;
 	loadOntoTab(c: Case): void;
 	hideFromTab(c: Case): void;
-	/** Open a mark's form: settle it, edit its comment, reopen it, or flag it (DEC-087). */
+	/** Open a mark's form: set its status, edit its comment, reopen it, or flag it (DEC-087). */
 	editMark(
 		c: Case,
 		a: Mark,
-		mode: "resolve" | "comment" | "reopen" | "attention",
+		mode: "status" | "comment" | "reopen" | "attention",
 	): void;
 	/** Needs attention…'s Flag: the mark is flagged with the note (DEC-087). */
 	flagMark(c: Case, a: Mark, note: string): void;
 	/** Clear flag on a flagged mark (DEC-087). */
 	clearFlag(c: Case, a: Mark): void;
-	typeMark(change: { kind?: ResolveChoice; text?: string }): void;
+	typeMark(change: { kind?: StatusChoice; text?: string }): void;
 	cancelMarkEdit(): void;
-	resolveMark(c: Case, a: Mark, kind: ResolveChoice, note: string): void;
+	/** Set status…'s Save (DEC-090). */
+	setMarkStatus(c: Case, a: Mark, kind: StatusChoice, note: string): void;
 	/**
 	 * "Verify" on a fixed mark: the fix holds (DEC-023). May answer why it was
 	 * not saved, so that the row can come back as it was.
@@ -205,8 +213,8 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 	verifyMark(c: Case, a: Mark): void | Promise<string | undefined>;
 	/** "Reopen" in its form: the note says what is still wrong. */
 	reopenMark(c: Case, a: Mark, note: string): void;
-	/** A status chip: show only those marks; `undefined`: all of them. */
-	filterMarks(caseId: string, group: MarkGroup | undefined): void;
+	/** The status chips: show only the marks they let through; `undefined`: all of them (DEC-090). */
+	filterMarks(caseId: string, filter: MarkFilter | undefined): void;
 	/** The page filter: this page, one page of the case; `undefined`: all pages. */
 	filterPage(caseId: string, choice: PageChoice | undefined): void;
 	saveComment(c: Case, a: Mark, text: string): void;
@@ -788,24 +796,29 @@ function caseBand(c: Case): HTMLElement {
 }
 
 /**
- * "25 open", "6 to verify", …: a chip per status with marks, each with its
- * sign; before them the case's state as one quiet badge (DEC-071).
+ * "25 open", "6 fixed", "1 won't fix", …: a chip per status with marks, each
+ * with its sign (DEC-090); before them the case's state as one quiet badge
+ * (DEC-071).
  */
 function caseChips(c: Case, state: string | undefined): HTMLElement {
-	const n = caseCounts(c);
-	const groups = STATUS_GROUPS.filter((g) => n[g] > 0);
+	const n = statusCounts(c);
+	const statuses = MARK_STATUSES.filter((status) => n[status] > 0);
 	return h(
 		"span",
 		{ class: "card-chips" },
 		state === undefined ? null : h("span", { class: "card-state" }, state),
-		...(groups.length === 0
+		...(statuses.length === 0
 			? [h("span", { class: "none" }, "No marks yet")]
-			: groups.map((g) =>
+			: statuses.map((status) =>
 					h(
 						"span",
-						{ "data-kind": g },
-						h("span", { class: "sign", "aria-hidden": "true" }, CHIP_SIGN[g]),
-						` ${n[g]} ${GROUP_LABEL[g].toLowerCase()}`,
+						{ "data-status": status },
+						h(
+							"span",
+							{ class: "sign", "aria-hidden": "true" },
+							STATUS_SIGN[status],
+						),
+						` ${n[status]} ${statusWord(status)}`,
 					),
 				)),
 		// The marks flagged as needing attention (DEC-087), the web app's badge.
@@ -1134,7 +1147,7 @@ function mineFilter(
 					? "Show every case again"
 					: handBack
 						? "Show only the open cases assigned to you, and those you started that nobody is assigned to"
-						: "Show only the cases where it is your turn: assigned to you with open marks, or started by you and waiting for you to hand them over, check them or close them",
+						: "Show only the cases where it is your turn: assigned to you with open marks, or started by you and waiting for you to hand them over, verify them or close them",
 				onclick: () => actions.showMine(!on),
 			},
 			handBack ? "Assigned to me" : "My cases",
@@ -1366,11 +1379,8 @@ function matchWord(m: MarkMatch | undefined): string | undefined {
 
 /** A mark's status in its head; an open mark has none. */
 const PILL: Record<MarkStatus, string | undefined> = {
+	...STATUS_LABEL,
 	open: undefined,
-	fixed: "To verify",
-	verified: "Verified",
-	wontfix: RESOLUTION_LABEL.wontfix,
-	cantreproduce: RESOLUTION_LABEL.cantreproduce,
 };
 
 function matchText(m: MarkMatch): string {
@@ -2659,28 +2669,25 @@ function renderLink(state: PanelState, p: CaseParts, c: Case): void {
 
 // --- a mark's status and its actions ---------------------------------------
 
-/** "3 open", "1 open, 2 to verify", "no marks": for the import prompt. */
+/** "3 open", "1 open, 2 fixed", "no marks": for the import prompt and a card's name. */
 function marksText(c: Case): string {
-	const n = caseCounts(c);
-	const parts = STATUS_GROUPS.filter((g) => n[g] > 0).map(
-		(g) => `${n[g]} ${GROUP_LABEL[g].toLowerCase()}`,
-	);
-	return parts.length > 0 ? parts.join(", ") : "no marks";
+	return countsText(statusCounts(c), ", ") || "no marks";
 }
 
 /**
- * How far the case has come, as a bar: open, to verify, verified, dismissed
- * (DEC-023). The chips or the counts beside it say it in words: the bar is
- * only a picture. A span: it also sits inside a case's button in the list.
+ * How far the case has come, as a bar: a part per status, in their order
+ * (DEC-023, DEC-090). The chips or the counts beside it say it in words: the
+ * bar is only a picture. A span: it also sits inside a case's button in the
+ * list.
  */
 function statusBar(c: Case): HTMLElement | null {
 	if (c.marks.length === 0) return null;
-	const n = caseCounts(c);
+	const n = statusCounts(c);
 	return h(
 		"span",
 		{ class: "progress", "aria-hidden": "true" },
-		...STATUS_GROUPS.filter((g) => n[g] > 0).map((g) =>
-			h("span", { "data-kind": g, style: `flex-grow: ${n[g]}` }),
+		...MARK_STATUSES.filter((status) => n[status] > 0).map((status) =>
+			h("span", { "data-status": status, style: `flex-grow: ${n[status]}` }),
 		),
 	);
 }
@@ -2728,55 +2735,92 @@ function attentionBadge(label: string, title?: string): HTMLElement {
 	);
 }
 
-/** "Needs attention 2" among the status chips, while a mark is flagged: it filters the list too (DEC-087). */
-function attentionChip(
-	c: Case,
-	filter: MarkGroup | undefined,
-	actions: Actions,
-): HTMLElement | null {
-	const n = groupCount(c, "attention");
-	if (n === 0) return null;
-	const on = filter === "attention";
+/** A status's sign, beside its word: told apart without colour (as a pill's). */
+const STATUS_SIGN: Record<MarkStatus, string> = {
+	open: "●",
+	fixed: "◐",
+	verified: "✓",
+	wontfix: "–",
+	cantreproduce: "–",
+};
+
+/** A chip of the status filter: its key, and what a press makes of the filter. */
+function filterChip(
+	key: string,
+	pressed: boolean,
+	title: string,
+	press: () => void,
+	...content: (Node | string | null)[]
+): HTMLButtonElement {
 	return h(
 		"button",
 		{
 			type: "button",
-			class: "chip flag-chip",
-			"data-group": "attention",
-			"aria-pressed": String(on),
-			title: on
-				? "Show all marks again"
-				: "Show only the marks flagged as needing attention",
-			onclick: () => actions.filterMarks(c.id, on ? undefined : "attention"),
+			class: "chip",
+			"data-chip": key,
+			"aria-pressed": String(pressed),
+			title,
+			onclick: press,
 		},
-		attentionSign(13),
-		" Needs attention ",
-		h("span", { class: "count" }, String(n)),
+		...content,
 	);
 }
 
-/** A chip's sign, beside its word: told apart without colour. */
-const CHIP_SIGN: Record<StatusGroup, string> = {
-	open: "●",
-	toVerify: "◐",
-	verified: "✓",
-	dismissed: "–",
-};
-
 /**
- * The case's summary (DEC-023): the bar, and under it a chip per status with
- * marks, the legend and the filter in one. A click shows only those marks,
- * another all again.
+ * The case's summary (DEC-023) and the status filter (DEC-090, the web
+ * app's): the bar, and under it All, a chip per status with marks, and
+ * Needs attention while a mark is flagged (DEC-087). Several can be
+ * pressed: the marks of any status pressed show, and with Needs attention
+ * only the flagged ones of them. None pressed, or all five, is All. A chip
+ * that counts no mark is left out unless it is pressed. The counts are of
+ * the page the list is filtered by.
  */
 function statusBlock(
 	c: Case,
-	filter: MarkGroup | undefined,
+	filter: MarkFilter,
 	actions: Actions,
 	/** The page the list is filtered by: the counts are its marks'. */
 	page?: CasePage,
 ): HTMLElement | null {
 	if (c.marks.length === 0) return null;
-	const n = caseCounts(c);
+	const n = statusCounts(c);
+	const flagged = flaggedCount(c);
+	const on = isFilterOn(filter);
+	const set = (next: MarkFilter) => actions.filterMarks(c.id, next);
+	const statusChip = (status: MarkStatus) => {
+		const pressed = filter.statuses.includes(status);
+		const word = statusWord(status);
+		const chip = filterChip(
+			status,
+			pressed,
+			pressed
+				? `Stop showing the marks that are ${word}`
+				: filter.statuses.length > 0
+					? `Show the marks that are ${word} too`
+					: `Show only the marks that are ${word}`,
+			() => set(toggleStatus(filter, status)),
+			h("span", { class: "sign", "aria-hidden": "true" }, STATUS_SIGN[status]),
+			` ${STATUS_LABEL[status]} `,
+			h("span", { class: "count" }, String(n[status])),
+		);
+		chip.dataset["status"] = status;
+		return chip;
+	};
+	const attentionChip =
+		flagged === 0 && !filter.attention
+			? null
+			: filterChip(
+					"attention",
+					filter.attention,
+					filter.attention
+						? "Show the marks whether or not they are flagged"
+						: "Show only the marks flagged as needing attention",
+					() => set({ ...filter, attention: !filter.attention }),
+					attentionSign(13),
+					" Needs attention ",
+					h("span", { class: "count" }, String(flagged)),
+				);
+	attentionChip?.classList.add("flag-chip");
 	return h(
 		"div",
 		{ class: "status-block", id: "case-status" },
@@ -2784,36 +2828,27 @@ function statusBlock(
 		h(
 			"div",
 			{ class: "chips", role: "group", "aria-label": "Show marks by status" },
-			...STATUS_GROUPS.filter((g) => n[g] > 0).map((g) =>
-				h(
-					"button",
-					{
-						type: "button",
-						class: "chip",
-						"data-group": g,
-						"aria-pressed": String(filter === g),
-						title:
-							filter === g
-								? "Show all marks again"
-								: `Show only the marks that are ${GROUP_LABEL[g].toLowerCase()}`,
-						onclick: () =>
-							actions.filterMarks(c.id, filter === g ? undefined : g),
-					},
-					h("span", { class: "sign", "aria-hidden": "true" }, CHIP_SIGN[g]),
-					` ${GROUP_LABEL[g]} `,
-					h("span", { class: "count" }, String(n[g])),
-				),
+			filterChip(
+				"all",
+				!on,
+				"Show all marks",
+				() => set(NO_FILTER),
+				"All ",
+				h("span", { class: "count" }, String(c.marks.length)),
 			),
-			attentionChip(c, filter, actions),
+			...MARK_STATUSES.filter(
+				(status) => n[status] > 0 || filter.statuses.includes(status),
+			).map(statusChip),
+			attentionChip,
 		),
-		n.open + n.toVerify === 0
+		n.open + n.fixed === 0
 			? h(
 					"p",
 					{ class: "meta all-done" },
 					h("span", { class: "sign", "aria-hidden": "true" }, "✓"),
 					page === undefined
-						? " All marks are verified or dismissed."
-						: ` All marks on ${pageLabel(page)} are verified or dismissed.`,
+						? " Every mark is verified, won't fix or can't reproduce."
+						: ` Every mark on ${pageLabel(page)} is verified, won't fix or can't reproduce.`,
 				)
 			: null,
 	);
@@ -2844,12 +2879,12 @@ interface HistoryLine {
 	imported: boolean;
 }
 
-/** A resolution as history: how it was settled, then its verification. */
+/** A status record as history, as the web app says it: "Set to fixed", then its verification. */
 function resolutionHistory(r: Resolution): HistoryLine[] {
 	return [
 		{
 			kind: r.kind,
-			label: RESOLUTION_LABEL[r.kind],
+			label: `Set to ${KIND_LABEL[r.kind].toLowerCase()}`,
 			at: r.at,
 			app: r.app,
 			user: r.user,
@@ -2886,7 +2921,7 @@ export function byWhom(
 	return user ? ` by ${user.name}` : "";
 }
 
-/** What became of the mark, oldest first: each reopen, then how it is settled now. */
+/** What became of the mark, oldest first: each reopen, then who set its status now. */
 function historyList(a: Mark): HTMLElement | null {
 	const lines: HistoryLine[] = [];
 	for (const r of a.reopens ?? [])
@@ -2908,8 +2943,9 @@ function historyList(a: Mark): HTMLElement | null {
 			h(
 				"li",
 				{ "data-kind": l.kind },
+				// "Set to fixed by Dana · 13 Nov, 11:00", as the web app writes it.
 				h("span", { class: "kind" }, l.label),
-				` ${historyTime(l.at)}${byWhom(l.app, l.user)}${l.imported ? ", as the file says" : ""}`,
+				`${byWhom(l.app, l.user)} · ${historyTime(l.at)}${l.imported ? ", as the file says" : ""}`,
 				l.note ? h("span", { class: "note" }, ` · ${l.note}`) : null,
 			),
 		),
@@ -2939,9 +2975,9 @@ function markButton(
 	);
 }
 
-const VERIFIED_TITLE = "The fix holds on the page you checked";
+const VERIFIED_TITLE = "You verified the fix on the page: it holds";
 const REOPEN_TITLE =
-	"Open the mark again, with a note on what is still wrong; how it was settled stays in its history";
+	"Set the mark back to open, with a note on what is still wrong; its status so far stays in its history";
 
 /**
  * A mark just verified (DEC-061): its row closes, and once it is drawn as
@@ -2964,14 +3000,14 @@ export const VERIFIED_WAIT_MS = 5000;
 
 /**
  * Verify, and the same press as "Verify anyway" on a mark of another page
- * (DEC-079): quiet, for a mark checked somewhere the panel cannot tell.
+ * (DEC-079): quiet, for a mark verified somewhere the panel cannot tell.
  */
 const verifyButton = (c: Case, a: Mark, actions: Actions, anyway = false) =>
 	markButton(
 		anyway ? "Verify anyway" : "Verify",
 		anyway ? "verify-anyway" : "verify",
 		anyway
-			? `You checked it somewhere else: set mark ${a.number} verified`
+			? `You verified it somewhere else: set mark ${a.number} verified`
 			: VERIFIED_TITLE,
 		() => {
 			const undo = verifying(c.id, a.id);
@@ -2999,7 +3035,7 @@ const verifyButton = (c: Case, a: Mark, actions: Actions, anyway = false) =>
 
 /** What a mark to verify of another page offers, said in its open row (DEC-079). */
 export const AWAY_HINT =
-	"Open its page to verify it there, or verify anyway if you checked it elsewhere.";
+	"Open its page to verify it there, or verify anyway if you verified it elsewhere.";
 
 /**
  * In place of Verify on a mark of another page (DEC-079): its page, opened
@@ -3372,7 +3408,7 @@ function scrollToOpened(row: HTMLElement): void {
 /**
  * Where the focus goes after a Verify: the next mark to verify, else the
  * row's head. One that can be verified on the page in front comes first (the
- * page being checked is done before another is opened, DEC-079); then one
+ * page being verified is done before another is opened, DEC-079); then one
  * of another page (`away`), whose row offers to open its page.
  */
 export function afterVerify(
@@ -3429,6 +3465,18 @@ const imagesNote = (a: Mark) => {
 	return n === 0 ? "" : ` and its ${n} added image${n === 1 ? "" : "s"}`;
 };
 
+/** Set status… (DEC-090): the strong button on an open mark, a quiet one on the others. */
+const setStatusButton = (c: Case, a: Mark, actions: Actions, strong: boolean) =>
+	markButton(
+		"Set status…",
+		"set-status",
+		strong
+			? "Set it fixed, verified, won't fix or can't reproduce, with a note if you like"
+			: "Set another status, or change its note",
+		() => actions.editMark(c, a, "status"),
+		strong,
+	);
+
 /** The buttons a mark's status calls for, the strong one first (DEC-023). */
 function markActions(
 	c: Case,
@@ -3463,15 +3511,7 @@ function markActions(
 	return h(
 		"div",
 		{ class: "mark-actions" },
-		status === "open"
-			? markButton(
-					"Resolve…",
-					"resolve",
-					"Mark it fixed, verified, won't fix or can't reproduce, with a note if you like",
-					() => actions.editMark(c, a, "resolve"),
-					true,
-				)
-			: null,
+		status === "open" ? setStatusButton(c, a, actions, true) : null,
 		status !== "fixed"
 			? null
 			: away === null
@@ -3483,14 +3523,7 @@ function markActions(
 			? verifyButton(c, a, actions, true)
 			: null,
 		status === "open" ? null : reopenButton(c, a, actions),
-		status === "open"
-			? null
-			: markButton(
-					"Change…",
-					"change",
-					"Change how it was settled, or its note",
-					() => actions.editMark(c, a, "resolve"),
-				),
+		status === "open" ? null : setStatusButton(c, a, actions, false),
 		markButton(
 			"Edit comment",
 			"comment",
@@ -3547,23 +3580,24 @@ function focusOnOpen(form: string, field: HTMLElement): void {
 	});
 }
 
-/** The four ways Resolve… and Change… settle a mark. */
-const CHOICE_LABEL: Record<ResolveChoice, string> = {
-	fixed: "Fixed, to verify",
-	verified: "Fixed and verified",
-	wontfix: RESOLUTION_LABEL.wontfix,
-	cantreproduce: RESOLUTION_LABEL.cantreproduce,
+/** Set status…'s four choices and what each means (DEC-090, the web app's words); Open is Reopen…'s. */
+const STATUS_HELP: Record<StatusChoice, string> = {
+	fixed: "The change is in; someone verifies it on the page.",
+	verified: "Fixed, and verified by you on the page that has the fix.",
+	wontfix: "It stays as it is, on purpose.",
+	cantreproduce: "It could not be seen.",
 };
 
-function resolveForm(
+function statusForm(
 	c: Case,
 	a: Mark,
-	kind: ResolveChoice,
+	kind: StatusChoice,
 	note: string,
 	actions: Actions,
 ): HTMLElement {
-	const name = `resolution-${a.id}`;
-	const noteId = `resolution-note-${a.id}`;
+	const name = `status-${a.id}`;
+	const noteId = `status-note-${a.id}`;
+	const headId = `status-head-${a.id}`;
 	const noteField: HTMLInputElement = h("input", {
 		type: "text",
 		class: "note",
@@ -3579,16 +3613,26 @@ function resolveForm(
 	});
 	const chosen = () =>
 		(form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)
-			?.value ?? kind) as ResolveChoice;
-	const submit = () => actions.resolveMark(c, a, chosen(), noteField.value);
+			?.value ?? kind) as StatusChoice;
+	const submit = () => actions.setMarkStatus(c, a, chosen(), noteField.value);
 	const form = h(
 		"div",
-		{ class: "mark-form", "data-form": "resolve" },
+		{
+			class: "mark-form",
+			"data-form": "set-status",
+			role: "group",
+			"aria-labelledby": headId,
+		},
+		h(
+			"p",
+			{ class: "form-head", id: headId },
+			`Set the status of mark ${a.number}`,
+		),
 		h(
 			"fieldset",
 			{},
-			h("legend", {}, `Mark ${a.number} is`),
-			...RESOLVE_CHOICES.map((k) =>
+			h("legend", {}, "Status"),
+			...STATUS_CHOICES.map((k) =>
 				h(
 					"label",
 					{ class: "choice" },
@@ -3597,9 +3641,19 @@ function resolveForm(
 						name,
 						value: k,
 						checked: k === kind,
+						"aria-describedby": `${name}-${k}-help`,
 						onchange: () => actions.typeMark({ kind: k }),
 					}),
-					CHOICE_LABEL[k],
+					h(
+						"span",
+						{ class: "choice-text" },
+						STATUS_LABEL[k],
+						h(
+							"span",
+							{ class: "choice-help", id: `${name}-${k}-help` },
+							STATUS_HELP[k],
+						),
+					),
 				),
 			),
 		),
@@ -3618,7 +3672,7 @@ function resolveForm(
 				{
 					type: "button",
 					class: "strong small",
-					"data-mark-action": "resolve-done",
+					"data-mark-action": "set-status-done",
 					onclick: submit,
 				},
 				"Save",
@@ -3634,7 +3688,7 @@ function resolveForm(
 			),
 		),
 	);
-	focusOnOpen(`${a.id}:resolve`, noteField);
+	focusOnOpen(`${a.id}:status`, noteField);
 	return form;
 }
 
@@ -3846,7 +3900,7 @@ function attentionForm(
 			h(
 				"p",
 				{ class: "meta field-help", id: `attention-help-${a.id}` },
-				"Ask the question itself in a comment on the mark. Resolving the mark or closing the case clears the flag.",
+				"Ask the question itself in a comment on the mark. Setting the mark's status or closing the case clears the flag.",
 			),
 		),
 		h(
@@ -4470,12 +4524,15 @@ function renderCase(state: PanelState, actions: Actions): void {
 	const byPage = pageFilter(c, state.markPage, state.tab?.url);
 	const onPage: Case = { ...c, marks: c.marks.filter(byPage.shows) };
 	const f = state.markFilter;
-	const filter =
+	const held =
 		f?.caseId === c.id &&
-		groupCount(onPage, f.group) > 0 &&
-		c.marks.every((a) => a.number <= f.upTo)
-			? f.group
-			: undefined;
+		filterCount(onPage, f) > 0 &&
+		c.marks.every((a) => a.number <= f.upTo);
+	const filter: MarkFilter = held
+		? { statuses: f.statuses, attention: f.attention }
+		: NO_FILTER;
+	// The mark changed last under the filter, which stays in the list (the web app's rule).
+	const keptMark = held ? f.kept : undefined;
 	const pageKeyNow = JSON.stringify([
 		byPage.choice ?? null,
 		byPage.page?.url ?? null,
@@ -4487,9 +4544,9 @@ function renderCase(state: PanelState, actions: Actions): void {
 	// survives a save or a sync.
 	const pageCounts = marksByPage(c);
 	const statusKey = JSON.stringify([
-		filter ?? null,
-		caseCounts(onPage),
-		groupCount(onPage, "attention"),
+		filter,
+		statusCounts(onPage),
+		flaggedCount(onPage),
 		pageKeyNow,
 		front?.url ?? null,
 		byPage.unread ?? false,
@@ -4506,8 +4563,8 @@ function renderCase(state: PanelState, actions: Actions): void {
 		const inside = at !== null && p.status.contains(at);
 		const refocus = !inside
 			? undefined
-			: at.dataset["group"] !== undefined
-				? `[data-group="${at.dataset["group"]}"]`
+			: at.dataset["chip"] !== undefined
+				? `[data-chip="${at.dataset["chip"]}"]`
 				: at.dataset["pageFilter"] !== undefined
 					? `[data-page-filter="${at.dataset["pageFilter"]}"]`
 					: at.id === "marks-page"
@@ -4541,7 +4598,8 @@ function renderCase(state: PanelState, actions: Actions): void {
 	const flags = flagOffer(state.cloud, c.id);
 	const marksKey = JSON.stringify([
 		picked?.at ?? null,
-		filter ?? null,
+		filter,
+		keptMark ?? null,
 		pageKeyNow,
 		state.tab?.url ? (pageInFront(c, state.tab.url)?.url ?? null) : null,
 		c.updatedAt,
@@ -4568,8 +4626,10 @@ function renderCase(state: PanelState, actions: Actions): void {
 	if (marksKey !== p.marksKey) {
 		const sorted = [...onPage.marks]
 			.sort((x, y) => x.number - y.number)
-			.filter((a) => filter === undefined || inGroup(a, filter));
-		const narrowed = filter !== undefined || byPage.choice !== undefined;
+			.filter((a) => a.id === keptMark || passesFilter(a, filter));
+		const matching = sorted.filter((a) => passesFilter(a, filter)).length;
+		const changed = sorted.find((a) => !passesFilter(a, filter))?.number;
+		const narrowed = isFilterOn(filter) || byPage.choice !== undefined;
 		const showAll = () => {
 			actions.filterMarks(c.id, undefined);
 			actions.filterPage(c.id, undefined);
@@ -4664,7 +4724,18 @@ function renderCase(state: PanelState, actions: Actions): void {
 				: h(
 						"p",
 						{ class: "meta filtered", id: "marks-filtered" },
-						`Showing ${items.length} of ${c.marks.length} marks. `,
+						`${filterLine({
+							filter,
+							page:
+								byPage.choice === undefined
+									? undefined
+									: byPage.page === undefined
+										? "on the page in front"
+										: `on ${pageLabel(byPage.page)}`,
+							matching,
+							shown: items.length,
+							changed,
+						})}. `,
 						h(
 							"button",
 							{
@@ -5070,7 +5141,7 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 		"data-status": status,
 		...(away ? { "data-away": "" } : {}),
 		...(m ? { "data-colour": colourOf(m) } : {}),
-		// Verified and dismissed step back; a mark to verify is to be looked at.
+		// Verified, won't fix and can't reproduce step back; a fixed mark is to be looked at.
 		...(a.resolution && status !== "fixed"
 			? { "data-resolved": a.resolution.kind }
 			: {}),
@@ -5170,8 +5241,8 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 			? h("p", { class: "meta away-hint" }, x.unread ?? AWAY_HINT)
 			: null,
 		edit
-			? edit.mode === "resolve"
-				? resolveForm(c, a, edit.kind, edit.text, actions)
+			? edit.mode === "status"
+				? statusForm(c, a, edit.kind, edit.text, actions)
 				: edit.mode === "reopen"
 					? reopenForm(c, a, edit.text, actions)
 					: edit.mode === "attention"

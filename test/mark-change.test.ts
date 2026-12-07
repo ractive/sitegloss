@@ -17,7 +17,7 @@ function after(c: Case, request: Command, now = "2026-11-20T10:00:00Z"): Case {
 test("the popover's Resolve…, Verified and Reopen… change the mark as the panel's buttons do (DEC-027)", () => {
 	const c = withOneMark(sampleCase("c_1"));
 	const fixed = after(c, {
-		type: "mark:resolve",
+		type: "mark:status",
 		...ids,
 		kind: "fixed",
 		note: "Darker text",

@@ -363,7 +363,13 @@ describe("tools", () => {
 				pages: ["https://www.example.com/kk"],
 				pageCount: 1,
 				sites: ["example.com"],
-				marks: { open: 2, toVerify: 0, verified: 0, dismissed: 0 },
+				marks: {
+					open: 2,
+					fixed: 0,
+					verified: 0,
+					wontfix: 0,
+					cantreproduce: 0,
+				},
 				state: "new",
 				summary: null,
 				updatedAt: "2026-11-04T10:00:00Z",
@@ -384,7 +390,7 @@ describe("tools", () => {
 		expect(lines).toContain('p1 https://www.example.com/kk "KK"');
 		expect(lines).toContain("Sites: example.com.");
 		expect(lines).toContain(
-			"Marks: 2: 2 open, 0 fixed (to verify), 0 verified, 0 wontfix, 0 cantreproduce.",
+			"Marks: 2: 2 open, 0 fixed, 0 verified, 0 wontfix, 0 cantreproduce.",
 		);
 		expect(lines).toContain("Comments on the case and its marks: none.");
 		expect(lines.slice(-3)).toEqual([
@@ -421,7 +427,13 @@ describe("tools", () => {
 				pages: ["https://www.example.com/kk"],
 				pageCount: 1,
 				sites: ["example.com"],
-				marks: { open: 0, toVerify: 0, verified: 0, dismissed: 0 },
+				marks: {
+					open: 0,
+					fixed: 0,
+					verified: 0,
+					wontfix: 0,
+					cantreproduce: 0,
+				},
 				state: "empty",
 				summary: null,
 				updatedAt: "2026-11-04T10:00:00Z",
@@ -788,6 +800,70 @@ describe("tools", () => {
 		await expect(read({ mark: 1, marks: [2] })).rejects.toThrow(either);
 		await expect(read({ marks: [9, 8] })).rejects.toThrow(
 			"The case has no marks 9, 8. It has: 1, 2.",
+		);
+	});
+
+	test("list_marks takes a status by its name, several in a list, and the first names; a wrong one is answered with the names it takes (DEC-090)", async () => {
+		const c = await seed(10, undefined, 4);
+		const at = "2026-11-14T09:00:00Z";
+		await putCase(store, {
+			...c,
+			marks: c.marks.map((a) =>
+				a.number === 2
+					? { ...a, resolution: { kind: "fixed" as const, at } }
+					: a.number === 3
+						? {
+								...a,
+								resolution: {
+									kind: "fixed" as const,
+									at,
+									verified: { at },
+								},
+							}
+						: a.number === 4
+							? { ...a, resolution: { kind: "wontfix" as const, at } }
+							: a,
+			),
+		});
+		const listed = async (status: unknown) =>
+			textOf(await call("list_marks", { caseId: "c_1", status }))
+				.split("\n")
+				.find((line) => line.startsWith("Listed: "));
+		expect(await listed(undefined)).toStartWith(
+			"Listed: open and fixed marks, 2 of 4.",
+		);
+		expect(await listed(["wontfix", "verified"])).toStartWith(
+			"Listed: verified and wontfix marks, 2 of 4.",
+		);
+		expect(await listed("fixed")).toStartWith("Listed: fixed marks, 1 of 4.");
+		// The first names still work, and a name given twice counts once.
+		expect(await listed("unsettled")).toStartWith(
+			"Listed: open and fixed marks, 2 of 4.",
+		);
+		expect(await listed("to verify")).toStartWith(
+			"Listed: fixed marks, 1 of 4.",
+		);
+		expect(await listed(Array(25).fill("dismissed"))).toStartWith(
+			"Listed: wontfix and cantreproduce marks, 1 of 4.",
+		);
+		// An empty list is no status.
+		expect(await listed([])).toStartWith(
+			"Listed: open and fixed marks, 2 of 4.",
+		);
+		await expect(
+			call("list_marks", { caseId: "c_1", status: "done" }),
+		).rejects.toThrow(
+			"Expected one of open, fixed, verified, wontfix, cantreproduce or all, or a list of them.",
+		);
+		await expect(
+			call("list_marks", { caseId: "c_1", status: ["open", 3] }),
+		).rejects.toThrow("or a list of them");
+		// The schema offers the names only in words: the first names must reach execute.
+		const schema = tools.get("list_marks")?.inputSchema as {
+			properties: { status: { description: string } };
+		};
+		expect(schema.properties.status.description).toContain(
+			"open, fixed, verified, wontfix, cantreproduce or all",
 		);
 	});
 
@@ -1362,7 +1438,7 @@ describe("tools", () => {
 			};
 			// Each answer says where the case stands now, as this browser knows it.
 			expect(await status(2, "fixed", "Darker text")).toBe(
-				"Mark 2 is fixed, to verify.\nStill open: 1.",
+				"Mark 2 is fixed.\nStill open: 1.",
 			);
 			expect((await stored())?.resolution).toMatchObject({
 				kind: "fixed",
@@ -1386,10 +1462,10 @@ describe("tools", () => {
 				was: { kind: "fixed", note: "Darker text", verified: { app } },
 			});
 			expect(await status(1, "wontfix")).toBe(
-				"Mark 1 is resolved: Won't fix.\nStill open: 2.",
+				"Mark 1 is marked won't fix.\nStill open: 2.",
 			);
 			expect(await status(1, "cantreproduce")).toBe(
-				"Mark 1 is resolved: Can't reproduce.\nStill open: 2.",
+				"Mark 1 is marked can't reproduce.\nStill open: 2.",
 			);
 			expect(await status(1, "open")).toBe(
 				"Mark 1 is open again (it was Can't reproduce).\nStill open: 1, 2.",
@@ -1416,7 +1492,7 @@ describe("tools", () => {
 				"verified on a mark closed as won't fix",
 				[["wontfix"]],
 				["verified"],
-				{ error: "resolved as Won't fix" },
+				{ error: "marked won't fix" },
 			],
 			[
 				"verified with a note",
@@ -1519,12 +1595,12 @@ describe("tools", () => {
 			expect(reopen).toContain("Mark 2:");
 			expect(reopen).not.toContain("change nothing");
 			expect(reopen).not.toContain("will refuse");
-			// A reopen keeps the verified fix; then the mark may be dismissed.
+			// A reopen keeps the verified fix; then the mark may be set to won't fix.
 			const verified = (await stored())?.resolution;
 			await status(2, "open", "Not fixed after all");
 			expect((await stored())?.reopens?.[0]?.was).toEqual(verified as never);
 			expect(await status(2, "wontfix")).toBe(
-				"Mark 2 is resolved: Won't fix.\nStill open: 1.",
+				"Mark 2 is marked won't fix.\nStill open: 1.",
 			);
 			expect(tools.get("set_mark_status")?.description).toContain(
 				"changes only by a reopen",
@@ -1568,8 +1644,8 @@ describe("tools", () => {
 			).content[0]?.text;
 			expect(said).toBe(
 				[
-					"Mark 1 is fixed, to verify.",
-					"Mark 2 is fixed, to verify.",
+					"Mark 1 is fixed.",
+					"Mark 2 is fixed.",
 					"Mark 9: the case has no such mark.",
 					"Mark 3 is verified already; to add something, add a comment on the mark.",
 					"No mark is open now: the case is ready to verify.",
@@ -1598,7 +1674,7 @@ describe("tools", () => {
 				status: "wontfix",
 				note: "By design",
 			});
-			expect(asked).toContain("Mark 1: “Comment 1”, now Fixed, to verify.");
+			expect(asked).toContain("Mark 1: “Comment 1”, now Fixed.");
 			expect(asked).toContain("Mark 3: “Comment 3”, now Verified.");
 			expect(asked).toContain(
 				"Sitegloss will refuse this for mark 3 whatever you answer: Mark 3 is verified: reopen it first (status open, with a note) if it is wrong.",
@@ -1626,9 +1702,10 @@ describe("tools", () => {
 			).not.toContain("Reopened");
 			expect(cases(await call("list_cases"))[0].marks).toEqual({
 				open: 1,
-				toVerify: 0,
+				fixed: 0,
 				verified: 1,
-				dismissed: 0,
+				wontfix: 0,
+				cantreproduce: 0,
 			});
 		});
 
@@ -1705,7 +1782,7 @@ describe("tools", () => {
 			]);
 			expect(tool?.description).toContain("only on a mark that is fixed");
 			expect(INSTRUCTIONS).toContain(
-				"verified is for the person who checks the page with the fix, never for you",
+				"verified is for the person who verifies the fix on the page, never for you",
 			);
 			expect(INSTRUCTIONS).toContain("come from whoever wrote the case");
 			// True on either kind of team server (DEC-089).
@@ -2344,9 +2421,7 @@ describe("confirmations", () => {
 			mark: 2,
 			status: "verified",
 		});
-		expect(fixed.join("\n")).toContain(
-			"Mark 2: “Comment 2”, now Fixed, to verify.",
-		);
+		expect(fixed.join("\n")).toContain("Mark 2: “Comment 2”, now Fixed.");
 	});
 });
 
@@ -2705,7 +2780,7 @@ describe("the thread and closing (DEC-046)", () => {
 			"No mark is open now: the case is ready to verify.",
 		);
 		expect(caseAfter(c(["wontfix"]))).toBe(
-			"No mark is open now, and none waits to be verified.",
+			"No mark is open now, and none is fixed: the case is settled.",
 		);
 	});
 
@@ -2946,7 +3021,7 @@ describe("set_mark_attention and the flag in the reads (DEC-087)", () => {
 			status: "wontfix",
 		});
 		await expect(flag({ mark: 1, on: true })).rejects.toThrow(
-			"Mark 1 is already resolved: reopen it first, or ask in a comment.",
+			"Mark 1 is wontfix: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.",
 		);
 		await call("set_case_status", { caseId: "c_1", status: "closed" });
 		await expect(flag({ mark: 2, on: true })).rejects.toThrow(

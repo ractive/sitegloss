@@ -5668,3 +5668,61 @@ stays exactly as it was (DEC-071) where it has not.
   worker started just after a sync looks again only up to five minutes later, and a
   failed read is not asked again for ten minutes), the panel shows the old model: "My
   cases" and the sentences of DEC-071, no question. Nothing of the case is harmed.
+
+## DEC-090: A mark's status is one of five, said by its name everywhere, as the server's (owner, 7 December 2026)
+
+2026-12-07. sitegloss.dev now shows a mark's status as a flat list of five, with no groups
+and no second layer of words: Open, Fixed, Verified, Won't fix, Can't reproduce (its
+DEC-060). The extension says the same words wherever a person or an AI app reads it.
+
+- **Words.** A status is named by its label (`STATUS_LABEL`; "Fixed", no longer "Fixed, to
+  verify") and in counts and sentences in lower case: "2 open · 1 fixed · 3 verified · 1
+  won't fix". The action on a mark is **Set status…** (the open mark's strong button, and a
+  quiet one on every other mark in place of Change…), its form headed "Set the status of mark
+  N" with the field "Status" and the four choices with what each means, in the web app's
+  words; Open is set only by Reopen…. A fixed mark has Verify and Reopen…. The history says
+  "Set to fixed by Dana · 13 Nov, 11:00", "Verified by …", "Reopened by …". Not said any
+  more: resolve, resolved, resolution, dismissed, unsettled, "settled" of a mark, "To verify"
+  as a status, check for verify. "To verify" stays a case's state and what a person does
+  next; "settled" is a case's state only ("The case is settled: close it.").
+- **The filter** above the list is the web app's: All, a chip per status with its count,
+  and Needs attention while a mark is flagged (DEC-087). Several chips at once show the marks
+  of any of them, Needs attention narrows to the flagged ones; none pressed, or all five,
+  is All. A chip that counts no mark is left out unless pressed. The line over the list says
+  what it shows: "Showing 2: fixed or won't fix", "Showing 1 that needs attention: open, on
+  Cart", and keeps the mark changed last in the panel although its change took it out of the
+  filter, "Showing 2: 1 fixed, and mark 3, just changed", until a filter changes (the web
+  app's rule; `markFilter.kept`). As before here, a filter ends once none of its marks is
+  left or a mark is added. The rules are `src/sidepanel/mark-filter.ts`.
+- **Counts.** The panel, the case file and the tools count a case's marks from its marks,
+  which carry the status under every server version (a resolution's kind and whether it is
+  verified, DEC-023). The server's `CaseCounts` (`toVerify`, `closed`, and now `fixed`,
+  `wontfix`, `cantreproduce`) is not read anywhere in the extension: the sync reads cases
+  and marks, not the case list with counts. So no count needs a fallback for a server that
+  sends only `toVerify` and `closed`; should one ever be shown from the wire, `toVerify` is
+  the fixed marks and `closed` the won't fix and can't reproduce marks together, to be said
+  as "2 won't fix or can't reproduce". `list_cases` answers `marks` by status (`open`,
+  `fixed`, `verified`, `wontfix`, `cantreproduce`), as the server's does.
+- **The AI app.** `list_marks` takes a status by its name, `all`, or several in a list;
+  the first names `unsettled`, `to verify` and `dismissed` are still taken and mapped as
+  the server maps them, a name given twice counts once, an empty list is no status, and a
+  value it does not take is answered with the names it takes. The schema leaves the values
+  to the tool (any string, or a list of strings), so that the first names reach it; the
+  description offers the new names only. The overview and its `list_marks` calls say the
+  statuses by name (`test/mark-overview.json`, synced). Descriptions, instructions and
+  answers say the statuses by name and "verify" for verify; `set_mark_status` answers "Mark
+  2 is fixed.", "Mark 4 is marked won't fix.".
+- **The hand-back question** says "The case is settled" where the case is settled, as the
+  server's does, and a settled case whose reporter left offers Close case to whoever may
+  close it.
+- **Names in the code.** `ResolveChoice` is `StatusChoice`, `RESOLVE_CHOICES`
+  `STATUS_CHOICES`, `RESOLUTION_LABEL` `KIND_LABEL`, `caseCounts` gave way to
+  `statusCounts` and `groupCounts` (the group counts only for the case's state, the
+  server's rule), the panel's `resolveMark` is `setMarkStatus`, the form's mode, the page's
+  message (`mark:status`) and the buttons' `data-mark-action` say `status`/`set-status`.
+  `GROUP_LABEL` is gone. Kept: `StatusGroup`, `GROUP_OF` and `STATUS_GROUPS` (the case's
+  state and the pins' colours, as the server keeps them), `resolution` and `Resolution`
+  (the record behind a status, also on the wire and in stored cases), the rows'
+  `data-resolved` attribute, `withChoice`, `withResolution`, `RESOLVED_OPACITY`.
+- **Stored data and the wire** are untouched: a case is stored, exported and sent as
+  before, so nothing a person has needs a migration.

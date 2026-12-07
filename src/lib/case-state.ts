@@ -6,21 +6,21 @@
  * code; `test/case-state.json` is a byte copy of the server's vectors, copied
  * again when they change (as `pageKey`'s are).
  *
- * | State         | When                                                                 |
- * |---------------|----------------------------------------------------------------------|
- * | `empty`       | no marks, not closed                                                 |
- * | `new`         | marks, at least one open, none fixed, verified or dismissed yet       |
- * | `in progress` | at least one open mark, and at least one fixed, verified or dismissed |
- * | `to verify`   | no open mark, at least one fixed and waiting to be verified           |
- * | `settled`     | every mark verified or dismissed, not closed                         |
- * | `closed`      | the case is closed                                                   |
+ * | State         | When                                                                                   |
+ * |---------------|----------------------------------------------------------------------------------------|
+ * | `empty`       | no marks, not closed                                                                   |
+ * | `new`         | marks, at least one open, none fixed, verified, won't fix or can't reproduce           |
+ * | `in progress` | at least one open mark, and at least one fixed, verified, won't fix or can't reproduce |
+ * | `to verify`   | no open mark, at least one fixed                                                       |
+ * | `settled`     | every mark verified, won't fix or can't reproduce, not closed                          |
+ * | `closed`      | the case is closed                                                                     |
  */
 
 import {
 	assigneeOf,
 	type Case,
-	type CaseCounts,
-	caseCounts,
+	type GroupCounts,
+	groupCounts,
 	type UserRef,
 } from "./case.ts";
 
@@ -39,11 +39,11 @@ export const TURNS = ["assignee", "reporter", "nobody"] as const;
 export type Turn = (typeof TURNS)[number];
 
 /** The case's state from its marks' counts and whether it is closed. */
-export function caseState(counts: CaseCounts, closed: boolean): CaseState {
+export function caseState(counts: GroupCounts, closed: boolean): CaseState {
 	if (closed) return "closed";
-	const settled = counts.toVerify + counts.verified + counts.dismissed;
-	if (counts.open + settled === 0) return "empty";
-	if (counts.open > 0) return settled === 0 ? "new" : "in progress";
+	const notOpen = counts.toVerify + counts.verified + counts.dismissed;
+	if (counts.open + notOpen === 0) return "empty";
+	if (counts.open > 0) return notOpen === 0 ? "new" : "in progress";
 	return counts.toVerify > 0 ? "to verify" : "settled";
 }
 
@@ -110,7 +110,7 @@ export function isAssignedTo(
 
 /** Where case `c` stands, from its marks here. */
 export const stateOf = (c: Case): CaseState =>
-	caseState(caseCounts(c), c.closed !== undefined);
+	caseState(groupCounts(c), c.closed !== undefined);
 
 /** Who it is assigned to as shown here (`assigneeOf`), `null` for nobody or not known. */
 export const assignedTo = (c: Case): UserRef | null => assigneeOf(c) ?? null;

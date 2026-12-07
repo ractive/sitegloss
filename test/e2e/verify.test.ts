@@ -38,7 +38,7 @@ const row = (id: string) => `document.querySelector('[data-mark="${id}"]')`;
 const act = (id: string, name: string) =>
 	`${row(id)}?.querySelector('[data-mark-action="${name}"]')`;
 const chips = `[...document.querySelectorAll("#case-status .chip")].map((b) => b.textContent.trim())`;
-const bar = `[...document.querySelectorAll("#case-status .progress > span")].map((s) => s.dataset.kind)`;
+const bar = `[...document.querySelectorAll("#case-status .progress > span")].map((s) => s.dataset.status)`;
 
 /** Reopen… on mark `id`, its note `note`: the button waits for the text. */
 async function reopen(panel: Page, id: string, note: string): Promise<void> {
@@ -89,21 +89,22 @@ inFullSet("Verify", () => {
 		const panel = await panelHome(h);
 		await openCase(panel, "Hand back");
 		for (const id of ["m1", "m2"]) {
-			await panel.eval(`${act(id, "resolve")}.click()`);
-			await panel.waitFor(`${row(id)}.querySelector("[data-form=resolve]")`);
+			await panel.eval(`${act(id, "set-status")}.click()`);
+			await panel.waitFor(`${row(id)}.querySelector("[data-form=set-status]")`);
 			await panel.eval(`(() => {
-				const form = ${row(id)}.querySelector("[data-form=resolve]");
+				const form = ${row(id)}.querySelector("[data-form=set-status]");
 				form.querySelector('input[value="fixed"]').click();
 				const note = form.querySelector("input.note");
 				note.value = "Darker text";
 				note.dispatchEvent(new Event("input"));
-				form.querySelector('[data-mark-action="resolve-done"]').click();
+				form.querySelector('[data-mark-action="set-status-done"]').click();
 			})()`);
 			await panel.waitFor(`${row(id)}?.dataset.status === "fixed"`);
 		}
 		expect(await panel.eval<string[]>(chips)).toEqual([
+			"All 3",
 			"● Open 1",
-			"◐ To verify 2",
+			"◐ Fixed 2",
 		]);
 		const file = await exportOpenCase(h, panel);
 
@@ -114,7 +115,7 @@ inFullSet("Verify", () => {
 			await panel.eval<string>(
 				`document.querySelector('[data-case="${tester.id}"]').textContent`,
 			),
-		).not.toContain("to verify");
+		).not.toContain("fixed");
 		await importFile(panel, file);
 		const replace = `document.querySelector('[data-action="import-replace"]')`;
 		await panel.waitFor(replace);
@@ -122,7 +123,7 @@ inFullSet("Verify", () => {
 			await panel.eval<string>(
 				`document.querySelector('[data-role="import-counts"]').textContent`,
 			),
-		).toBe("Here: 3 open. In the file: 1 open, 2 to verify.");
+		).toBe("Here: 3 open. In the file: 1 open, 2 fixed.");
 		await panel.click(replace);
 		await until(storedCases, (cases) =>
 			cases.some(
@@ -138,22 +139,22 @@ inFullSet("Verify", () => {
 				`${row(id)}.querySelector(".mark-sub .pill")?.textContent ?? null`,
 			);
 		expect([await pill("m1"), await pill("m2"), await pill("m3")]).toEqual([
-			"To verify",
-			"To verify",
+			"Fixed",
+			"Fixed",
 			null,
 		]);
-		expect(await panel.eval<string[]>(bar)).toEqual(["open", "toVerify"]);
+		expect(await panel.eval<string[]>(bar)).toEqual(["open", "fixed"]);
 
-		// The tester's filter: only the marks to verify, then all again.
+		// The tester's filter: only the fixed marks, then all again.
 		await panel.click(
-			`document.querySelector('#case-status .chip[data-group="toVerify"]')`,
+			`document.querySelector('#case-status .chip[data-chip="fixed"]')`,
 		);
 		await panel.waitFor(`document.querySelectorAll("li.mark").length === 2`);
 		expect(
 			await panel.eval<string>(
 				`document.getElementById("marks-filtered").textContent`,
 			),
-		).toBe("Showing 2 of 3 marks. Show all");
+		).toBe("Showing 2: fixed. Show all");
 		await panel.click(`document.querySelector('[data-action="show-all"]')`);
 		await panel.waitFor(`document.querySelectorAll("li.mark").length === 3`);
 
@@ -174,13 +175,14 @@ inFullSet("Verify", () => {
 		await panel.click(`${row("m1")}.querySelector('.head-verify')`);
 		await panel.waitFor(`${row("m1")}?.dataset.status === "verified"`);
 		expect(await panel.eval<string[]>(chips)).toEqual([
+			"All 3",
 			"● Open 1",
-			"◐ To verify 1",
+			"◐ Fixed 1",
 			"✓ Verified 1",
 		]);
 		expect(await panel.eval<string[]>(bar)).toEqual([
 			"open",
-			"toVerify",
+			"fixed",
 			"verified",
 		]);
 

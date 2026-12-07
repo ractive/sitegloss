@@ -1,33 +1,13 @@
 /**
  * A mark's "needs attention" flag in the side panel (DEC-087, the server's
- * DEC-058): whether the flag may be set or cleared on a case here, what the
- * list's status filter counts of it, and its words. The view draws it.
+ * DEC-058): whether the flag may be set or cleared on a case here, and its
+ * words. The view draws it; the list's filter is `mark-filter.ts`.
  */
 
-import {
-	type Attention,
-	type Case,
-	GROUP_OF,
-	type Mark,
-	markStatus,
-	type StatusGroup,
-} from "../lib/case.ts";
+import type { Attention } from "../lib/case.ts";
 import { type FlagOffer, flagOfferOf } from "../lib/flag-offer.ts";
 import { caseSync, teamOf } from "./cloud-view.ts";
 import type { PanelState } from "./state.ts";
-
-/** What the list's status filter shows: a status group, or the flagged marks. */
-export type MarkGroup = StatusGroup | "attention";
-
-/** Whether the mark `a` is one of `group`. */
-export const inGroup = (a: Mark, group: MarkGroup): boolean =>
-	group === "attention"
-		? a.attention !== undefined
-		: GROUP_OF[markStatus(a)] === group;
-
-/** How many marks of `c` are of `group`. */
-export const groupCount = (c: Pick<Case, "marks">, group: MarkGroup): number =>
-	c.marks.filter((a) => inGroup(a, group)).length;
 
 /**
  * Whether the flag's commands are offered on the case `caseId` (DEC-087),

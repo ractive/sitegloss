@@ -15,8 +15,8 @@
 import {
 	type AssignedBy,
 	type Case,
-	type CaseCounts,
-	caseCounts,
+	type GroupCounts,
+	groupCounts,
 	type Mark,
 	markStatus,
 	type UserRef,
@@ -32,8 +32,12 @@ export type HandBackQuestion =
 			assignee: UserRef;
 			state: "to verify" | "settled";
 	  }
-	/** The same, but whoever started it left the team: nobody is there to verify it. */
-	| { kind: "reporter gone"; assignee: UserRef }
+	/** The same, but whoever started it left the team: nobody is there to verify it, or (settled) the case is to close. */
+	| {
+			kind: "reporter gone";
+			assignee: UserRef;
+			state: "to verify" | "settled";
+	  }
 	/** Marks open again while its reporter has it, and someone it was assigned back from: assign it to them? */
 	| {
 			kind: "to fixer";
@@ -46,7 +50,7 @@ export type HandBackQuestion =
 	  };
 
 export interface QuestionInput {
-	counts: CaseCounts;
+	counts: GroupCounts;
 	closed: boolean;
 	assignee: UserRef | null;
 	/** Who started the case while they are a member of its team; null: gone, or none on record. */
@@ -69,7 +73,7 @@ export function handBackQuestion(
 		assignee !== null &&
 		!input.assignedToVerify
 	) {
-		if (reporter === null) return { kind: "reporter gone", assignee };
+		if (reporter === null) return { kind: "reporter gone", assignee, state };
 		if (assignee.id !== reporter.id)
 			return { kind: "to reporter", reporter, assignee, state };
 		return null;
@@ -99,9 +103,19 @@ export function handBackQuestion(
 const openNow = (q: Extract<HandBackQuestion, { kind: "to fixer" }>): string =>
 	`${q.open === 1 ? `Mark ${q.first} is` : `Mark ${q.first} and ${q.open - 1} more are`} open${q.again ? " again" : ""}`;
 
-/** What the question is for: "to verify", or "to close" when nothing waits to be verified. */
+/** What the question is for: "to verify", or "to close" when the case is settled. */
 const purpose = (state: "to verify" | "settled"): string =>
 	state === "to verify" ? "to verify" : "to close";
+
+/** How the question starts: no mark open, or the case settled ("settled" is a case's state, never a mark's). */
+const standing = (state: "to verify" | "settled"): string =>
+	state === "settled" ? "The case is settled" : "No mark is open any more";
+
+/** "No mark is open any more. The case is still assigned to Dana", "The case is settled and still assigned to Dana". */
+const stillAssigned = (state: "to verify" | "settled", to: string): string =>
+	state === "settled"
+		? `The case is settled and still assigned to ${to}`
+		: `No mark is open any more. The case is still assigned to ${to}`;
 
 /** The question as a person reads it, and its one button, if they may assign. */
 export function questionForPerson(
@@ -128,18 +142,21 @@ export function questionForPerson(
 		case "to reporter":
 			if (q.reporter.id === viewerId || !mayAssign)
 				return {
-					text: `No mark is open any more. The case is still assigned to ${name(q.assignee)}.`,
+					text: `${stillAssigned(q.state, name(q.assignee))}.`,
 					namesAssignee: true,
 					...button(q.reporter),
 				};
 			return {
-				text: `No mark is open any more: assign the case to ${q.reporter.name} ${purpose(q.state)}.`,
+				text: `${standing(q.state)}: assign the case to ${q.reporter.name} ${purpose(q.state)}.`,
 				namesAssignee: false,
 				...button(q.reporter),
 			};
 		case "reporter gone":
 			return {
-				text: `No mark is open any more, and whoever started the case is no longer in the team: nobody is there to verify it. The case is still assigned to ${name(q.assignee)}.`,
+				text:
+					q.state === "settled"
+						? `The case is settled, and whoever started it is no longer in the team: it is still assigned to ${name(q.assignee)}, to close.`
+						: `No mark is open any more, and whoever started the case is no longer in the team: nobody is there to verify it. The case is still assigned to ${name(q.assignee)}.`,
 				namesAssignee: true,
 			};
 		case "to fixer":
@@ -167,9 +184,11 @@ export function questionForApp(q: HandBackQuestion, callerId: string): string {
 		person.id === callerId ? "the user" : person.name;
 	switch (q.kind) {
 		case "to reporter":
-			return `No mark is open any more. The case is still assigned to ${who(q.assignee)}: ask the user whether to assign it to ${who(q.reporter)} ${purpose(q.state)}, and call assign_case only on their yes.`;
+			return `${stillAssigned(q.state, who(q.assignee))}: ask the user whether to assign it to ${who(q.reporter)} ${purpose(q.state)}, and call assign_case only on their yes.`;
 		case "reporter gone":
-			return `No mark is open any more. The case is still assigned to ${who(q.assignee)}, and whoever started it is no longer in the team: nobody is there to verify it.`;
+			return q.state === "settled"
+				? `The case is settled and still assigned to ${who(q.assignee)}, and whoever started it is no longer in the team: it is to close.`
+				: `No mark is open any more. The case is still assigned to ${who(q.assignee)}, and whoever started it is no longer in the team: nobody is there to verify it.`;
 		case "to fixer":
 			return `${openNow(q)}. The case is assigned to ${who(q.holder)}: ask the user whether to assign it to ${who(q.fixer)}, and call assign_case only on their yes.`;
 	}
@@ -268,7 +287,7 @@ export function questionOf(
 			? now.handedBackFrom
 			: null;
 	return handBackQuestion({
-		counts: caseCounts(c),
+		counts: groupCounts(c),
 		closed: c.closed !== undefined,
 		assignee: now.assignee,
 		reporter: reporterHere ? (c.createdBy ?? null) : null,

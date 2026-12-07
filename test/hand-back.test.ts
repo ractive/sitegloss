@@ -86,6 +86,37 @@ describe("what an AI app is told: ask the user, assign only on their yes", () =>
 		).toBe(
 			"No mark is open any more. The case is still assigned to the user, and whoever started it is no longer in the team: nobody is there to verify it.",
 		);
+		// Settled: the case is to close; "settled" is said of the case (DEC-090).
+		expect(
+			questionForApp(
+				handBackQuestion({
+					counts: { open: 0, toVerify: 0, verified: 1, dismissed: 1 },
+					closed: false,
+					assignee: DANA,
+					reporter: null,
+					handedBackFrom: null,
+					opened: [],
+				}) as NonNullable<ReturnType<typeof handBackQuestion>>,
+				DANA.id,
+			),
+		).toBe(
+			"The case is settled and still assigned to the user, and whoever started it is no longer in the team: it is to close.",
+		);
+		expect(
+			questionForApp(
+				handBackQuestion({
+					counts: { open: 0, toVerify: 0, verified: 2, dismissed: 0 },
+					closed: false,
+					assignee: DANA,
+					reporter: TESS,
+					handedBackFrom: null,
+					opened: [],
+				}) as NonNullable<ReturnType<typeof handBackQuestion>>,
+				DANA.id,
+			),
+		).toBe(
+			"The case is settled and still assigned to the user: ask the user whether to assign it to Tess Tester to close, and call assign_case only on their yes.",
+		);
 		const c = {
 			...withMarks("open"),
 			assignee: TESS,

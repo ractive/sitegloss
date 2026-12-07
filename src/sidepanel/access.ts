@@ -213,7 +213,7 @@ export function oneTabWay(w: Words): string {
  * one-tab way lets it see, and Verify shows where it is.
  */
 export function verifyHereWay(w: Words): string {
-	return `Sitegloss cannot see which page this tab shows yet. To verify here, ${clickTheIcon(w)} Or verify anyway if you checked it elsewhere.`;
+	return `Sitegloss cannot see which page this tab shows yet. To verify here, ${clickTheIcon(w)} Or verify anyway if you verified it elsewhere.`;
 }
 
 /** The click that lets Sitegloss onto the tab in front, as the browser shows it. */

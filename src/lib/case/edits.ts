@@ -27,9 +27,9 @@ import {
 	mayFlag,
 	type Reopen,
 	type ResolutionKind,
-	type ResolveChoice,
 	resolutionFor,
-	STATUS_LABEL,
+	type StatusChoice,
+	statusWord,
 	textLength,
 	type UserRef,
 } from "./format.ts";
@@ -58,14 +58,14 @@ function changed(
 export interface ResolutionChange {
 	kind: ResolutionKind;
 	note?: string;
-	/** Fixed and verified at once (the panel's "Fixed and verified"); only with `fixed`. */
+	/** Fixed and verified at once (the panel's Verified in Set status…); only with `fixed`. */
 	verified?: boolean;
 	/** The AI app that sets it through a tool. */
 	app?: FindingApp;
 }
 
 /**
- * The case with the mark settled as `change`, in place of any resolution it
+ * The case with the mark's status set as `change`, in place of any record it
  * had. A verified fix stays verified as it was when it is still chosen.
  */
 export function withResolution(
@@ -84,7 +84,7 @@ export function withResolution(
 					? (a.resolution?.verified ?? { at: now })
 					: undefined;
 			return {
-				// Settled: its flag is answered (DEC-087).
+				// Its status set: its flag is answered (DEC-087).
 				...unflagged(a),
 				resolution: {
 					kind: change.kind,
@@ -100,14 +100,14 @@ export function withResolution(
 }
 
 /**
- * The panel's Resolve… and Change…: another kind replaces the resolution;
+ * The panel's Set status…: another kind replaces the status record;
  * the same kind keeps when and by whom it was set, and changes only the note
  * and whether the fix is verified. Nothing changed writes nothing.
  */
 export function withChoice(
 	c: Case,
 	markId: string,
-	choice: ResolveChoice,
+	choice: StatusChoice,
 	note: string,
 	now: string,
 ): Case {
@@ -127,7 +127,7 @@ export function withChoice(
 			(a) => {
 				const { note: _n, verified: _v, ...kept } = r;
 				return {
-					// Verified now: its flag is answered; a note changed is no settle (DEC-087).
+					// Verified now: its flag is answered; a note changed is no status set (DEC-087).
 					...(verified !== undefined && r.verified === undefined
 						? unflagged(a)
 						: a),
@@ -163,7 +163,7 @@ export function withVerified(
 			const r = a.resolution;
 			if (r?.kind !== "fixed")
 				throw new CaseError(
-					`Mark ${a.number} is ${STATUS_LABEL[markStatus(a)].toLowerCase()}: only a fixed mark can be verified.`,
+					`Mark ${a.number} is ${statusWord(markStatus(a))}: only a fixed mark can be verified.`,
 				);
 			return {
 				// Verified: its flag is answered (DEC-087).
@@ -222,7 +222,7 @@ export function withReopen(
 }
 
 /**
- * `c` after `next`: a mark that went from settled to open opens a closed
+ * `c` after `next`: a mark set back to open opens a closed
  * case, as at the server (DEC-046).
  */
 function openedBy(c: Case, next: Case): Case {
@@ -247,7 +247,7 @@ function unflagged(a: Mark): Mark {
 /**
  * The case with the mark flagged as needing a person's attention, with
  * `note` why (`on`), or its flag cleared (DEC-087, the server's DEC-058).
- * Only an open mark or one fixed (to verify) of an open case is flagged:
+ * Only an open or fixed mark of an open case is flagged:
  * else a `CaseError` that says so; a flag is cleared on any mark. Flagging a
  * flagged mark again replaces who, when and the note; clearing a mark that
  * is not flagged changes nothing.
@@ -268,7 +268,7 @@ export function withAttention(
 		);
 	if (!mayFlag(c, a))
 		throw new CaseError(
-			`Mark ${a.number} is already resolved (${STATUS_LABEL[markStatus(a)].toLowerCase()}): reopen it first, or ask in a comment.`,
+			`Mark ${a.number} is ${statusWord(markStatus(a))}: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.`,
 		);
 	const note = cutText(change.note?.trim() ?? "", MAX_ATTENTION_NOTE);
 	const attention: Attention = {

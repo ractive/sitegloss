@@ -114,6 +114,7 @@ import {
 import { isUntouched, mayHold, newCase, type TabAnswer } from "./fresh.ts";
 import { CaseHints } from "./hints.ts";
 import { flagRefusal, markChange } from "./mark-change.ts";
+import { isFilterOn, isOnlyFixed, ONLY_FIXED } from "./mark-filter.ts";
 import {
 	linkStep,
 	markTargets,
@@ -1030,7 +1031,7 @@ function endEmptyStatus(s: PanelState): void {
 	const f = s.markFilter;
 	const c = s.current;
 	if (f === undefined || c === undefined || f.caseId !== c.id) return;
-	if (!statusLeft(c, s.markPage, s.tab?.url, f.group)) s.markFilter = undefined;
+	if (!statusLeft(c, s.markPage, s.tab?.url, f)) s.markFilter = undefined;
 }
 
 function releaseImages(s: PanelState): void {
@@ -1110,13 +1111,13 @@ function startVerifying(c: Case, focus: boolean): void {
 	const first = firstToVerify(now, (a) => verifiesHere(now, a, state.tab?.url));
 	if (first === undefined) {
 		// Verified meanwhile (by the team, an AI app): say so, filter nothing.
-		if (state.markFilter?.group === "toVerify")
+		if (state.markFilter !== undefined && isOnlyFixed(state.markFilter))
 			actions.filterMarks(c.id, undefined);
-		caseHintWriter()("No mark waits to be checked any more.");
+		caseHintWriter()("No mark waits to be verified any more.");
 		return;
 	}
 	// As a status chip and a picked pin: those marks, on every page, the first open.
-	actions.filterMarks(c.id, "toVerify");
+	actions.filterMarks(c.id, ONLY_FIXED);
 	actions.filterPage(c.id, undefined);
 	update(
 		(s) =>
@@ -2461,7 +2462,7 @@ const actions: Actions = {
 				text:
 					mode === "comment"
 						? a.comment
-						: mode === "resolve"
+						: mode === "status"
 							? (a.resolution?.note ?? "")
 							: mode === "attention"
 								? (a.attention?.note ?? "")
@@ -2480,7 +2481,7 @@ const actions: Actions = {
 		update((s) => (s.markEdit = undefined));
 	},
 
-	resolveMark(c, a, kind, note) {
+	setMarkStatus(c, a, kind, note) {
 		const now = new Date().toISOString();
 		void changeMark(c, a, (current, id) => ({
 			value: withChoice(current, id, kind, note, now),
@@ -2525,14 +2526,21 @@ const actions: Actions = {
 		}));
 	},
 
-	filterMarks(caseId, group) {
+	filterMarks(caseId, filter) {
 		update((s) => {
 			const highest = Math.max(
 				0,
 				...(s.current?.marks.map((a) => a.number) ?? []),
 			);
 			s.markFilter =
-				group === undefined ? undefined : { caseId, group, upTo: highest };
+				filter === undefined || !isFilterOn(filter)
+					? undefined
+					: {
+							caseId,
+							statuses: filter.statuses,
+							attention: filter.attention,
+							upTo: highest,
+						};
 		});
 	},
 
@@ -2542,6 +2550,11 @@ const actions: Actions = {
 				choice === undefined || s.current?.id !== caseId
 					? undefined
 					: { caseId, choice, upTo: highestMark(s.current) };
+			// Another page: the mark kept after its change goes (the web app's rule).
+			if (s.markFilter?.kept !== undefined) {
+				const { kept: _k, ...rest } = s.markFilter;
+				s.markFilter = rest;
+			}
 			endEmptyStatus(s);
 		});
 	},
@@ -2962,7 +2975,7 @@ function caseChanged(caseId: string): void {
 		.then((c) =>
 			c === undefined
 				? clearDeleted(caseId, title)
-				: // A mark settled or deleted elsewhere (an AI app, another window).
+				: // A mark whose status was set, or deleted, elsewhere (an AI app, another window).
 					redrawLoaded(c),
 		)
 		.finally(() => lastTitles.delete(caseId));
@@ -3283,6 +3296,10 @@ async function changeMark(
 			if (!keepEdit && s.markEdit?.markId === markId) s.markEdit = undefined;
 			if (s.markDeleteArmed?.markId === markId) s.markDeleteArmed = undefined;
 			if (s.current?.id === caseId) s.current = saved;
+			// Changed under a filter: it stays in the list while the filter
+			// holds, even if the change took it out (the web app's rule).
+			if (s.markFilter?.caseId === caseId)
+				s.markFilter = { ...s.markFilter, kept: markId };
 		});
 		announce(caseId);
 		await refreshCase();

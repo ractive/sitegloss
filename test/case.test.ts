@@ -3,11 +3,12 @@ import {
 	addedImage,
 	type Case,
 	CaseError,
-	caseCounts,
 	caseImages,
 	cleanLink,
 	cleanTitle,
+	countsText,
 	cutText,
+	groupCounts,
 	linkProblem,
 	MAX_COMMENT,
 	MAX_LINK,
@@ -23,6 +24,7 @@ import {
 	nextNumbers,
 	plainUrl,
 	shapeOnBox,
+	statusCounts,
 	textLength,
 	validateCase,
 	withAttention,
@@ -788,7 +790,7 @@ describe("Verify: statuses, reopens and their format (DEC-023)", () => {
 		expect(() => validateCase(file)).toThrow("case.marks[0].reopens[0].note");
 	});
 
-	test("caseCounts: open, to verify, verified, dismissed", () => {
+	test("the counts by status, by group for the case's state, and in words (DEC-090)", () => {
 		const c = withMarks();
 		const [first] = c.marks as [Mark];
 		c.marks = [1, 2, 3, 4, 5].map((n) => ({
@@ -801,18 +803,30 @@ describe("Verify: statuses, reopens and their format (DEC-023)", () => {
 		d = withResolution(d, "m3", { kind: "fixed", verified: true }, T1);
 		d = withResolution(d, "m4", { kind: "wontfix" }, T1);
 		d = withResolution(d, "m5", { kind: "cantreproduce" }, T1);
-		expect(caseCounts(d)).toEqual({
+		expect(statusCounts(d)).toEqual({
+			open: 1,
+			fixed: 1,
+			verified: 1,
+			wontfix: 1,
+			cantreproduce: 1,
+		});
+		expect(groupCounts(d)).toEqual({
 			open: 1,
 			toVerify: 1,
 			verified: 1,
 			dismissed: 2,
 		});
-		expect(caseCounts({ ...c, marks: [] })).toEqual({
+		expect(countsText(statusCounts(d))).toBe(
+			"1 open · 1 fixed · 1 verified · 1 won't fix · 1 can't reproduce",
+		);
+		const none = { ...c, marks: [] };
+		expect(groupCounts(none)).toEqual({
 			open: 0,
 			toVerify: 0,
 			verified: 0,
 			dismissed: 0,
 		});
+		expect(countsText(statusCounts(none))).toBe("");
 	});
 });
 
@@ -1198,13 +1212,13 @@ describe("a mark's flag (DEC-087): the server's rules, here before the server an
 		expect(flagOf(validateCase(flagged))).toEqual(flagOf(flagged));
 	});
 
-	test("refused on a settled mark and in a closed case; a flag is cleared on any", () => {
+	test("refused on a verified, won't fix or can't reproduce mark and in a closed case; a flag is cleared on any", () => {
 		for (const done of [
 			withChoice(one(), "m1", "verified", "", NOW),
 			withChoice(one(), "m1", "wontfix", "", NOW),
 			withChoice(one(), "m1", "cantreproduce", "", NOW),
 		])
-			expect(() => flag(done)).toThrow("reopen it first");
+			expect(() => flag(done)).toThrow("Reopen it first");
 		const closed = withClosed(one(), true, NOW);
 		expect(() => flag(closed)).toThrow("The case is closed");
 	});

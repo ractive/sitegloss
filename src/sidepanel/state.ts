@@ -5,12 +5,12 @@
  * of work for the same thing makes an older one drop its result (`Latest`).
  */
 
-import { type Case, markFor, type ResolveChoice } from "../lib/case.ts";
+import { type Case, markFor, type StatusChoice } from "../lib/case.ts";
 import type { CloudStatus, SyncMode } from "../lib/cloud/book.ts";
 import type { CheckedExport } from "../lib/export.ts";
 import type { MarkMatch, OverlayState } from "../lib/messages.ts";
 import type { SyncStatus, SyncTargetKind } from "../lib/sync.ts";
-import type { MarkGroup } from "./attention.ts";
+import type { MarkFilter } from "./mark-filter.ts";
 import type { Copied } from "./next-step.ts";
 import type { ChosenPage } from "./page-filter.ts";
 import type { Size } from "./size.ts";
@@ -23,13 +23,13 @@ export interface MarkEdit {
 	 */
 	mark: string;
 	/**
-	 * Resolve… or Change…, Edit comment, Reopen… with its note (DEC-023), or
-	 * Needs attention… with its note (DEC-087).
+	 * Set status…, Edit comment, Reopen… with its note (DEC-023), or Needs
+	 * attention… with its note (DEC-087).
 	 */
-	mode: "resolve" | "comment" | "reopen" | "attention";
-	/** The status chosen (resolve). */
-	kind: ResolveChoice;
-	/** The note (resolve, reopen, attention) or the comment (comment), as typed. */
+	mode: "status" | "comment" | "reopen" | "attention";
+	/** The status chosen (status). */
+	kind: StatusChoice;
+	/** The note (status, reopen, attention) or the comment (comment), as typed. */
 	text: string;
 }
 
@@ -189,7 +189,7 @@ export interface PanelState {
 	downloads: boolean;
 	/** When "Delete" was clicked once. */
 	deleteArmedAt: number | undefined;
-	/** A mark of the open case being resolved or its comment edited. */
+	/** A mark of the open case whose status is being set, or its comment edited. */
 	markEdit: MarkEdit | undefined;
 	/**
 	 * The open case's title being changed (DEC-026): the text typed, and why
@@ -202,11 +202,16 @@ export interface PanelState {
 	 */
 	linking: { caseId: string; text: string; error?: string } | undefined;
 	/**
-	 * The status chip pressed: the open case's list shows only those marks,
-	 * while there are any and no mark above `upTo` (the highest number when
-	 * it was pressed) was added.
+	 * The status chips pressed (DEC-090): the open case's list shows only
+	 * the marks they let through, while there are any and no mark above
+	 * `upTo` (the highest number when one was pressed) was added. `kept`: the
+	 * mark changed last in the panel since, which stays in the list when the
+	 * change took it out of the filter (the web app's rule), until a filter
+	 * changes.
 	 */
-	markFilter: { caseId: string; group: MarkGroup; upTo: number } | undefined;
+	markFilter:
+		| (MarkFilter & { caseId: string; upTo: number; kept?: string })
+		| undefined;
 	/**
 	 * The page filter of the open case's list (`page-filter.ts`): this page
 	 * (it follows the tab) or one page of the case; none: all pages.

@@ -8,9 +8,9 @@ import {
 	type ElementDetails,
 	type Highlight,
 	type PageInfo,
-	RESOLVE_CHOICES,
 	type Rect,
-	type ResolveChoice,
+	STATUS_CHOICES,
+	type StatusChoice,
 	type Viewport,
 } from "./case.ts";
 import type { Inspection, Relation } from "./inspect.ts";
@@ -336,7 +336,7 @@ export type WorkerRequest =
 			number: number;
 			/**
 			 * What the panel opens for the mark: its image dialog (the
-			 * default), or its comment, resolve or reopen form, where the
+			 * default), or its comment, status or reopen form, where the
 			 * page's own field could not load (DEC-064).
 			 */
 			what?: PanelMarkWhat;
@@ -392,13 +392,13 @@ export const IMAGES_FOR_KEY = "sitegloss.imagesFor";
 export type PanelMarkWhat =
 	| "images"
 	| "comment"
-	| "resolve"
+	| "status"
 	| "reopen"
 	| "attention";
 export const PANEL_MARK_WHAT: readonly PanelMarkWhat[] = [
 	"images",
 	"comment",
-	"resolve",
+	"status",
 	"reopen",
 	"attention",
 ];
@@ -674,12 +674,12 @@ export type MarkRequest = (
 	| { type: "mark:picked"; caseId: string; markId: string }
 	| { type: "mark:comment"; caseId: string; markId: string; text: string }
 	| { type: "mark:delete"; caseId: string; markId: string }
-	/** Resolve… and Change…: how it is settled, with a note or "". */
+	/** Set status…: the status chosen, with a note or "" (DEC-090). */
 	| {
-			type: "mark:resolve";
+			type: "mark:status";
 			caseId: string;
 			markId: string;
-			kind: ResolveChoice;
+			kind: StatusChoice;
 			note: string;
 	  }
 	| { type: "mark:verify"; caseId: string; markId: string }
@@ -713,7 +713,7 @@ const MARK_REQUESTS: ReadonlySet<string> = new Set<MarkRequest["type"]>([
 	"mark:picked",
 	"mark:comment",
 	"mark:delete",
-	"mark:resolve",
+	"mark:status",
 	"mark:verify",
 	"mark:reopen",
 	"mark:attention",
@@ -745,9 +745,9 @@ export function isMarkRequest(message: unknown): message is MarkRequest {
 		(m["type"] !== "mark:reopen" || typeof m["note"] === "string") &&
 		(m["type"] !== "mark:attention" ||
 			(typeof m["on"] === "boolean" && typeof m["note"] === "string")) &&
-		(m["type"] !== "mark:resolve" ||
+		(m["type"] !== "mark:status" ||
 			(typeof m["note"] === "string" &&
-				RESOLVE_CHOICES.includes(m["kind"] as ResolveChoice)))
+				STATUS_CHOICES.includes(m["kind"] as StatusChoice)))
 	);
 }
 
