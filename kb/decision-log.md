@@ -5914,3 +5914,35 @@ verify: the comment on the case says "what changed, the branch or pull request, 
 verify it". The extension gives the same text (`src/lib/agent-instructions.ts`), held to the
 copied vector `test/agent-instructions.json`, synced from the service's main. Nothing else
 in its vectors or API document moved.
+
+## DEC-093: The words for people and the case's summary, and a point mark said as point, as the service's (owner, 7 December 2026)
+
+2026-12-07. The service settled one word for each person and for the case's own text, and
+says "point" for a mark placed on one spot. The extension follows wherever a person or an AI
+app reads it.
+
+- **People.** The member who created a case is its **reporter**; whom it is assigned to is
+  its **assignee** ("assigned to Dana"). No text says creator, "whoever started it",
+  developer, "is on it", holder, hand over or back, turn, "your turn", My cases or "waits for
+  you". The next step and the hand-back question are the service's sentences again ("It is
+  assigned to Dana: 3 marks are open.", "…, and its reporter is no longer in the team",
+  "…, and the case is assigned to nobody yet.", "3 marks are open: fix them yourself or with
+  an AI app.").
+- **A false sentence fixed.** With the hand-back model, a member who may not assign read
+  "N marks are open, and nobody is on it yet" for a case still assigned to its reporter. It
+  now says "…, and the case is still assigned to its reporter." ("It is assigned to you" for
+  the reporter themselves); only a case assigned to nobody says so.
+- **Assigned to me on every server.** The list's filter is "Assigned to me" also on a team
+  server without the hand-back model (DEC-071), where it keeps that server's rule; its
+  tooltip says what it holds there (also the cases the person reported that are ready to
+  assign, verify or close). "My cases" is no longer shown.
+- **Summary.** The case's own text is its "Summary" (the panel's label and its button, the
+  tools' answers and descriptions, `case.md`'s heading `## Summary`). Stored as `verdict`, as
+  before.
+- **Point.** A mark of the stored kind `note` is said as "point" in the overview's line
+  (`list_marks`, `get_case`), in `get_mark` ("Kind: point (a mark at one spot, its shape's
+  kind "note")") and as `case.md`'s heading (`### 6. point`), as the service now writes
+  it; the vectors are synced from its main. The stored and transferred kind stays `note`.
+- **The AI app's text answers** have no "Turn" line any more; `get_case` says "Reporter:"
+  and "Created at". JSON keys (`turn`, `startedBy`) stay for whoever reads them.
+- Nothing stored or sent changes: no migration.

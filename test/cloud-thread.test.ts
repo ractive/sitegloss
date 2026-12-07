@@ -67,7 +67,7 @@ const sent = (d: Device<FakeApi>, ...types: Op["type"][]): Op[] =>
 	(d.api as unknown as { sentOps?: Op[] }).sentOps?.filter((o) =>
 		types.includes(o.type),
 	) ?? [];
-/** The summary for the developer, as the panel writes it. */
+/** The case's summary, as the panel writes it. */
 const withVerdict = (c: Case, verdict: string, now: string): Case => ({
 	...c,
 	verdict,

@@ -11,9 +11,9 @@
  * of the case itself counts as proof (a file's marks name their makers too).
  * The counts stand right above it, so the sentence does not repeat them.
  *
- * In the team's case it also says who has it and whose turn it is
+ * In the team's case it also says whom it is assigned to and who acts
  * (DEC-071): the open marks are the assignee's to fix, the fixed ones the
- * reporter's (who started the case) to verify, a settled case the
+ * reporter's to verify, a settled case the
  * reporter's to close; in the service's words (sitegloss.dev's
  * `apps/app/src/lib/next-step.ts`), kept in step by hand.
  */
@@ -240,7 +240,10 @@ function forAssignee(
 					text: `${are}: assign the case to whoever fixes them.`,
 					actions: [...menu, ...copies],
 				}
-			: { text: `${are}, and nobody is on it yet.`, actions: copies };
+			: {
+					text: `${are}, and the case is assigned to nobody yet.`,
+					actions: copies,
+				};
 	if (assignee.id === me)
 		return {
 			text: `It is assigned to you: ${are}.`,
@@ -250,7 +253,7 @@ function forAssignee(
 			],
 		};
 	return {
-		text: `${assignee.name} is on it: ${are}.`,
+		text: `It is assigned to ${assignee.name}: ${are}.`,
 		actions: [
 			...(where.link === undefined ? [] : ["copy-link" as const]),
 			...menu,
@@ -258,8 +261,8 @@ function forAssignee(
 	};
 }
 
-/** Said where the reporter's turn is nobody's: they left the team (DEC-071, the service's words). */
-const GONE = "and whoever started the case is no longer in the team";
+/** Said where the reporter left the team, so the case is assigned to nobody who is in it (DEC-071, the service's words). */
+const GONE = "and its reporter is no longer in the team";
 
 /** What the block says of an assignment made here that the server does not have yet (DEC-071). */
 export const assignWaits = (where: Where): string =>
@@ -417,9 +420,9 @@ function handedBack(
 	const assignee = handOverNow(c).assignee ?? null;
 	const reporter = o.reporterHere ? (c.createdBy ?? null) : null;
 	const reporterIsViewer = reporter !== null && reporter.id === me;
-	/** Who does what the case waits for: its assignee, else its reporter. */
-	const holder = assignee ?? reporter;
-	const holderIsViewer = holder !== null && holder.id === me;
+	/** Whom the case is assigned to, as far as who acts goes: its assignee, else its reporter. */
+	const assignedTo = assignee ?? reporter;
+	const assignedToViewer = assignedTo !== null && assignedTo.id === me;
 	const open = marksAre(n.open);
 	const them = n.open === 1 ? "it" : "them";
 	// A team of one has nobody else to assign it to: no menu.
@@ -444,12 +447,12 @@ function handedBack(
 	};
 	/** While marks are open: who has them, and what is the viewer's to do. */
 	const forOpen = (): NextStep => {
-		// Nobody given it yet: nobody, or still its reporter. They fix it themselves or hand it on.
+		// Assigned to nobody else yet: to nobody, or still to its reporter. They fix it or assign it.
 		if (assignee === null || assignee.id === reporter?.id) {
 			if (mayAssign)
 				return {
 					text: alone
-						? `${open}: fix ${them}, or hand the case to an AI app.`
+						? `${open}: fix ${them} yourself or with an AI app.`
 						: reporterIsViewer && assignee !== null
 							? `${open}: fix ${them}, or assign the case to whoever fixes ${them}.`
 							: `${open}: assign the case to whoever fixes ${them}.`,
@@ -458,8 +461,20 @@ function handedBack(
 						...(link ? (["copy-link", "copy-ai"] as const) : []),
 					],
 				};
+			// Who may not assign reads whom it is assigned to: nobody, or its reporter
+			// (never "nobody" for a case still assigned to its reporter).
+			if (assignee === null)
+				return {
+					text: `${open}, and the case is assigned to nobody yet.`,
+					actions: link ? ["copy-link", "copy-ai"] : [],
+				};
+			if (assignee.id === me)
+				return {
+					text: `It is assigned to you: ${open}.`,
+					actions: link ? ["copy-ai"] : [],
+				};
 			return {
-				text: `${open}, and nobody is on it yet.`,
+				text: `${open}, and the case is still assigned to its reporter.`,
 				actions: link ? ["copy-link", "copy-ai"] : [],
 			};
 		}
@@ -469,7 +484,7 @@ function handedBack(
 				actions: [...(link ? (["copy-ai"] as const) : []), ...menu],
 			};
 		return {
-			text: `${assignee.name} is on it: ${open}.`,
+			text: `It is assigned to ${assignee.name}: ${open}.`,
 			actions: [...(link ? (["copy-link"] as const) : []), ...menu],
 		};
 	};
@@ -497,44 +512,44 @@ function handedBack(
 	}
 	if (n.toVerify > 0)
 		return askedOr(reporterIsViewer && mayVerify ? ["verify"] : [], () => {
-			if (holder === null)
+			if (assignedTo === null)
 				return mayVerify
 					? {
 							text: `Every open mark is fixed, ${GONE}: verify them.`,
 							actions: ["verify", ...menu],
 						}
 					: { text: `Every open mark is fixed, ${GONE}.`, actions: menu };
-			return holderIsViewer
+			return assignedToViewer
 				? {
 						text: "Every open mark is fixed: verify them.",
 						actions: [...(mayVerify ? (["verify"] as const) : []), ...menu],
 					}
 				: {
-						text: `Every open mark is fixed: ${holder.name} verifies them.`,
+						text: `Every open mark is fixed: ${assignedTo.name} verifies them.`,
 						actions: menu,
 					};
 		});
 	// Close case where the case is the viewer's to close: its reporter's, or,
-	// whoever started it having left, anyone's who may close it.
+	// its reporter having left, anyone's who may close it.
 	return askedOr(
 		(reporterIsViewer || question?.kind === "reporter gone") && mayClose
 			? ["close"]
 			: [],
 		() => {
-			if (holder === null)
+			if (assignedTo === null)
 				return mayClose
 					? {
 							text: `The case is settled, ${GONE}: close it.`,
 							actions: ["close", ...menu],
 						}
 					: { text: `The case is settled, ${GONE}.`, actions: menu };
-			return holderIsViewer
+			return assignedToViewer
 				? {
 						text: "The case is settled: close it.",
 						actions: [...(mayClose ? (["close"] as const) : []), ...menu],
 					}
 				: {
-						text: `The case is settled: ${holder.name} closes it.`,
+						text: `The case is settled: ${assignedTo.name} closes it.`,
 						actions: menu,
 					};
 		},

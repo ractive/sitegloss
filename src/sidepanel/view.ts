@@ -191,7 +191,7 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 		caseId: string,
 		answer: { to: UserRef; label: string; from: string | null },
 	): void;
-	/** "My cases" in the list of cases, on or off (DEC-071). */
+	/** "Assigned to me" in the list of cases, on or off (DEC-071, DEC-089). */
 	showMine(on: boolean): void;
 	/** "New case for this page": a new case, stored at once and opened (DEC-026). */
 	startNewCase(): void;
@@ -837,7 +837,7 @@ function caseChips(c: Case, state: string | undefined): HTMLElement {
 }
 
 /**
- * The start of the summary for the developer, for one line: the style sheet
+ * The start of the case's summary, for one line: the style sheet
  * cuts it; more than a wide panel shows is not drawn.
  */
 function summaryStart(c: Case): string | undefined {
@@ -867,7 +867,7 @@ function cardName(
 		deviceOnly ? "on this device only" : undefined,
 	].filter(Boolean);
 	const flagged = flaggedCount(c);
-	return `${c.title}${state.length > 0 ? `, ${state.join(", ")}` : ""}: ${count === 0 ? "no marks" : `${count} mark${count === 1 ? "" : "s"}, ${counts}${flagged > 0 ? `, ${needAttention(flagged)}` : ""}`}, on ${pagesLine(c)}, changed ${formatDate(c.updatedAt)}${summaryStart(c) ? ", with a summary for the developer" : ""}`;
+	return `${c.title}${state.length > 0 ? `, ${state.join(", ")}` : ""}: ${count === 0 ? "no marks" : `${count} mark${count === 1 ? "" : "s"}, ${counts}${flagged > 0 ? `, ${needAttention(flagged)}` : ""}`}, on ${pagesLine(c)}, changed ${formatDate(c.updatedAt)}${summaryStart(c) ? ", with a summary" : ""}`;
 }
 
 /**
@@ -1156,11 +1156,11 @@ function mineFilter(
 				title: on
 					? "Show every case again"
 					: handBack
-						? "Show only the open cases assigned to you, and those you started that nobody is assigned to"
-						: "Show only the cases where it is your turn: assigned to you with open marks, or started by you and waiting for you to hand them over, verify them or close them",
+						? "Show only the open cases assigned to you, and those you reported that nobody is assigned to"
+						: "Show only the cases assigned to you with open marks, and those you reported that are ready to assign, verify or close (on this team's older server)",
 				onclick: () => actions.showMine(!on),
 			},
-			handBack ? "Assigned to me" : "My cases",
+			"Assigned to me",
 			h("span", { class: "n" }, String(count)),
 			flagged === 0
 				? null
@@ -2423,7 +2423,7 @@ function createParts(c: Case, actions: Actions): CaseParts {
 					verdict.focus();
 				},
 			},
-			...withIcon("add", "Summary for the developer"),
+			...withIcon("add", "Summary"),
 		),
 		summaryBody: h("div", { class: "verdict-body", id: "summary-body" }),
 		summaryOpen: false,
@@ -2470,7 +2470,7 @@ function createParts(c: Case, actions: Actions): CaseParts {
 		h(
 			"div",
 			{ class: "verdict-head" },
-			h("label", { for: "verdict" }, "Summary for the developer"),
+			h("label", { for: "verdict" }, "Summary"),
 			verdictStatus,
 			created.saveVerdict,
 		),
@@ -3869,7 +3869,7 @@ function commentForm(
 	);
 }
 
-/** Reopen…: what is still wrong, which the developer reads first (DEC-023). */
+/** Reopen…: what is still wrong, which the assignee reads first (DEC-023). */
 function reopenForm(
 	c: Case,
 	a: Mark,
@@ -3922,7 +3922,7 @@ function reopenForm(
 			h(
 				"p",
 				{ class: "meta field-help", id: `reopen-help-${a.id}` },
-				"What is still wrong? The developer reads this first.",
+				"What is still wrong? The assignee reads this first.",
 			),
 			field,
 		),

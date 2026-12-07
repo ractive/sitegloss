@@ -339,7 +339,10 @@ export function markLine(found: OverviewCase, mark: OverviewMark): string {
 	const page = pageNumberOf(found, mark.shotId);
 	const kind = mark.highlight
 		? `highlight ${quoteStart(mark.highlight.text, 50)}`
-		: word(mark.shape.kind);
+		: mark.shape.kind === "note"
+			? // A mark on a spot, made with the Point tool (DEC-091); `note` on the wire.
+				"point"
+			: word(mark.shape.kind);
 	const facts = [
 		`#${mark.number} ${mark.status} ${page === null ? "p?" : `p${page}`} ${kind}`,
 	];

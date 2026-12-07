@@ -140,7 +140,7 @@ describe("Markdown in what someone wrote does nothing in case.md", () => {
 			// The summary, the comment, the reopen note and the thread's: each
 			// line as written, inside a fence no line of it closes.
 			expect(md).toContain(
-				`## Summary for the developer\n\n${fenced(text, fence)}\n\n## Marks (1)\n`,
+				`## Summary\n\n${fenced(text, fence)}\n\n## Marks (1)\n`,
 			);
 			expect(md).toContain(`### 1. box\n\n${fenced(text, fence)}\n\n- Status:`);
 			expect(md).toContain(
@@ -408,7 +408,7 @@ describe("every value on one line of case.md shows as written and stays there", 
 		// Nothing of the value made a line, or a heading, of its own.
 		expect(lines.filter((l) => l.startsWith("#"))).toEqual([
 			"# Button contrast",
-			"## Summary for the developer",
+			"## Summary",
 			"## Marks (1)",
 			"### 1. box",
 			"## Comments (1)",
@@ -554,4 +554,17 @@ describe("the thread and closing in case.md (DEC-046)", () => {
 		expect(plain).not.toContain("## Comments");
 		expect(plain).not.toContain("- Closed:");
 	});
+});
+
+test("a mark placed on a spot is headed point, its stored kind note (DEC-093)", () => {
+	const c = caseWith("plain");
+	const [first] = c.marks;
+	if (first === undefined) throw new Error("no mark");
+	const md = caseMarkdown({
+		...c,
+		marks: [{ ...first, shape: { kind: "note", at: { x: 5, y: 6 } } }],
+	});
+	expect(md).toContain("\n### 1. point\n");
+	expect(md).not.toContain("### 1. note");
+	expect(md).toContain("\n## Summary\n");
 });

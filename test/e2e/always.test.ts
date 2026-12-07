@@ -210,9 +210,7 @@ inFullSet(
 				await panel.eval<string>(
 					`document.getElementById(${dialog}.getAttribute("aria-describedby")).textContent`,
 				),
-			).toBe(
-				"Test client (client.example) wants to run Record the summary for the developer.",
-			);
+			).toBe("Test client (client.example) wants to run Record the summary.");
 			expect(
 				await panel.eval<string>(
 					`${QUESTION}.querySelector("pre").getAttribute("role")`,
@@ -234,7 +232,7 @@ inFullSet(
 				),
 			).toMatch(/^(5\d|60) s left to answer; no answer is Don't allow\.$/);
 			expect(await panel.eval<string>(`${QUESTION}.textContent`)).toContain(
-				"Always allow: Record the summary for the developer runs without asking for Test client (client.example), until you disconnect it or an update of Sitegloss changes this tool.",
+				"Always allow: Record the summary runs without asking for Test client (client.example), until you disconnect it or an update of Sitegloss changes this tool.",
 			);
 			await answerInPanel(panel, "allow");
 			expect((await result).isError).toBeFalsy();
@@ -255,7 +253,7 @@ inFullSet(
 			expect(await caseIds(h)).toContain("c_2");
 			// The card lists it under the app.
 			await panel.waitFor(
-				`${GRANT}.textContent.includes("Always allowed: Record the summary for the developer")`,
+				`${GRANT}.textContent.includes("Always allowed: Record the summary")`,
 			);
 
 			// Ask again in the card takes it back: the tool asks again.
@@ -409,7 +407,7 @@ inFullSet(
 			await step("bring the page to the front", () => tab.page.activate());
 			panel = await openSidePanel(h);
 			await panel.waitFor(
-				`${GRANT}?.textContent.includes("Always allowed: Record the summary for the developer")`,
+				`${GRANT}?.textContent.includes("Always allowed: Record the summary")`,
 				10_000,
 			);
 		}, 60_000);
@@ -433,7 +431,7 @@ inFullSet(
 			);
 			expect(
 				await panel.eval(
-					`${GRANT}.textContent.includes("Always allowed: Record the summary for the developer")`,
+					`${GRANT}.textContent.includes("Always allowed: Record the summary")`,
 				),
 			).toBe(true);
 			expect(Object.keys((await kept()) ?? {})).toHaveLength(1);

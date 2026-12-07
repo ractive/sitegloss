@@ -98,7 +98,7 @@ const LABEL: Record<
 		icon: "assign",
 		label: "Assign",
 		title:
-			"Choose who fixes the open marks: a member of the team. They see it under My cases; when every open mark is fixed, it comes back to whoever started the case to verify",
+			"Assign the case to the member who fixes its open marks: it is under Assigned to me for them. Its reporter verifies the fixes",
 	},
 	// Its words are the question's (`NextStep.assign`, DEC-089).
 	"assign-to": {
@@ -111,7 +111,7 @@ const LABEL: Record<
 
 /** The Assign menu's tooltip with the hand-back model (DEC-089): nothing moves a case by itself. */
 const ASSIGN_TITLE_HAND_BACK =
-	"Choose who has the case: a member of the team, or nobody. It is under Assigned to me for them; nothing assigns it by itself";
+	"Choose whom the case is assigned to: a member of the team, or nobody. It is under Assigned to me for them; nothing assigns it by itself";
 
 export function nextStepParts(): StepParts {
 	const text = h("p", {
