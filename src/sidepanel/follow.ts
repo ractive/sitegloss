@@ -43,6 +43,47 @@ export interface FollowStep {
 	action: "draw" | "wait" | "none";
 }
 
+/**
+ * Where closing the case takes it off (DEC-023, DEC-088): where the panel
+ * drew it last, and every tab it was hidden on, whose pill would otherwise
+ * stay; the tab in front is asked apart, whoever drew there.
+ */
+export function closeTargets(
+	caseId: string | undefined,
+	drawn: Drawn | undefined,
+	hidden: ReadonlySet<number>,
+): Drawn[] {
+	const out = drawn === undefined ? [] : [drawn];
+	if (caseId === undefined) return out;
+	for (const tabId of hidden)
+		if (tabId !== drawn?.tabId || drawn.caseId !== caseId)
+			out.push({ tabId, caseId });
+	return out;
+}
+
+/**
+ * Which case a panel that starts opens from the page in front (DEC-023): the
+ * one whose marks it shows, or whose pill it shows, kept hidden there
+ * (DEC-088). None while a toolbar adds there (`adopt` decides).
+ */
+export function adoptFrom(
+	page:
+		| {
+				visible: boolean;
+				target?: unknown;
+				loadedCase?: string;
+				hiddenCase?: string;
+		  }
+		| undefined,
+): { caseId: string; hidden: boolean } | undefined {
+	if (page === undefined || (page.visible && page.target)) return undefined;
+	if (page.loadedCase !== undefined)
+		return { caseId: page.loadedCase, hidden: false };
+	if (page.hiddenCase !== undefined)
+		return { caseId: page.hiddenCase, hidden: true };
+	return undefined;
+}
+
 /** Pages a content script can run on, given access. */
 export function canDrawOn(url: string): boolean {
 	try {

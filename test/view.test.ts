@@ -6415,11 +6415,29 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 			caseState(c, (s) => {
 				s.tab = tab;
 				s.hiddenOn = new Set([tab.id]);
+				s.overlay = {
+					visible: false,
+					url: "",
+					title: "",
+					drafts: 0,
+					saving: false,
+					hiddenCase: c.id,
+				};
 			}),
 			noActions,
 		);
 		expect(line()).toBe("Marks are hidden on this tab.");
 		expect(el("load-case").hidden).toBe(false);
+		expect(el("load-case").textContent).toBe("Show marks");
+		// Taken off by the bar's ×, or the page loaded since: no pill (DEC-088).
+		render(
+			caseState(c, (s) => {
+				s.tab = tab;
+				s.hiddenOn = new Set([tab.id]);
+			}),
+			noActions,
+		);
+		expect(line()).toBe("Marks are not shown on this tab.");
 		expect(el("load-case").textContent).toBe("Show marks");
 		// A case without marks has nothing to show or hide: no button, also
 		// while the toolbar adds to it.

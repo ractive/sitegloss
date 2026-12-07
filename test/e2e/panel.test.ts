@@ -646,6 +646,14 @@ inBothSets("the side panel's page", () => {
 				async () => (await pageCase(tabId)) !== null,
 				"the marks to come back",
 			);
+			// The pill's × takes the case off the page, the pill with it, and
+			// the panel shows it not drawn there (DEC-088).
+			await page.click(shadow('[data-action="review-hide"]'));
+			await page.click(shadow('[data-action="review-close"]'));
+			await page.waitFor(`${shadow(".reviewbar")}.hidden`);
+			await h.control.waitFor(
+				`${id("tab-line")}.textContent === "Marks are not shown on this tab." && ${id("load-case")}.textContent === "Show marks"`,
+			);
 			await page.send("Page.close");
 		},
 	);
@@ -900,9 +908,10 @@ inBothSets("the side panel's page", () => {
 				expect(await pageCase(tabId)).toBeNull();
 				expect(await h.control.eval<string>(hint)).not.toContain(REPLACED);
 				expect(await h.control.eval<string>(hint)).not.toContain("marks found");
+				// Cleared, not hidden: no pill there (DEC-088).
 				expect(
 					await h.control.eval<string>(`${id("tab-line")}.textContent`),
-				).toBe("Marks are hidden on this tab.");
+				).toBe("Marks are not shown on this tab.");
 				// Show marks is the newest load: it draws them.
 				await h.control.eval(`${button}.click()`);
 				await h.control.waitFor(`${hint}.includes("0 of 60 marks found")`);

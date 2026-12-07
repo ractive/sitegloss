@@ -5587,6 +5587,53 @@ to an AI app.
   (`KEYS.queue`) goes without it, and a re-flag that reaches the server between the check's
   read and the clear's request is still lost; the window is one request.
 
+## DEC-088: The bar's ×: a case off a page for good, from the page; closing the case takes its pills too (owner's report, 6 December 2026)
+
+2026-12-06. The owner, with a picture of the pill (the bar's hidden form, the logo alone): "There
+is no way to get rid of the Sitegloss hover buttons anymore."
+
+- **"Anymore".** Up to 0.3.1 the bar's "Hide" took the case off the page (`clear`): marks and
+  bar went. Since DEC-061 (22 November, in 0.4.0) Hide leaves the pill, and only the panel takes
+  a case off a page: "← All cases" on the tab it drew on and the tab in front. Nothing on
+  `main` since 0.4.0, nor the panel draft (`mcp-pointer`), removed a further way.
+- **Where a person got stuck**, measured in the e2e harness (Chromium, the panel in a tab):
+  1. *The side panel closed* with the case drawn or hidden: bar or pill stay (DEC-022 and
+     DEC-023: closing the panel leaves them). Opened again, the panel took over the case of a
+     full bar, but not of a pill: it stayed on the list, and the pill stayed.
+  2. *A pill on another tab*: Hide on tab A, the case followed to tab B, "← All cases" with B
+     in front: B's bar went, A's pill stayed.
+  3. *A reload or a navigation* takes bar and pill off. Nothing on the page or in the worker
+     draws a case again by itself; only the panel, while the case is open and the tab in front
+     is not one it was hidden on (DEC-022).
+  4. *A browser restart*: pages load again: nothing comes back. *An extension reload*: the old
+     script's bar stays on the page until it loads again or Sitegloss runs there again (not
+     measured; the script's own buttons keep working, its messages fail).
+  5. *Firefox*: the same code paths; its sidebar is unloaded when closed as Chrome's side panel
+     is (not measured in Firefox).
+- **The ×**, at the end of the full bar and after the pill's logo: "Take “<case>” off this page",
+  its tooltip "Take the case's marks and this bar off this page. Open the case in the Sitegloss
+  side panel to show them again." (Firefox: "sidebar"). It does what the panel's `case:clear`
+  does on this tab, and tells the panel (`case:taken-off`), which forgets its draw there (its
+  marks, the searches again) and, with the case open, keeps it off that tab as after a Hide
+  ("Marks are not shown on this tab.", Show marks), so a reload does not bring it back. As Hide,
+  it ends an adding to the case, and a comment typed into a mark's popover is stored first, as a
+  click beside it stores it (Hide dropped it before: now it stores it too). The pill's logo stays
+  its one main action; the × is smaller and quieter, only pressed, never a drag
+  (`startsDrag`), with the bar's focus ring and its own edge in forced colours.
+- **The paths fixed.** "← All cases" takes the case off every tab it was hidden on too
+  (`closeTargets`): closing the case takes it off for good (DEC-061). A panel that starts on a
+  tab showing a case's pill opens that case, its marks kept hidden there (`adoptFrom`), as it
+  did for drawn marks (DEC-023). The panel's line for a tab it keeps the case off says "Marks
+  are hidden on this tab." only while the page shows the pill.
+- **Left as it is, for the owner.** Closing the side panel leaves bar and pill (DEC-022,
+  DEC-023); with the × on the page that is no longer a trap, and taking them off with the panel
+  would hide work in progress whenever the panel closes. Marks an AI app or another window's
+  panel drew on tabs other than the one in front stay after "← All cases", as DEC-023 says.
+- Tests: `test/review.test.ts` (the × on bar and pill, its words, the clear, the panel told, the
+  typed comment kept), `test/overlay.test.ts` (`startsDrag`), `test/follow.test.ts`
+  (`closeTargets`, `adoptFrom`), `test/view.test.ts` (the two lines), one step in
+  `test/e2e/panel.test.ts` (a real press on the pill's ×).
+
 ## DEC-089: "Assigned to me", and the hand-back as a question with a button, as the server's (owner, 6 December 2026)
 
 2026-12-06. sitegloss.dev changed how a case is handed over (its DEC-059, pull request 96):

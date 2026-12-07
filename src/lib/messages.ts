@@ -597,7 +597,12 @@ export type Broadcast =
 	/** The worker's account or team sync changed (DEC-039): read it again. */
 	| { type: "cloud:changed" }
 	/** The page's "Add image…" left a mark for the panel (DEC-063): take it. */
-	| { type: "panel:images" };
+	| { type: "panel:images" }
+	/**
+	 * From a page: its bar's × took the case off this tab (DEC-088); the
+	 * panel no longer draws it there by itself.
+	 */
+	| { type: "case:taken-off"; caseId: string };
 
 /**
  * What the side panel asks of the worker about the account and the sync

@@ -105,6 +105,8 @@ import {
 	saveFile,
 } from "./download.ts";
 import {
+	adoptFrom,
+	closeTargets,
 	type Drawn,
 	followStep,
 	movedOn,
@@ -989,10 +991,18 @@ async function adoptLoaded(
 	tabId: number,
 	overlay: OverlayState | undefined,
 ): Promise<void> {
-	const caseId = overlay?.loadedCase;
-	if (caseId === undefined || (overlay?.visible && overlay.target)) return;
+	// Its marks hidden (the pill) count too: the case opens with them kept
+	// hidden on that tab, so its "← All cases" takes the pill off (DEC-088).
+	const from = adoptFrom(overlay);
+	if (from === undefined) return;
+	const { caseId } = from;
 	const c = await store.getCase(caseId);
 	if (c === undefined || state.view.kind !== "home") return;
+	if (from.hidden) {
+		openCase(caseId);
+		update(() => hiddenOn.add(tabId));
+		return;
+	}
 	// The panel's own marks from now on: they follow the case (DEC-022).
 	drawn = { tabId, caseId };
 	openCase(caseId);
@@ -1355,11 +1365,14 @@ function closeCase(): void {
 	imagesWork.cancel();
 	caseHints.cancel();
 	stopLoads();
+	// The pills of tabs it was hidden on go too: closing the case takes it
+	// off for good (DEC-061), not only where it was drawn (DEC-088).
+	const off = closeTargets(caseId, drawn, hiddenOn);
 	hiddenOn.clear();
 	pendingLoad = undefined;
 	pendingShow = undefined;
 	toolbarOn.clear();
-	if (drawn !== undefined) takeOff(drawn);
+	for (const d of off) takeOff(d);
 	update((s) => {
 		s.view = { kind: "home" };
 		s.current = undefined;
@@ -3519,11 +3532,33 @@ async function drawnFor(
 	return undefined;
 }
 
+/** What the panel keeps of a case taken off a tab by its bar's × (DEC-088). */
+function takenOff(tabId: number, caseId: string): void {
+	const here = { tabId, caseId };
+	if (sameDrawn(drawn, here)) drawn = undefined;
+	if (sameDrawn(loadTarget, here)) stopLoads();
+	if (sameDrawn(pendingLoad, here)) pendingLoad = undefined;
+	update((s) => {
+		if (s.view.kind === "case" && s.view.id === caseId) hiddenOn.add(tabId);
+		if (s.loaded?.tabId === tabId && s.loaded.caseId === caseId)
+			s.loaded = undefined;
+	});
+}
+
 /** News from the pages and the worker: nothing is answered. */
 function hear(news: Broadcast, sender: chrome.runtime.MessageSender): false {
 	// Only the worker says so; the answer comes from it too.
 	if (news?.type === "panel:images") {
 		if (fromBackground(sender)) takeImages(state.tab?.id);
+		return false;
+	}
+	// The page's × took the case off its tab (DEC-088): the panel's marks are
+	// no longer there, and it does not draw them there again by itself, as
+	// after a Hide, until Show marks.
+	if (news?.type === "case:taken-off") {
+		const from = sender.tab?.id;
+		if (from === undefined) return false;
+		takenOff(from, news.caseId);
 		return false;
 	}
 	if (news?.type === "overlay:changed") {

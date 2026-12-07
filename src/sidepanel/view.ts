@@ -2579,7 +2579,12 @@ function tabLineText(
 		return "Adding marks: draw on the page. Each mark is saved into this case when its comment is done.";
 	const tabId = state.tab?.id;
 	if (tabId === undefined) return undefined;
-	if (state.hiddenOn.has(tabId)) return "Marks are hidden on this tab.";
+	// Hidden, the page keeps the pill; taken off by its ×, or the page
+	// loaded again since, nothing of the case is there (DEC-088).
+	if (state.hiddenOn.has(tabId))
+		return state.overlay?.hiddenCase === c.id
+			? "Marks are hidden on this tab."
+			: "Marks are not shown on this tab.";
 	if (
 		state.drawing === tabId &&
 		!(state.loaded?.caseId === c.id && state.loaded.tabId === tabId)
