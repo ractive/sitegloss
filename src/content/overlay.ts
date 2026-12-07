@@ -305,8 +305,11 @@ const ICONS = {
 	],
 	arrow: ["M3 13L13 3", "M6.5 3H13v6.5"],
 	pen: ["M2 11c2-5 3.5-7 5-6s-1.5 6 .5 6.5S11 8 12 8s1 2 2 2"],
+	// The Point tool (the stored kind `note`): a map pin, a mark on one spot of
+	// the page (DEC-091); the speech bubble is a comment's.
 	note: [
-		"M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1V10a1 1 0 0 1-1 1H7l-3 2.5V11h-.5a1 1 0 0 1-1-1z",
+		"M8 14.5S3.5 10.3 3.5 6.5a4.5 4.5 0 0 1 9 0c0 3.8-4.5 8-4.5 8z",
+		"M8 4.75a1.75 1.75 0 1 1 0 3.5 1.75 1.75 0 1 1 0-3.5z",
 	],
 	// A marker's tip over a line of text (DEC-066).
 	highlight: ["M9.5 2.5l3 3L7 11H4V8z", "M2.5 13.5h11"],
