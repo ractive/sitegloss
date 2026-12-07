@@ -229,7 +229,7 @@ jobs:
     # Beside the other two, not after them: one store's failure does not hold
     # back the others. Waits for the owner's approval in its own environment.
     needs: release
-    uses: ractive/release-workflows/.github/workflows/firefox-extension-publish.yml@d69f242378f228560fdf2fb7ce851c2d8fb6a11e # v0.8.1
+    uses: ractive/release-workflows/.github/workflows/firefox-extension-publish.yml@e481d39debc964c304c97327982d28431bc9604a # v0.8.2
     # The environment firefox-add-ons (required reviewer, tags v* only) holds
     # AMO_JWT_ISSUER and AMO_JWT_SECRET; inherit passes them on, as above.
     secrets: inherit

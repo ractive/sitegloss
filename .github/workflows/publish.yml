@@ -85,7 +85,7 @@ jobs:
 
   publish-firefox:
     if: inputs.store == 'firefox' || inputs.store == 'all'
-    uses: ractive/release-workflows/.github/workflows/firefox-extension-publish.yml@d69f242378f228560fdf2fb7ce851c2d8fb6a11e # v0.8.1
+    uses: ractive/release-workflows/.github/workflows/firefox-extension-publish.yml@e481d39debc964c304c97327982d28431bc9604a # v0.8.2
     secrets: inherit
     permissions:
       contents: read
