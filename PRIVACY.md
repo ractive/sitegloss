@@ -111,8 +111,9 @@ Only in four cases, each one started by you:
    section), Sitegloss sends your cases to the service at `app.sitegloss.dev`, run by
    Sitegloss's developer, and fetches your team's: titles, links, summaries, the
    addresses, titles and languages of the pages, the window size and the browser's user
-   agent, the marks with their comments, statuses, notes, the flags of marks that need
-   attention (who flagged a mark, when and why), element details (an arrow's
+   agent, the marks with their comments, statuses, notes, whether a mark is flagged as
+   needing attention and the note why (the service records who flagged it and when, from
+   the account that sent it), element details (an arrow's
    two ends too; for the marked element also how it looked: its computed styles, the
    colour behind it and its neighbours' boxes; for a mark made with the Highlight tool,
    the text you selected, the words right around it and the boxes of its lines), the

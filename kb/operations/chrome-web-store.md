@@ -347,9 +347,12 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
    pictures on a mark, all-sites access offered in the panel, verify and reopen; in the
    data usage, personally identifiable and authentication information and the second
    destination, app.sitegloss.dev.
-4. **Notes for the reviewer** (brought up to date for 0.4.1; Chrome: the Test instructions tab, if the dashboard offers
-   one, otherwise only when asked; Edge: Notes for certification, sent by `release.yml`'s
-   `publish-edge` job, whose text this pull request brings up to date):
+4. **Notes for the reviewer** (this list brought up to date for 0.4.1; Chrome: the Test
+   instructions tab, if the dashboard offers one, otherwise only when asked; Edge: Notes for
+   certification, sent by `release.yml`'s `publish-edge` job. For 0.4.0 that job's text was
+   updated with this section; for 0.4.1 it is corrected by a separate change of the
+   workflow files, which has to be on main before the tag: see the Firefox runbook's 0.4.1
+   section, "Before tagging"):
    - **How to try it:** open any web page, click the Sitegloss icon (under the puzzle
      piece until pinned) or press Alt+Shift+O: the side panel opens. "New case for this
      page" shows the toolbar on the page (Element, Box, Arrow, Pen, Point, Highlight).
@@ -462,6 +465,11 @@ reviewer notes above name them). No new extension page, no new script in a page.
 the instructions for one mark can be copied, the session storage holds which cases each
 tab was given, and the words follow the product (summary, reporter, Assigned to me). The
 page at `ractive.ch/sitegloss/privacy/` has to take it before submission.
+
+**Before tagging `v0.4.1`:** the notes sent to Edge's certification (and to AMO) are
+`release.yml`'s, as it is at the tagged commit; their correction for 0.4.1 is a separate
+change of the workflow files, which has to be merged first. The check is in the Firefox
+runbook's 0.4.1 section.
 
 **Screenshots:** the listing's screenshots show 0.4.0's labels (the toolbar's Note, the
 statuses' old names, Resolve…, My cases). They are not retaken for this version; the

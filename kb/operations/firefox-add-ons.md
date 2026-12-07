@@ -199,10 +199,18 @@ manifests.
   `<all_urls>`; `web_accessible_resources` `field/*`; `strict_min_version` 153.0; the data
   collection declaration (nothing required; `websiteContent` and `browsingActivity`
   optional).
-- **Notes to the reviewers:** `release.yml`'s `publish-firefox` text, as corrected for this
-  version: the toolbar's tools are Element, Box, Arrow, Pen, Highlight and Point; bundled
-  are `@ractive-ch/tab-mcp-client` 0.25.0 and `tldts` 7.6.1. New in the package: four SVG
+- **Notes to the reviewers:** the text sent is `publish-firefox`'s `notes` in
+  `.github/workflows/release.yml` (and the same in `publish.yml`). The pull request for this
+  version does not change it: it is corrected by a separate change of the workflow files
+  (the branch `release-notes-0.4.1`: both texts name the bundled
+  `@ractive-ch/tab-mcp-client` 0.25.0, `tldts` 7.6.1 and heroicons' icon paths, the Firefox
+  text the logo's files among what is generated, and Edge's text the toolbar's Point). New in the package: four SVG
   files of the logo in `sidepanel/` (data).
+- **Before tagging `v0.4.1`:** that change to the workflow files must be merged into main
+  first, and the tag put on a commit that has it. A tag runs `release.yml` as it is at the
+  tagged commit, so a tag before it sends 0.4.0's notes (Note, 0.24.0, 7.5.5) to AMO and to
+  Edge's certification. Check: `git show v0.4.1:.github/workflows/release.yml | grep -c
+  "Pen, Point, Highlight"` answers 1 or more.
 - **Listing:** the description as in the Chrome Web Store runbook (as of 0.4.1), with
   "sidebar" for "side panel".
 - **Screenshots:** they show 0.4.0's labels (the toolbar's Note, the statuses' old names,
