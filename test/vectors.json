@@ -1,8 +1,8 @@
 {
 	"about": "The SHA-256 of each copy of a file of sitegloss.dev's packages/api (its vectors/manifest.json): the shared test vectors and the OpenAPI document. Written by bun scripts/sync-vectors.ts; test/vectors.test.ts fails on a copy whose bytes are not these.",
-	"commit": "8bc49df99965e6321c41ba210a5b29a6f2ed97c7",
+	"commit": "5ccf21b1aa31fac3af345fd408855f5d9b467add",
 	"files": {
-		"test/agent-instructions.json": "102d7f9f5e3d9756e5eab3240b53b5b3ca7d1be648c58d831740278d54f2dcfc",
+		"test/agent-instructions.json": "0b7afa3df65fa810780e55f2542ab59d806b73a4e5e0a4f21263b0b277614914",
 		"test/case-file.json": "e98a8ae5a1e7c349aee1feb713d103e3d7eabe2a53ed24b05e78eb9c4225b586",
 		"test/case-md.json": "aeadff2a52f11c66bd708de642b3020d9c89a66f568d93792a33735798b70856",
 		"test/case-state.json": "ec9b16fd08b23479104163e91b795d1edc647d82d14bb65385d49f08ceaffc7e",
