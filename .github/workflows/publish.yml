@@ -106,8 +106,9 @@ jobs:
         which makes sitegloss-firefox-<version>-store.zip (the version is package.json's; the
         build is reproducible, the zip has the same SHA-256). Generated, and committed:
         src/lib/cloud/api.gen.ts, by bun scripts/api-types.ts from
-        src/lib/cloud/openapi-v1.json; the icons in assets/icons/ and the logo's SVGs in
-        assets/brand/, by bun scripts/icons.ts from src/lib/logo.ts. Bundled:
+        src/lib/cloud/openapi-v1.json; the icons in assets/icons/, the store's icon in
+        assets/store/ and the logo's SVGs in assets/brand/, by bun scripts/icons.ts from
+        src/lib/logo.ts. Bundled:
         tab-mcp-client 0.25.0 with its WebMCP mirror off (webmcp: false), tldts 7.6.1 with
         the public suffix list as data (no network), two font files in fonts/ (SIL OFL
         1.1), icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no

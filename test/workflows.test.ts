@@ -269,6 +269,27 @@ describe("publishing to addons.mozilla.org", () => {
 		}
 	});
 
+	// The notes name what is bundled; a dependency bump must change them too.
+	test("the notes for the stores' reviewers name the bundled versions", async () => {
+		const root = join(import.meta.dir, "..");
+		const { dependencies } = (await Bun.file(
+			join(root, "package.json"),
+		).json()) as { dependencies: Record<string, string> };
+		const heroicons = /heroicons \d+\.\d+\.\d+/.exec(
+			await Bun.file(join(root, "scripts/build.ts")).text(),
+		)?.[0];
+		expect(heroicons).toBeDefined();
+		const release = await workflow("release.yml");
+		for (const job of ["publish-edge", "publish-firefox"]) {
+			const notes = String(release.jobs[job]?.with?.["notes"]);
+			expect(notes).toContain(
+				`tab-mcp-client ${dependencies["@ractive-ch/tab-mcp-client"]}`,
+			);
+			expect(notes).toContain(`tldts ${dependencies["tldts"]}`);
+			expect(notes).toContain(String(heroicons));
+		}
+	});
+
 	test("the build job packs the Firefox zip and the source archive of the built commit", async () => {
 		const w = await workflow("release.yml");
 		const runs = w.jobs["build"]?.steps.map((s) => s.run ?? "").join("\n");
