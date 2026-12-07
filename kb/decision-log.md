@@ -5726,3 +5726,29 @@ DEC-060). The extension says the same words wherever a person or an AI app reads
   `data-resolved` attribute, `withChoice`, `withResolution`, `RESOLVED_OPACITY`.
 - **Stored data and the wire** are untouched: a case is stored, exported and sent as
   before, so nothing a person has needs a migration.
+
+## DEC-091: A mark's own text is its comment; the point tool is Point; Note only for the text given with a status (owner, 7 December 2026)
+
+2026-12-07. One word per thing: what a person writes when making a mark is stored and sent
+as the mark's `comment`, so every text calls it the mark's comment, never a note. "Note" is
+only the short text given with a status (Set status…), a reopen or "needs attention". What
+anyone says about a mark afterwards is a comment on the mark or on the case. The toolbar's
+point tool, which had the label Note, is **Point** ("Place a point"), the name the code and
+the AI tools use for it.
+
+- Changed: the toolbar's label and title, `get_mark_element`'s description ("a box,
+  arrow, pen stroke or point"), and the code's comments. The panel, the page's popover and
+  the tools already said comment for the mark's own text.
+- Kept: the shape kind `note` is a stored and transferred name (`case.json`, the wire, the
+  overview line and get_mark's "Kind: note"), and `case.md` heads such a mark "### 6. note"
+  (`KIND` in `src/lib/markdown.ts`). The service writes the same `case.md` (its vector
+  `case-md.json` is copied here), so that heading changes only together with the service.
+  Nothing parses `case.md`: an import reads `case.json`.
+
+## DEC-092: The text for an AI app says "how to verify it", as the service's
+
+2026-12-07. The service changed its text for an AI app (Copy for your AI app) to the word
+verify: the comment on the case says "what changed, the branch or pull request, how to
+verify it". The extension gives the same text (`src/lib/agent-instructions.ts`), held to the
+copied vector `test/agent-instructions.json`, synced from the service's main. Nothing else
+in its vectors or API document moved.
