@@ -9,7 +9,7 @@ tags:
   - operations
   - release
   - firefox
-timestamp: 2026-11-24T03:00:00+01:00
+timestamp: 2026-12-07T12:00:00+01:00
 ---
 
 # Publishing on addons.mozilla.org
@@ -165,8 +165,9 @@ file's history.
 - **Notes to the reviewers:** `release.yml`'s `publish-firefox` sends them with an upload
   (at most 3000 characters); for a version submitted by hand, paste that text. It says how
   to try it and how to build the zip from the source archive, and now also: the Highlight
-  tool; all sites offered in the sidebar and asked in the click; the bundled `tldts` 7.5.5
-  (MIT) with the public suffix list as data, no network; the client library 0.25.0 with
+  tool; all sites offered in the sidebar and asked in the click; the bundled `tldts` (MIT;
+  7.5.5 in 0.4.0, 7.6.1 in 0.4.1) with the public suffix list as data, no network; the
+  client library (0.24.0 in 0.4.0, 0.25.0 in 0.4.1) with
   its WebMCP mirror off (`webmcp: false`); the extension pages `viewer/` and `field/`; the
   two font files in `fonts/` (SIL OFL 1.1, loaded only by the sidebar and the viewer);
   copy buttons that write to the clipboard in the click; `src/lib/cloud/api.gen.ts`
@@ -185,6 +186,36 @@ file's history.
   there. Caption 1 lists the tools without Highlight; add it if Highlight shows.
 - **Privacy policy:** `PRIVACY.md` of the tagged commit; the Chrome Web Store runbook's
   0.4.0 section says what the ractive.ch page lacks today.
+
+## For version 0.4.1
+
+Written at `main` d540e09 (7 December 2026), with the Chrome Web Store runbook's 0.4.1
+section, which has the "what's new" text and the comparison of the two versions' built
+manifests.
+
+- **Permissions and manifest: unchanged.** The Firefox store build of `v0.4.0` and of this
+  commit have the same manifest but for `version`: `activeTab`, `alarms`, `identity`,
+  `notifications`, `scripting`, `storage`, `unlimitedStorage`; optional `downloads` and
+  `<all_urls>`; `web_accessible_resources` `field/*`; `strict_min_version` 153.0; the data
+  collection declaration (nothing required; `websiteContent` and `browsingActivity`
+  optional).
+- **Notes to the reviewers:** the text sent is `publish-firefox`'s `notes` in
+  `.github/workflows/release.yml` (and the same in `publish.yml`). The pull request for this
+  version does not change it: it is corrected by a separate change of the workflow files
+  (the branch `release-notes-0.4.1`: both texts name the bundled
+  `@ractive-ch/tab-mcp-client` 0.25.0, `tldts` 7.6.1 and heroicons' icon paths, the Firefox
+  text the logo's files among what is generated, and Edge's text the toolbar's Point). New in the package: four SVG
+  files of the logo in `sidepanel/` (data).
+- **Before tagging `v0.4.1`:** that change to the workflow files must be merged into main
+  first, and the tag put on a commit that has it. A tag runs `release.yml` as it is at the
+  tagged commit, so a tag before it sends 0.4.0's notes (Note, 0.24.0, 7.5.5) to AMO and to
+  Edge's certification. Check: `git show v0.4.1:.github/workflows/release.yml | grep -c
+  "Pen, Point, Highlight"` answers 1 or more.
+- **Listing:** the description as in the Chrome Web Store runbook (as of 0.4.1), with
+  "sidebar" for "side panel".
+- **Screenshots:** they show 0.4.0's labels (the toolbar's Note, the statuses' old names,
+  Resolve…, My cases); not retaken for this version.
+- **Privacy policy:** `PRIVACY.md` of the tagged commit ("Last changed: 7 December 2026").
 
 # Citations
 

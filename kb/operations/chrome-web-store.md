@@ -8,7 +8,7 @@ description: >-
 tags:
   - operations
   - release
-timestamp: 2026-11-24T03:00:00+01:00
+timestamp: 2026-12-07T12:00:00+01:00
 ---
 
 # Publishing in the Chrome Web Store
@@ -182,26 +182,28 @@ the notes in the workflow. On failure the log shows Microsoft's error code and m
 - **Support URL:** `https://github.com/ractive/sitegloss/issues`.
 - **Privacy policy:** `https://ractive.ch/sitegloss/privacy/` (step 2).
 
-**Description** (as of 0.4.0; the store's field, pasted whole):
+**Description** (as of 0.4.1; the store's field, pasted whole):
 
 > Mark what is wrong on a web page, and take the marks to where it gets fixed.
 >
 > Pick an element, draw a box, an arrow or a freehand line, highlight a piece of text,
-> or drop a note, and write a comment. Every mark is saved to a case right away, with a
+> or place a point, and write a comment. Every mark is saved to a case right away, with a
 > screenshot and the details of the element you marked. Paste or drop your own pictures
 > onto a mark if the screenshot is not enough.
 >
-> Then hand the case over. A developer opens it on the same page in their own
+> Then assign the case to whoever fixes it. They open it on the same page in their own
 > environment, such as localhost or a test system. Sitegloss finds each marked element
 > again and outlines it: solid when it is sure, dashed when it is a likely match. The
 > screenshots stay as the record, so every mark still makes sense when the page has
-> changed. The developer sets each mark fixed; you verify it, or reopen it with a note.
+> changed. Each mark has a status: Open, Fixed, Verified, Won't fix or Can't reproduce.
+> Whoever fixes a mark sets it to Fixed; you verify it, or reopen it with a note.
 >
 > Working in a team? Sign in to sitegloss.dev and your cases sync with your team, both
-> ways and live, in the extension and on the web. Assign a case to whoever fixes it: "My
-> cases" shows the cases where it is your turn, and each case says what comes next. A
-> case has a thread of comments and is closed once everything is settled. Without an
-> account everything stays in your browser.
+> ways and live, in the extension and on the web. Assign a case to whoever fixes it:
+> "Assigned to me" shows the cases assigned to you, and each case says what comes next.
+> A case has a thread of comments, a mark that needs a decision can be flagged as needing
+> attention, and a case is closed once every mark is verified, won't fix or can't
+> reproduce. Without an account everything stays in your browser.
 >
 > Connect your AI app. With an app such as Claude connected both to your browser and to
 > Sitegloss, it reads your marks and comments, finds the marked elements on the page in
@@ -221,19 +223,20 @@ the notes in the workflow. On failure the log shows Microsoft's error code and m
 **Single purpose:** Marking web pages and reviewing the marks on the same pages in other
 environments, alone, with the user's team, or with an AI app the user connects.
 
-**Permission justifications** (as of 0.4.0; the rows for `identity`, `alarms`, `storage`
-and `<all_urls>` differ from what 0.2.0 was submitted with):
+**Permission justifications** (as of 0.4.1; the rows for `identity`, `alarms`, `storage`
+and `<all_urls>` differ from what 0.2.0 was submitted with; 0.4.1 changes the wording of
+`notifications` and `storage`, not the permissions):
 
 | Permission | Justification |
 |---|---|
 | `activeTab` | Add the toolbar for marks to the tab where the user clicked the icon, read the marked elements' details, and take screenshots of that tab. |
 | `alarms` | While the user has the AI app connected, wake the background service worker once a minute, so the connection comes back after the computer slept; and, while the user is signed in to sitegloss.dev, look for the team's changes every five minutes when the side panel is closed. |
 | `identity` | When the user clicks Sign in, open the browser's own sign-in window (`identity.launchWebAuthFlow`) on the user's Sitegloss account at app.sitegloss.dev (OAuth 2.1 with PKCE). It is not used to read the browser's or the Google account's identity. |
-| `notifications` | When the connected AI app wants to change something (add a mark, record the summary for the developer, change a mark's status, assign a case, add, change or delete a comment, close or reopen a case, delete a case) and the side panel is not open in front, ask the user in a notification with Allow and Always allow; closing it is Don't allow. Where the call's arguments do not fit in a notification, it offers only Don't allow and says to answer in the side panel, which shows them all (its question has Don't allow, Allow and Always allow). A tool runs without a question only after the user chose Always allow for that tool, or turned on "Allow all changes", for that AI app, until the app's pairing ends (the user disconnects it, or the relay lets it expire; a tool always allowed one by one also asks again once an update changes what it says it does); otherwise nothing changes without the user's answer. |
+| `notifications` | When the connected AI app wants to change something (add a mark, record the summary, set a mark's status, flag a mark as needing attention or clear its flag, assign a case, add, change or delete a comment, close or reopen a case, delete a case) and the side panel is not open in front, ask the user in a notification with Allow and Always allow; closing it is Don't allow. Where the call's arguments do not fit in a notification, it offers only Don't allow and says to answer in the side panel, which shows them all (its question has Don't allow, Allow and Always allow). A tool runs without a question only after the user chose Always allow for that tool, or turned on "Allow all changes", for that AI app, until the app's pairing ends (the user disconnects it, or the relay lets it expire; a tool always allowed one by one also asks again once an update changes what it says it does); otherwise nothing changes without the user's answer. |
 | `offscreen` | The sync to Downloads, which the user turns on with "Sync to Downloads": the background service worker cannot make a URL for a case's file (no `URL.createObjectURL`), so while it writes the cases it opens an offscreen document (reason `BLOBS`) that builds one case's export file and makes its blob URL, which the worker downloads; the document closes when the cases are written. |
 | `scripting` | Inject the toolbar and outlines into that tab; and, only with "Fill in the code for me" on, the script that reads the relay's pairing page and types the pairing code after the user said yes. |
 | `sidePanel` | The side panel lists cases, loads them onto the tab, and shows the AI app's connection and its questions. |
-| `storage` | Session storage, cleared when the browser closes: which marks the toolbar on which tab just added, so its Undo can take back those marks and no others; whether AI access is on; which mark's pictures the page's dialog asked the side panel to show; and which window shows the picture viewer. Local storage: where the user dragged the toolbar on the page (two numbers) and the height of the picture viewer's window frame. No page content in either. (The AI connection's settings and the secret by which the relay knows this installation are in the extension's own IndexedDB, used by its service worker only.) |
+| `storage` | Session storage, cleared when the browser closes: which marks the toolbar on which tab just added, so its Undo can take back those marks and no others; which cases each tab was given (their ids), so that a page can change only those; whether AI access is on; which mark's pictures the page's dialog asked the side panel to show; and which window shows the picture viewer. Local storage: where the user dragged the toolbar on the page (two numbers) and the height of the picture viewer's window frame. No page content in either. (The AI connection's settings and the secret by which the relay knows this installation are in the extension's own IndexedDB, used by its service worker only.) |
 | `unlimitedStorage` | Cases and their screenshots exist only in the browser's IndexedDB. This keeps the browser from evicting them when disk space runs low, and lets a user keep more than the default quota. |
 | `downloads` (optional) | Asked for when the user clicks Export (or Export all cases) or "Sync to Downloads" in the side panel. Sitegloss saves its own export file through `chrome.downloads.download` and reads that one download's path (`downloads.search` by its id), to show the user where the file went with Copy and "Show in folder" (`downloads.show`). With the sync to Downloads it writes each case as its own file to `Sitegloss/` in the downloads folder, overwriting that case's file when the case changes, and erases its own previous entry from the download list (`downloads.erase`, the file stays). It reads no other download. Without it the export is saved as a plain download, without the path, and the sync can only go to a folder the user chooses. |
 | `<all_urls>` (optional) | Nothing at install. All sites only when the user asks for it in the side panel: "Allow on all sites" in the offer at the top of Home ("Let Sitegloss work on every tab (recommended)", with "Not now", shown until the user answers), the same button in the notice on a tab Sitegloss has no access to ("Sitegloss has no access to this tab yet, so …", "Allow on all sites (recommended)"), or the option "Allow on all sites (highly recommended)" under Options on Home. With it, Sitegloss works on a tab without the icon's click first, so an open case's marks are drawn wherever the user goes. One site at a time: asked when the user opens a case's page in a new tab (the case's address in its header, or "Open the case's page"), so the case's marks are drawn there without clicking the icon. One site by itself: `https://tab-mcp.ractive.ch/*`, the hosted relay, asked when the user turns on "Fill in the code for me" under the pairing code (off by default, also with all sites; "Stop filling in the code" gives the site back). With it on, when an AI app opens the relay's pairing page for Sitegloss in this browser, Sitegloss reads that page's form (which AI app asks, and the relay's id of the request), asks the user in the side panel, and only on a yes types its pairing code into the form's field and clicks Connect. |
@@ -242,7 +245,7 @@ and `<all_urls>` differ from what 0.2.0 was submitted with):
 data only, and no tool runs code an AI app sends. The same holds for sitegloss.dev: the
 extension exchanges data with its API and runs nothing it sends.
 
-**Data usage (Privacy practices tab)**, as of 0.4.0:
+**Data usage (Privacy practices tab)**, as of 0.4.1:
 
 - Collected:
   - **Personally identifiable information:** only for a user who signs in to
@@ -263,7 +266,8 @@ extension exchanges data with its API and runs nothing it sends.
     the AI app and not stored, without form field values, text typed into editable
     regions, hidden elements or the page's head, and with addresses cut to their path.
   - **User activity:** limited to the marks the user draws, their comments, statuses,
-    the case's thread and to whom a case is assigned.
+    flags of marks that need attention (who, when, why), the case's thread and to whom a
+    case is assigned.
 - Stored locally in the browser. Transmitted only (1) to the relay (by default the hosted
   relay tab-mcp.ractive.ch, run by the developer; the user can enter another) and the AI
   app the user pairs, and only while connected; (2) for a user who signs in, to
@@ -339,16 +343,19 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
      481,592 bytes (built at b57f01a; 0.3.1's was 227,144).
 3. **Description, single purpose, permission justifications, data usage:** paste the
    four blocks above whole. What is new in them since 0.2.0, for the reviewer's eye:
-   the team (sign-in, sync, assign, My cases, thread, closing), the Highlight tool,
+   the team (sign-in, sync, assign, Assigned to me, thread, closing), the Highlight tool,
    pictures on a mark, all-sites access offered in the panel, verify and reopen; in the
    data usage, personally identifiable and authentication information and the second
    destination, app.sitegloss.dev.
-4. **Notes for the reviewer** (Chrome: the Test instructions tab, if the dashboard offers
-   one, otherwise only when asked; Edge: Notes for certification, sent by `release.yml`'s
-   `publish-edge` job, whose text this pull request brings up to date):
+4. **Notes for the reviewer** (this list brought up to date for 0.4.1; Chrome: the Test
+   instructions tab, if the dashboard offers one, otherwise only when asked; Edge: Notes for
+   certification, sent by `release.yml`'s `publish-edge` job. For 0.4.0 that job's text was
+   updated with this section; for 0.4.1 it is corrected by a separate change of the
+   workflow files, which has to be on main before the tag: see the Firefox runbook's 0.4.1
+   section, "Before tagging"):
    - **How to try it:** open any web page, click the Sitegloss icon (under the puzzle
      piece until pinned) or press Alt+Shift+O: the side panel opens. "New case for this
-     page" shows the toolbar on the page (Element, Box, Arrow, Pen, Highlight, Note).
+     page" shows the toolbar on the page (Element, Box, Arrow, Pen, Point, Highlight).
      Everything but the team works without an account. The team features need a free
      account at app.sitegloss.dev/sign-up with a confirmed e-mail address (free during the
      beta), then "Sign in" in the Team section on the panel's Home. If the dashboard asks
@@ -370,7 +377,7 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
    - **Bundled libraries:** `@ractive-ch/tab-mcp-client` 0.25.0 (MIT, the relay's client;
      data only; its WebMCP mirror is switched off with `webmcp: false`, DEC-068/074, so
      nothing is registered with the browser's WebMCP and no code is loaded with
-     `import()`); `tldts` 7.5.5 with `tldts-core` (MIT): the public suffix list as data
+     `import()`); `tldts` 7.6.1 with `tldts-core` (MIT): the public suffix list as data
      inside the package, to group a case's pages by site, in the side panel and the worker
      only, never fetched or updated from the network. Every bundled package's licence is in
      `LICENSES.txt`; the build stops on one it does not know.
@@ -379,6 +386,9 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
      variable Latin files of @fontsource-variable 5.3.0, SIL OFL 1.1 (both licences in
      `LICENSES.txt`). Data, not code; loaded only by the side panel and the picture viewer,
      never from the network and never into a web page.
+   - **Icons:** the side panel's icons are paths copied from heroicons 2.2.0 (MIT, its
+     licence in `LICENSES.txt`); the logo is four SVG files in `sidepanel/` (the tile and
+     the lockup, light and dark). Data, not code.
    - **Extension pages:** `sidepanel/`, `viewer/` (a mark's pictures at their size in a
      small window of the extension's own), `field/` (the comment field in a frame on the
      marked page; see `web_accessible_resources`), `offscreen/` (the sync to Downloads).
@@ -420,6 +430,50 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
 8. **The service:** production runs sitegloss.dev 7e06b47, which has the highlight
    (sitegloss.dev DEC-040) and the hand-over (its DEC-042, the members endpoint) that
    0.4.0 relies on. Nothing to promote first.
+
+## For version 0.4.1
+
+Written at `main` d540e09 (7 December 2026). It carries the pull requests merged since the
+tag `v0.4.0` (50, 51, 86 to 88, 90 to 99, 102 to 107, 110 and 111). The texts above (description, permission justifications, data usage, the
+reviewer notes in the 0.4.0 section) are brought up to date for it; paste them whole.
+
+**What's new** (the store's "what's new" field, and Edge's and AMO's release notes):
+
+> - A mark's status is one of five, said plainly: Open, Fixed, Verified, Won't fix, Can't reproduce. "Set status…" sets it, and the list can show several statuses at once.
+> - Flag a mark as needing attention when it needs a decision; the flag shows in the list and goes to your team.
+> - Teams: "Assigned to me" lists the cases assigned to you, and a case asks before it goes back to its reporter.
+> - The toolbar's Note is now Point, with a pin icon. A mark not found on the page can still be shown where it was.
+> - Copy the instructions for one mark for your AI app; the bar's × takes a case off a page.
+
+**Permissions and manifest: unchanged.** The store builds of `v0.4.0` and of this commit
+(`bun scripts/build.ts --store` and `--firefox --store`), compared with `jq -S`: the
+manifests are identical but for `version`, in Chrome's and in Firefox's. Chrome:
+`activeTab`, `alarms`, `identity`, `notifications`, `offscreen`, `scripting`, `sidePanel`,
+`storage`, `unlimitedStorage`; optional `downloads`; optional host `<all_urls>`; no
+`host_permissions`; `web_accessible_resources` `field/*` for `<all_urls>` with
+`use_dynamic_url`. Firefox: the same without `offscreen` and `sidePanel`, and its data
+collection declaration unchanged (nothing required; `websiteContent` and
+`browsingActivity` optional). Nobody is asked anything at the update.
+
+**What is new in the package:** four SVG files in `sidepanel/`, the logo (the tile and the
+lockup, light and dark): data. The bundled libraries moved from 0.4.0's
+`@ractive-ch/tab-mcp-client` 0.24.0 and `tldts` 7.5.5 to 0.25.0 and 7.6.1 (both MIT; the
+reviewer notes above name them). No new extension page, no new script in a page.
+
+**Privacy policy:** `PRIVACY.md` changed for this version ("Last changed: 7 December
+2026"): a mark's flag (who, when, why) is kept and sent to the team, an AI app can set it,
+the instructions for one mark can be copied, the session storage holds which cases each
+tab was given, and the words follow the product (summary, reporter, Assigned to me). The
+page at `ractive.ch/sitegloss/privacy/` has to take it before submission.
+
+**Before tagging `v0.4.1`:** the notes sent to Edge's certification (and to AMO) are
+`release.yml`'s, as it is at the tagged commit; their correction for 0.4.1 is a separate
+change of the workflow files, which has to be merged first. The check is in the Firefox
+runbook's 0.4.1 section.
+
+**Screenshots:** the listing's screenshots show 0.4.0's labels (the toolbar's Note, the
+statuses' old names, Resolve…, My cases). They are not retaken for this version; the
+owner decides whether to retake them.
 
 # Citations
 

@@ -11,9 +11,11 @@ send to sitegloss.dev when you sign in there.
 
 Sitegloss stores in your browser, on your computer:
 
-- the case's title, your comments, the summary for the developer, a link you attach,
-  the case's thread of comments (yours and a connected AI app's) and whether the case
-  is closed;
+- the case's title, your comments, the case's summary, a link you attach, the case's
+  thread of comments (yours and a connected AI app's) and whether the case is closed;
+- each mark's status (Open, Fixed, Verified, Won't fix, Can't reproduce) and the note
+  given with it, and whether a mark is flagged as needing attention, with who flagged it,
+  when, and the note why;
 - the address, title and language of each page you mark, the window size, and the
   browser's user agent. An address is kept without its fragment (only a fragment that is
   a route of the page stays). Its query string is kept with each screenshot, so that the
@@ -39,17 +41,17 @@ Sitegloss stores in your browser, on your computer:
   Sitegloss reads the clipboard only when you paste into its side panel, and asks for no
   clipboard permission; the page being marked never sees these images;
 - what you copy with the side panel's Copy buttons (a case's id, its link, the instructions
-  for an AI app, a folder's path): written to the clipboard when you click, which
+  for an AI app for a case or one mark, a folder's path): written to the clipboard when you click, which
   other programs on your computer can read; Sitegloss sends it nowhere;
 - its settings, and where it syncs to, among them whether "Keep AI access on" is on (in the
   extension's own database). The side panel keeps a few answers of its own in its web
   storage: whether you said "Not now" to all sites or had allowed them, your answer to the
-  question about keeping AI access on, and, until the panel closes, whether "My cases" (or
-  "Assigned to me") is on;
+  question about keeping AI access on, and, until the panel closes, whether "Assigned to
+  me" is on;
 - if you sign in to sitegloss.dev: your name and e-mail address there, your teams, the
   names of your team's members (so that a case can be assigned to one of them), the
-  tokens that keep you signed in, and what the service last had of each case, with who
-  started it, to whom it is assigned and from whom it was assigned back.
+  tokens that keep you signed in, and what the service last had of each case, with its
+  reporter, to whom it is assigned and from whom it was assigned back.
 
 The exact fields are defined in the source code ([`src/lib/`](src/lib/)).
 
@@ -67,7 +69,7 @@ Only in four cases, each one started by you:
    and their screenshots and added images, and the address (cut as above), title, element details and
    screenshots of the tab in front. For a mark, it can also read the HTML and CSS of
    the marked element, or of another element it names on that page, without form field
-   values. In a team's case it also reads who started the case and to whom it is
+   values. In a team's case it also reads the case's reporter and to whom it is
    assigned, and, when it asks to assign a case to someone who is not a member, the
    names of the team's members to choose from.
 
@@ -109,7 +111,9 @@ Only in four cases, each one started by you:
    section), Sitegloss sends your cases to the service at `app.sitegloss.dev`, run by
    Sitegloss's developer, and fetches your team's: titles, links, summaries, the
    addresses, titles and languages of the pages, the window size and the browser's user
-   agent, the marks with their comments, statuses, notes, element details (an arrow's
+   agent, the marks with their comments, statuses, notes, whether a mark is flagged as
+   needing attention and the note why (the service records who flagged it and when, from
+   the account that sent it), element details (an arrow's
    two ends too; for the marked element also how it looked: its computed styles, the
    colour behind it and its neighbours' boxes; for a mark made with the Highlight tool,
    the text you selected, the words right around it and the boxes of its lines), the
@@ -121,7 +125,7 @@ Only in four cases, each one started by you:
    [its own privacy policy](https://sitegloss.dev/privacy/).
 
    When a connected AI app changes a case through Sitegloss (a comment, a mark, a
-   status, the summary, an assignment, closing), Sitegloss also sends the app's name, the
+   status, a mark's flag, the summary, an assignment, closing), Sitegloss also sends the app's name, the
    address it gave for itself and its host (for example "Claude", `claude.ai`), so that
    your team sees "Dana via Claude". What you do by hand is sent without one.
 
@@ -190,7 +194,8 @@ creditworthiness.
 - **scripting:** to add its toolbar and outlines to that tab.
 - **sidePanel:** for its side panel (Chrome and Edge; Firefox has a sidebar instead).
 - **storage:** session storage, forgotten when the browser closes: what Undo can take
-  back, whether AI access is on in this browser session, and which window shows a mark's
+  back, which cases each tab was given (their ids, so that a page can change only those),
+  whether AI access is on in this browser session, and which window shows a mark's
   pictures; and, kept,
   where you moved the toolbar on the page and the size of the picture window's frame.
 - **alarms:** so the AI app's connection comes back after the computer slept, and, if
@@ -229,4 +234,4 @@ at most 30 days.
 Jean-Pierre Bergamin, <https://ractive.ch>, james@ractive.ch.
 Source code: <https://github.com/ractive/sitegloss>.
 
-Last changed: 24 November 2026.
+Last changed: 7 December 2026.

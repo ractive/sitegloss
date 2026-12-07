@@ -128,7 +128,7 @@ user agent. What differs from Chrome and Edge:
    reach the page and to reload it; nothing of it is remembered.
 2. "New case for this page" creates a case at once, named after the page's title, opens it
    in the side panel and shows the toolbar on the page: Element (click one), Box, Arrow,
-   Pen, Note and Highlight (select text on the page, or choose it with text selected; it
+   Pen, Point and Highlight (select text on the page, or choose it with text selected; it
    is marked like the swipe in the logo, and found again by its text on another build),
    each followed by a comment. Sitegloss takes screenshots with the marks
    on them and records each marked element's details (tag, role, name, text, readable
@@ -149,7 +149,7 @@ user agent. What differs from Chrome and Edge:
    case in the side panel shows it at once. Marks in the case stay on the page,
    fainter. Undo deletes the last
    mark added since the toolbar was shown from the case again, while nobody has
-   resolved or edited it. A mark whose screenshot the page moved away from is taken
+   set its status or edited it. A mark whose screenshot the page moved away from is taken
    again by itself once the page stands still. A mark that could not be added stays on
    the page with the reason and an "Add mark N" button to try again; it never moves to another case unless
    you click that button. Done tries such marks once more and closes the toolbar when all
@@ -202,30 +202,31 @@ user agent. What differs from Chrome and Edge:
    (as far as the screen allows; page zoom is counted). Sitegloss looks for each mark's element and draws the mark on it again,
    moved and scaled with the element: solid when found, dashed when probable or unsure.
    Its colour is its status: the pink of the screenshot while it is open, indigo when it
-   is fixed and to verify, green once verified, grey when dismissed (won't fix, can't
-   reproduce; verified and dismissed ones faded); a white edge under every stroke keeps it visible on any page.
+   is fixed, green once verified, grey for won't fix and can't reproduce (those and
+   verified ones faded); a white edge under every stroke keeps it visible on any page.
    A mark drawn on a large container can land a little off when that
    container changed its size. A mark without an element goes where it was, dashed.
    Show scrolls to a mark; Next candidate tries the next best element. The screenshots
    stay the record, so a mark makes sense even when its element is not found.
-5. Each mark in the side panel has a status: open, fixed and to verify, verified, won't
-   fix or can't reproduce. Resolve… sets it (Fixed, to verify; Fixed and verified; Won't
-   fix; Can't reproduce; with an optional note). The tester, where the fix is deployed, then
+5. Each mark in the side panel has a status: Open, Fixed, Verified, Won't fix or Can't
+   reproduce. Set status… sets it (Fixed, Verified, Won't fix or Can't reproduce, with an
+   optional note; Reopen… sets it back to Open). The reporter, where the fix is deployed, then
    clicks Verify on a fix that holds, or Reopen… with a note on what is still wrong
    (Verify is offered for the marks of the page in front; a mark to verify of another
    page names that page and opens it, or, checked elsewhere, takes "Verify anyway" in its
    open row; after a Verify the next mark to verify opens);
-   the claimed fix and its note stay in the mark's history. The status chips under the
-   case's bar (Open, To verify, Verified, Dismissed) count the marks and filter the list:
-   the developer works through Open, the tester through To verify. On a loaded page a
-   mark to verify is drawn in full in indigo; a verified one is drawn green and a dismissed
-   one grey, both faded, and no longer counted. A mark can also have its comment
+   the claimed fix and its note stay in the mark's history. The chips under the case's
+   bar (All, one per status, and Needs attention while a mark is flagged) count the marks
+   and filter the list, several at once: whoever fixes the marks works through Open, the
+   reporter through Fixed. On a loaded page a fixed mark is drawn in full in indigo; a
+   verified one green, a won't fix or can't reproduce one grey, those faded and no longer
+   counted. A mark can also have its comment
    edited, or be deleted. A deleted mark's number is not given again, and its pin
    stays on screenshots that other marks share.
    What a connected AI app finds out about a mark it writes as a comment on that mark,
    in the case's thread, with the app's name. An AI app never changes your comment on
    the mark.
-6. The case's "Summary for the developer" says what should change overall, as agreed;
+6. The case's "Summary" says what should change overall, as agreed;
    whoever loads the case sees it first. You or the AI app write it.
    Under the marks, Comments is the case's thread: what was done (a fix, a pull request),
    a question, a decision, about the case or about one mark (chosen beside Add comment).
@@ -288,10 +289,10 @@ The tools:
 
 | Tool | What it does |
 |---|---|
-| `list_cases` | The saved cases, one per line, with their pages, their marks by status and where each stands; in a team's case whose turn it is, who it is assigned to and who started it; `mine` lists only yours; a long list comes a page at a time |
-| `get_case` | A case: its link, where it stands, in a team's case whose turn it is and who it is assigned to, whether it is closed, its summary for the developer, its pages, its marks by status and the newest comments of its thread; then the overview of its open and fixed marks, one line per mark |
+| `list_cases` | The saved cases, one per line, with their pages, their marks by status and where each stands; in a team's case whom it is assigned to and its reporter; `mine` lists only yours; a long list comes a page at a time |
+| `get_case` | A case: its link, where it stands, in a team's case whom it is assigned to and its reporter, whether it is closed, its summary, its pages, its marks by status and the newest comments of its thread; then the overview of its open and fixed marks, one line per mark |
 | `list_marks` | More of the overview of a case's marks, a page at a time: by status (the open and fixed ones unless asked), by page, after a mark's number |
-| `get_mark` | One mark in full: how it was settled and who made it, its comment, its page and the address it was made at, whether the tab in front shows that page, its element's details (with how the element looked when marked: computed styles, the colour behind it and the contrast, its neighbours' boxes), the comments on it, its reopens, and its crop as a picture; the screenshot and the images added to it are named for `get_image` |
+| `get_mark` | One mark in full: its status and who set it, who made it, its comment, its page and the address it was made at, whether the tab in front shows that page, its element's details (with how the element looked when marked: computed styles, the colour behind it and the contrast, its neighbours' boxes), the comments on it, its reopens, and its crop as a picture; the screenshot and the images added to it are named for `get_image` |
 | `get_image` | One screenshot, crop or added image |
 | `load_case` | Finds the marks' elements on the tab in front and draws the marks there |
 | `open_case` | Opens a case in the side panel, as a click on it there would, and draws its marks on the tab in front (the case made on production, the tab on `localhost:3000`), leaving the case shown as a click would and never while something is being typed there; navigates nowhere; asks first |
@@ -299,7 +300,7 @@ The tools:
 | `get_mark_element` | A mark's element on the tab in front, read from the live page: trimmed HTML, box and window size, computed styles, matching CSS rules, ancestors and children, beside the styles recorded when the mark was made; a CSS selector reads one of its ancestors or an element inside it instead (for a mark without an element, an element of the mark's page) |
 | `capture` | A screenshot of the tab in front |
 | `add_mark` | Adds a mark on an element (by CSS selector); asks first |
-| `set_summary` | Records the summary for the developer: what should change overall, as agreed; asks first |
+| `set_summary` | Records the case's summary: what should change overall, as agreed; asks first |
 | `set_mark_status` | Sets one or more marks fixed, verified (a fixed one, when you say so), won't fix or can't reproduce, or reopens them with a note; asks first |
 | `set_mark_attention` | Flags a mark as needing a person's attention, with a short note why, or clears the flag (an open or fixed mark of an open case; in a team's case, on a server that takes the flag); asks first |
 | `list_comments` | A case's thread or one mark's comments, oldest first, 50 at a time, each comment with who wrote it and whether it is the app's own |
@@ -452,22 +453,23 @@ Sitegloss works without an account, and nothing in it asks for one. If your team
 - The thread and closing sync like the rest: a comment written offline waits and is
   sent. A Sitegloss before 0.3.1 on the same team keeps syncing its marks and does not
   see the comments or that a case is closed; a mark it adds opens a closed case again.
-- A case is handed over: "Assign" in the open case gives it to a member of the team
-  (whoever may change the team's cases), "Nobody" takes it back. The case says whose
-  turn it is: the open marks are the assignee's to fix, the fixed ones are back with
-  whoever started the case to check and verify, and a settled case is theirs to close.
-  "My cases" above the list shows only the cases where it is your turn, with their
-  number, and each card says where its case stands and who has its open marks. An
-  assignment made offline waits and is sent, as every change. The website mails the
-  assignee, and the reporter when the case is ready to check. All of this shows only
+- A case is assigned to one member: "Assign" in the open case assigns it to a member of
+  the team (whoever may change the team's cases), "Nobody" to nobody. The case says what
+  comes next: the open marks are the assignee's to fix, the fixed ones its reporter's to
+  verify, and a settled case is the reporter's to close. "Assigned to me" above the list
+  shows the cases assigned to you, with their number (on a team server without the
+  newer hand-over, also those you reported that are ready to assign, verify or close),
+  and each card says where its case stands and whom it is assigned to. An assignment
+  made offline waits and is sent, as every change. The website mails the assignee, and
+  the reporter when the case is ready to verify. All of this shows only
   where the team's server assigns cases. Sitegloss 0.3.1 and older show no assignee and
   leave it as it is.
-- Where the team's server has the newer hand-over, a new case is assigned to whoever
-  starts it, and only a person assigns a case after that. The list's filter is
-  "Assigned to me": the open cases assigned to you, and those you started that nobody
-  has. When no mark is open any more and the case is still with whoever fixed them, the
-  case asks, with one button, to assign it to whoever started it to verify; when a mark
-  is open again in a case given back so, it asks whether to assign it to whoever fixed
+- Where the team's server has the newer hand-over, a new case is assigned to its
+  reporter, and only a person assigns a case after that. "Assigned to me" lists the open
+  cases assigned to you, and those you reported that nobody is assigned to. When no mark
+  is open any more and the case is still assigned to the member who fixed them, the case
+  asks, with one button, to assign it to its reporter to verify; when a mark is open
+  again in a case assigned back so, it asks whether to assign it to the member who fixed
   it before. An AI app is told to ask you, and to assign only on your yes.
 - Deleting a case the team has deletes it for the team; the button says so. A case
   deleted for the team goes here too. What you delete while signed out is not deleted
