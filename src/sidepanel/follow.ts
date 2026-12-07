@@ -130,7 +130,7 @@ export const isUnsure = (m: MarkMatch): boolean =>
 /**
  * Whether the draw of `c`'s marks on the page at `url` drew a dashed one, as
  * review.ts and the overlay do it: an unsure mark has a dashed stroke, but a
- * note is its pin alone, and a mark without an element is drawn only on the
+ * point mark is its pin alone, and a mark without an element is drawn only on the
  * route its screenshot was taken on.
  */
 export function dashDrawn(

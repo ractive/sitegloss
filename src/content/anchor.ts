@@ -162,7 +162,7 @@ export function usefulElement(el: Element): Element {
 	return at;
 }
 
-/** The element under a point a mark is drawn at: a note, an end of an arrow or a stroke. */
+/** The element under a point a mark is drawn at: a point mark, an end of an arrow or a stroke. */
 export function markedElementAt(
 	x: number,
 	y: number,

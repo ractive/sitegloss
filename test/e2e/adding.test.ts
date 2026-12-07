@@ -202,6 +202,9 @@ inBothSets("adding marks to a case", () => {
 		const panel = await addMarks(page, "Straight in");
 		const shown = await buttons(page);
 		expect(shown).toContain("Done");
+		// The point tool is Point, the code's word; Note is never a tool (DEC-091).
+		expect(shown).toContain("Point");
+		expect(shown).not.toContain("Note");
 		// A new case starts with All cases, then New case for this page (DEC-023).
 		expect(shown).not.toContain("New case");
 		expect(shown.some((b) => b.startsWith("Save"))).toBe(false);

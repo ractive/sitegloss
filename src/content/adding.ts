@@ -1,5 +1,5 @@
 /**
- * Adding marks to a page: the tools (element, box, arrow, pen, note, highlight), a comment for
+ * Adding marks to a page: the tools (element, box, arrow, pen, point, highlight), a comment for
  * each mark, undo, and adding the marks to a case.
  *
  * The toolbar always adds to a case (DEC-014, DEC-026): the one "New case for
@@ -102,7 +102,7 @@ const TOOLS: { tool: Tool; label: string; title: string }[] = [
 	{ tool: "box", label: "Box", title: "Draw a box" },
 	{ tool: "arrow", label: "Arrow", title: "Draw an arrow" },
 	{ tool: "pen", label: "Pen", title: "Draw freehand" },
-	{ tool: "note", label: "Note", title: "Place a note" },
+	{ tool: "note", label: "Point", title: "Place a point" },
 	{
 		tool: "highlight",
 		label: "Highlight",
