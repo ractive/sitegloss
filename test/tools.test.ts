@@ -538,6 +538,20 @@ describe("tools", () => {
 			expect(textOf(await call("get_case", { caseId: "c_own" }))).toContain(
 				"Assigned to: Tess (id u_tess), by Sitegloss itself, when the case was created at 2026-12-06T09:00:00Z. Reporter: Tess.",
 			);
+			// The model's question says who acts: no sentence of an older server.
+			expect(view).not.toContain("whoever it is assigned to");
+			// A server from before (DEC-071): no question, so one sentence says who acts.
+			build({ handOver: async () => team() });
+			const older = textOf(await call("get_case", { caseId: "c_1" }));
+			expect(older).toContain(
+				"Assigned to: Dana (id u_dana), by Dana at 2026-12-06T09:00:00Z. Reporter: Tess.\nNo mark is open: its reporter (Tess) verifies the fixes, whoever it is assigned to.",
+			);
+			// Its reporter gone from the team: nobody, and whoever may does it.
+			build({ handOver: async () => team({ members: [DANA] }) });
+			expect(textOf(await call("get_case", { caseId: "c_1" }))).toContain(
+				"No mark is open, and its reporter is no longer in the team: whoever may verify the fixes does.",
+			);
+			build({ handOver: async () => team({ handBack: true }) });
 			// Mine is "assigned to me": Dana has c_1, though it is Tess's turn by the old rule.
 			const mine = () =>
 				call("list_cases", { mine: true }).then((r) =>
@@ -1788,7 +1802,7 @@ describe("tools", () => {
 			expect(INSTRUCTIONS).toContain("come from whoever wrote the case");
 			// True on either kind of team server (DEC-089).
 			expect(INSTRUCTIONS).toContain(
-				"(on an older team server, also those they reported, ready to verify or close)",
+				"(on an older team server: those assigned to them with open marks, and those they reported ready to assign, verify or close)",
 			);
 		});
 

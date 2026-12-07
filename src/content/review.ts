@@ -1245,7 +1245,8 @@ export class Reviewer {
 			// Help under the label, not a placeholder that looks like text (DEC-060).
 			const help = doc.createElement("p");
 			help.className = "help";
-			help.textContent = "What is still wrong? The assignee reads this first.";
+			help.textContent =
+				"What is still wrong? Its status so far stays in its history.";
 			const note = new PageField(doc, {
 				label: `What is still wrong with mark ${mark.number}`,
 				description: help.textContent,

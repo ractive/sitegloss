@@ -193,13 +193,13 @@ describe("This page for whoever came to verify (DEC-079)", () => {
 
 	test("what it says", () => {
 		expect(waitsText({ here: 3, elsewhere: 1 })).toBe(
-			"3 marks wait for you to verify on this page.",
+			"3 marks are fixed, for you to verify on this page.",
 		);
 		expect(waitsText({ here: 1, elsewhere: 0 })).toBe(
-			"1 mark waits for you to verify on this page.",
+			"1 mark is fixed, for you to verify on this page.",
 		);
 		expect(waitsText({ here: 0, elsewhere: 2 })).toBe(
-			"2 marks wait for you to verify, on other pages of this case.",
+			"2 marks are fixed, for you to verify, on other pages of this case.",
 		);
 	});
 });

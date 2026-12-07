@@ -107,11 +107,11 @@ export function cardHandOver(c: Case, cloud: Cloud): CardHandOver {
 
 /** What "Assigned to me" says on an older server when the person's cases all stand under "This page". */
 export const NO_OTHER_MINE =
-	"No other case is assigned to you, and none you reported is ready to verify or close.";
+	"No other case has open marks assigned to you, and none you reported is ready to assign, verify or close.";
 
 /** What "Assigned to me" says on an older server when it leaves nothing in the list. */
 export const NONE_MINE =
-	"No open case is assigned to you, and none you reported is ready to assign, verify or close.";
+	"No case has open marks assigned to you, and none you reported is ready to assign, verify or close.";
 
 /** What "Assigned to me" says when the person's cases all stand under "This page" (DEC-089). */
 export const NO_OTHER_ASSIGNED = "No other case is assigned to you.";
@@ -156,9 +156,10 @@ export function waitsToVerify(
 	return c.closed === undefined && here > 0 ? counts : undefined;
 }
 
-/** "3 marks wait for you to verify on this page." */
+/** "3 marks are fixed, for you to verify on this page." */
 export function waitsText(n: { here: number; elsewhere: number }): string {
-	const marks = (k: number) => (k === 1 ? "1 mark waits" : `${k} marks wait`);
+	const marks = (k: number) =>
+		k === 1 ? "1 mark is fixed," : `${k} marks are fixed,`;
 	return n.here > 0
 		? `${marks(n.here)} for you to verify on this page.`
 		: `${marks(n.elsewhere)} for you to verify, on other pages of this case.`;

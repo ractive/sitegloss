@@ -5944,5 +5944,15 @@ app reads it.
   kind "note")") and as `case.md`'s heading (`### 6. point`), as the service now writes
   it; the vectors are synced from its main. The stored and transferred kind stays `note`.
 - **The AI app's text answers** have no "Turn" line any more; `get_case` says "Reporter:"
-  and "Created at". JSON keys (`turn`, `startedBy`) stay for whoever reads them.
+  and "Created at". On a team server without the hand-back model, where the reporter acts
+  once no mark is open whoever the case is assigned to, one sentence says so where that is
+  not the assignee ("No mark is open: its reporter (Tess) verifies the fixes, whoever it is
+  assigned to.", or "…, and its reporter is no longer in the team: whoever may verify the
+  fixes does."). JSON keys (`turn`, `startedBy`) stay for whoever reads them.
+- **Texts shown on both kinds of server** say only what holds on both: the Team section
+  before signing in says the reporter verifies the fixes once no mark is open, not how the
+  case gets to them. Reopen…'s help names nobody ("What is still wrong? Its status so far
+  stays in its history."), as the web app's dialog: the person reopening may be the
+  assignee, and a case kept in this browser has none. "This page" says "2 marks are fixed,
+  for you to verify on this page."
 - Nothing stored or sent changes: no migration.

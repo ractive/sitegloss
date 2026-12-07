@@ -3869,7 +3869,7 @@ function commentForm(
 	);
 }
 
-/** Reopen…: what is still wrong, which the assignee reads first (DEC-023). */
+/** Reopen…: what is still wrong (DEC-023); its status so far stays in its history. */
 function reopenForm(
 	c: Case,
 	a: Mark,
@@ -3922,7 +3922,7 @@ function reopenForm(
 			h(
 				"p",
 				{ class: "meta field-help", id: `reopen-help-${a.id}` },
-				"What is still wrong? The assignee reads this first.",
+				"What is still wrong? Its status so far stays in its history.",
 			),
 			field,
 		),
