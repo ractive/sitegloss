@@ -2720,7 +2720,7 @@ describe("Verify (DEC-023)", () => {
 			window.document.getElementById(
 				field.getAttribute("aria-describedby") ?? "",
 			)?.textContent,
-		).toBe("What is still wrong? The developer reads this first.");
+		).toBe("What is still wrong? Its status so far stays in its history.");
 		const done = form.querySelector(
 			'[data-mark-action="reopen-done"]',
 		) as unknown as HTMLButtonElement;
@@ -5302,7 +5302,7 @@ describe("what stays between renders", () => {
 	});
 });
 
-describe("the summary for the developer", () => {
+describe("the case's summary", () => {
 	const value = () => el<HTMLTextAreaElement>("verdict").value;
 
 	test("none yet: one line that opens the field; with one, or one being typed, the field", () => {
@@ -5310,7 +5310,7 @@ describe("the summary for the developer", () => {
 		render(caseState(c), noActions);
 		const add = el<HTMLButtonElement>("summary-add");
 		expect(add.hidden).toBe(false);
-		expect(add.textContent).toBe("Summary for the developer");
+		expect(add.textContent).toBe("Summary");
 		expect(add.getAttribute("aria-expanded")).toBe("false");
 		expect(el("summary-body").hidden).toBe(true);
 		add.click();
@@ -5337,7 +5337,7 @@ describe("the summary for the developer", () => {
 		render(caseState(c), noActions);
 		expect(
 			window.document.querySelector('label[for="verdict"]')?.textContent,
-		).toBe("Summary for the developer");
+		).toBe("Summary");
 		// Help under the label, no placeholder (DEC-060).
 		expect(el<HTMLTextAreaElement>("verdict").placeholder).toBe("");
 		expect(el("verdict-help").textContent).toContain(
@@ -5361,9 +5361,7 @@ describe("the summary for the developer", () => {
 		expect(line.startsWith("Darker button and more")).toBe(true);
 		expect(line.length).toBe(200);
 		expect(card?.getAttribute("aria-label")).not.toContain("Darker");
-		expect(card?.getAttribute("aria-label")).toEndWith(
-			", with a summary for the developer",
-		);
+		expect(card?.getAttribute("aria-label")).toEndWith(", with a summary");
 		const none = window.document.querySelector('[data-case="c_none"]');
 		expect(none?.querySelector(".card-summary")).toBeNull();
 		expect(none?.getAttribute("aria-label")).not.toContain("summary");
@@ -6025,7 +6023,7 @@ describe("the New case button (DEC-023, DEC-026)", () => {
 		// Signed out, two marks fixed on this page.
 		at([withStatus(true, true, false)]);
 		expect(el("here-text").textContent).toBe(
-			"2 marks wait for you to verify on this page.",
+			"2 marks are fixed, for you to verify on this page.",
 		);
 		expect(el("open-here").textContent).toBe("Start verifying");
 		expect(el("open-here").classList.contains("primary")).toBe(true);
@@ -7814,7 +7812,7 @@ describe("the hand-over in the panel (DEC-071)", () => {
 		const actions = actionsWith({ showMine: (on) => void shown.push(on) });
 		render(state, actions);
 		const chip = el<HTMLButtonElement>("my-cases");
-		expect(chip.textContent).toBe("My cases1");
+		expect(chip.textContent).toBe("Assigned to me1");
 		expect(chip.getAttribute("aria-pressed")).toBe("false");
 		chip.focus();
 		chip.click();
@@ -7865,9 +7863,9 @@ describe("the hand-over in the panel (DEC-071)", () => {
 					},
 		);
 		render(onPage, actions);
-		expect(el("my-cases").textContent).toBe("My cases1");
+		expect(el("my-cases").textContent).toBe("Assigned to me1");
 		expect(el("cases").querySelector(".empty")?.textContent).toBe(
-			"No other case waits for you.",
+			"No other case has open marks assigned to you, and none you reported is ready to assign, verify or close.",
 		);
 		// A card says who has the open marks.
 		expect(
@@ -7958,7 +7956,7 @@ describe("the hand-back model in the panel (DEC-089)", () => {
 		before.cases = [fixed, own];
 		before.mine = true;
 		render(before, noActions);
-		expect(el("my-cases").textContent).toBe("My cases2");
+		expect(el("my-cases").textContent).toBe("Assigned to me2");
 		expect(listed()?.sort()).toEqual(["c_1", "c_fixed"]);
 	});
 

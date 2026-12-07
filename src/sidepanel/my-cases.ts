@@ -64,14 +64,6 @@ export function mineTest(cloud: Cloud): ((c: Case) => boolean) | undefined {
 	return (c) => rule(c, me, caseSync(cloud, c.id).kind === "synced");
 }
 
-/**
- * The filter's name (DEC-089): "Assigned to me" on a server with the
- * hand-back model, the cases assigned to the person; "My cases" on one
- * from before, the cases where it is their turn.
- */
-export const mineLabel = (cloud: Cloud): string =>
-	cloud.handBack ? "Assigned to me" : "My cases";
-
 /** What a card says of the hand-over: the state's badge, and who has it where that helps. */
 export interface CardHandOver {
 	/**
@@ -113,19 +105,20 @@ export function cardHandOver(c: Case, cloud: Cloud): CardHandOver {
 	};
 }
 
-/** What "My cases" says when the person's cases all stand under "This page". */
-export const NO_OTHER_MINE = "No other case waits for you.";
+/** What "Assigned to me" says on an older server when the person's cases all stand under "This page". */
+export const NO_OTHER_MINE =
+	"No other case has open marks assigned to you, and none you reported is ready to assign, verify or close.";
 
-/** What "My cases" says when it leaves nothing in the list. */
+/** What "Assigned to me" says on an older server when it leaves nothing in the list. */
 export const NONE_MINE =
-	"Nothing waits for you: no open case is assigned to you, and none you started waits for you to hand it over, verify it or close it.";
+	"No case has open marks assigned to you, and none you reported is ready to assign, verify or close.";
 
 /** What "Assigned to me" says when the person's cases all stand under "This page" (DEC-089). */
 export const NO_OTHER_ASSIGNED = "No other case is assigned to you.";
 
 /** What "Assigned to me" says when it leaves nothing in the list: the web app's words (DEC-089). */
 export const NONE_ASSIGNED =
-	"Nothing is assigned to you. A case you start is yours until you assign it to someone; once no mark is open any more, you get a mail, and the case is assigned back to you with one click.";
+	"Nothing is assigned to you. A case you report is assigned to you until you assign it to someone; once no mark is open any more, you get a mail, and one click assigns the case back to you.";
 
 /**
  * What "This page" says of a case that waits for this person to verify it
@@ -163,9 +156,10 @@ export function waitsToVerify(
 	return c.closed === undefined && here > 0 ? counts : undefined;
 }
 
-/** "3 marks wait for you to verify on this page." */
+/** "3 marks are fixed, for you to verify on this page." */
 export function waitsText(n: { here: number; elsewhere: number }): string {
-	const marks = (k: number) => (k === 1 ? "1 mark waits" : `${k} marks wait`);
+	const marks = (k: number) =>
+		k === 1 ? "1 mark is fixed," : `${k} marks are fixed,`;
 	return n.here > 0
 		? `${marks(n.here)} for you to verify on this page.`
 		: `${marks(n.elsewhere)} for you to verify, on other pages of this case.`;

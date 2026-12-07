@@ -493,7 +493,7 @@ describe.skipIf(!firefoxReady || !E2E_FULL)("Firefox: the test build", () => {
 				h.panel,
 				`chrome.windows.update(${h.windowId}, { focused: true }).then(() => true)`,
 			);
-			// The summary for the developer is the case's `verdict` (DEC-019).
+			// The case's summary is its `verdict` (DEC-019).
 			expect((await readCase(h, `${TITLE} (copy)`)) as unknown).toMatchObject({
 				verdict: "From Firefox",
 			});

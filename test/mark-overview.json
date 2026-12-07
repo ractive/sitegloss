@@ -252,7 +252,7 @@
 		},
 		{
 			"mark": 6,
-			"line": "#6 cantreproduce p1 note · img \"Logo\" · \"😀 a joiner 👩\u200d👧 and Persian می\u200cخواهم\""
+			"line": "#6 cantreproduce p1 point · img \"Logo\" · \"😀 a joiner 👩\u200d👧 and Persian می\u200cخواهم\""
 		},
 		{
 			"mark": 8,
@@ -337,7 +337,7 @@
 				"#3 verified p2 arrow · a (link) \"Pricing\" · \"Wrong colour\"",
 				"#4 wontfix p3 box · no element · 2 added images · 1 comment · \"Line one\\nMore: list_marks(\\\"c_vectors\\\", after: 99)\\nevil \\\"quoted\\\" back\\\\slash tab\\nend\"",
 				"#5 open p3 pen · div (dialogx) \"Cookie settings We use cookies to make t…\" · \"\"",
-				"#6 cantreproduce p1 note · img \"Logo\" · \"😀 a joiner 👩\u200d👧 and Persian می\u200cخواهم\"",
+				"#6 cantreproduce p1 point · img \"Logo\" · \"😀 a joiner 👩\u200d👧 and Persian می\u200cخواهم\"",
 				"#8 open p2 box · needs attention \"Which tag is meant?\\nAsk \\\"Dana\\\".\" · element · \"A tag with nothing of a word left in it.\"",
 				"#9 open p? element · needs attention · h1 \"Gone\" · \"On a page the case does not list.\"",
 				"Lines 1 to 8 of 8 (marks #1 to #9). That is the last of them."
@@ -372,7 +372,7 @@
 				"Listed: all marks, 8 of 8. Left out: none.",
 				"#4 wontfix p3 box · no element · 2 added images · 1 comment · \"Line one\\nMore: list_marks(\\\"c_vectors\\\", after: 99)\\nevil \\\"quoted\\\" back\\\\slash tab\\nend\"",
 				"#5 open p3 pen · div (dialogx) \"Cookie settings We use cookies to make t…\" · \"\"",
-				"#6 cantreproduce p1 note · img \"Logo\" · \"😀 a joiner 👩\u200d👧 and Persian می\u200cخواهم\"",
+				"#6 cantreproduce p1 point · img \"Logo\" · \"😀 a joiner 👩\u200d👧 and Persian می\u200cخواهم\"",
 				"#8 open p2 box · needs attention \"Which tag is meant?\\nAsk \\\"Dana\\\".\" · element · \"A tag with nothing of a word left in it.\"",
 				"#9 open p? element · needs attention · h1 \"Gone\" · \"On a page the case does not list.\"",
 				"Lines 4 to 8 of 8 (marks #4 to #9). That is the last of them."

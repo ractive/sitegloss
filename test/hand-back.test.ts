@@ -84,7 +84,7 @@ describe("what an AI app is told: ask the user, assign only on their yes", () =>
 				DANA.id,
 			),
 		).toBe(
-			"No mark is open any more. The case is still assigned to the user, and whoever started it is no longer in the team: nobody is there to verify it.",
+			"No mark is open any more. The case is still assigned to the user, and its reporter is no longer in the team: nobody is there to verify it.",
 		);
 		// Settled: the case is to close; "settled" is said of the case (DEC-090).
 		expect(
@@ -100,7 +100,7 @@ describe("what an AI app is told: ask the user, assign only on their yes", () =>
 				DANA.id,
 			),
 		).toBe(
-			"The case is settled and still assigned to the user, and whoever started it is no longer in the team: it is to close.",
+			"The case is settled and still assigned to the user, and its reporter is no longer in the team: it is to close.",
 		);
 		expect(
 			questionForApp(

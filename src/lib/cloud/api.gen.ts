@@ -30,7 +30,7 @@ export interface paths {
 		};
 		/**
 		 * The team's cases, newest change first
-		 * @description Each case with its marks counted, where it stands (state) and whose turn it is (turn, kept for clients from before DEC-059; the assignee is whoever has the case now). With mine=true only the caller's cases (DEC-042): the open ones where it is their turn, that is, those assigned to them that are new or in progress, and those they started that are empty, to verify or settled, or that have open marks and nobody assigned. The rule is isMine in the API package, its cases vectors/case-state.json. A server from before ignores mine and lists every case. With assigned=me only the open cases assigned to the caller (DEC-059): those whose assignee they are, and those they started that nobody (in the team) is assigned to. The rule is isAssignedTo, its cases vectors/case-state.json; it wins over mine. A server from before DEC-059 ignores it.
+		 * @description Each case with its marks counted, where it stands (state) and turn (kept for clients from before DEC-059; the assignee is whom the case is assigned to now). With mine=true (kept for clients from before DEC-059) the open cases whose turn is the caller's (DEC-042): those assigned to them that are new or in progress, and those they reported that are empty, to verify or settled, or that have open marks and nobody assigned. The rule is isMine in the API package, its cases vectors/case-state.json. A server from before ignores mine and lists every case. With assigned=me only the open cases assigned to the caller (DEC-059): those whose assignee they are, and those they reported that nobody (in the team) is assigned to. The rule is isAssignedTo, its cases vectors/case-state.json; it wins over mine. A server from before DEC-059 ignores it.
 		 */
 		get: operations["listCases"];
 		put?: never;
@@ -201,7 +201,7 @@ export interface components {
 			/** @constant */
 			verified?: true;
 		};
-		/** @description Who assigned a case, and when: a Stamp, set by the server from the caller. auto: true when the server assigned it itself (DEC-059): a new case to whoever creates it, the one assignment the server makes; every other one is a person's. toVerify: true when the case had marks and none of them open at that moment, so it was assigned to verify the fixes, not to fix marks; set by the server. */
+		/** @description Who assigned a case, and when: a Stamp, set by the server from the caller. auto: true when the server assigned it itself (DEC-059): a new case to its reporter, the one assignment the server makes; every other one is a person's. toVerify: true when the case had marks and none of them open at that moment, so it was assigned to verify the fixes, not to fix marks; set by the server. */
 		AssignedBy: {
 			at: components["schemas"]["Timestamp"];
 			user?: components["schemas"]["UserRef"];
@@ -244,11 +244,11 @@ export interface components {
 			importedAt: components["schemas"]["Timestamp"] | null;
 			closed: components["schemas"]["Stamp"] | null;
 			createdBy: components["schemas"]["UserRef"] | null;
-			/** @description The member of the team the case is assigned to: whoever has the case (DEC-059). The server assigns a new case to whoever creates it (assignedBy says auto: true then); after that only a person assigns it, with case.patch's assignee (anyone who may change the case). null: nobody, which reads as the reporter's (a case from before DEC-059, or one assigned to nobody). Always sent by a server that knows assignees (DEC-042), null for nobody; absent from a server from before, which a client reads as "not told", not as "nobody". When the person leaves the team the case reads as assigned to nobody. A person, never an e-mail address. */
+			/** @description The member of the team the case is assigned to (DEC-059). The server assigns a new case to its reporter (assignedBy says auto: true then); after that only a person assigns it, with case.patch's assignee (anyone who may change the case). null: nobody, which reads as the reporter's (a case from before DEC-059, or one assigned to nobody). Always sent by a server that knows assignees (DEC-042), null for nobody; absent from a server from before, which a client reads as "not told", not as "nobody". When the person leaves the team the case reads as assigned to nobody. A person, never an e-mail address. */
 			assignee?: components["schemas"]["UserRef"] | null;
-			/** @description Who assigned the case to its assignee, and when (at): a Stamp, set by the server from the caller. auto: true when the server assigned it itself (DEC-059): a new case to its creator, stamped with them. Absent while nobody is assigned. */
+			/** @description Who assigned the case to its assignee, and when (at): a Stamp, set by the server from the caller. auto: true when the server assigned it itself (DEC-059): a new case to its reporter, stamped with them. Absent while nobody is assigned. */
 			assignedBy?: components["schemas"]["AssignedBy"];
-			/** @description Whom the case was assigned back from (DEC-059): set when a person assigns a case that has marks, none of them open, to its reporter from another member. While a mark is open again and the reporter has the case, a client asks whether to assign it back to them. Absent when the case was not assigned back so, once it is assigned to anyone else, and while the person is no member of the team. Set only by the server. */
+			/** @description Whom the case was assigned back from (DEC-059): set when a person assigns a case that has marks, none of them open, to its reporter from another member. While a mark is open again and the case is assigned to its reporter, a client asks whether to assign it back to them. Absent when the case was not assigned back so, once it is assigned to anyone else, and while the person is no member of the team. Set only by the server. */
 			handedBackFrom?: components["schemas"]["UserRef"];
 			createdAt: components["schemas"]["Timestamp"];
 			updatedAt: components["schemas"]["Timestamp"];
@@ -294,11 +294,11 @@ export interface components {
 			importedAt: components["schemas"]["Timestamp"] | null;
 			closed: components["schemas"]["Stamp"] | null;
 			createdBy: components["schemas"]["UserRef"] | null;
-			/** @description The member of the team the case is assigned to: whoever has the case (DEC-059). The server assigns a new case to whoever creates it (assignedBy says auto: true then); after that only a person assigns it, with case.patch's assignee (anyone who may change the case). null: nobody, which reads as the reporter's (a case from before DEC-059, or one assigned to nobody). Always sent by a server that knows assignees (DEC-042), null for nobody; absent from a server from before, which a client reads as "not told", not as "nobody". When the person leaves the team the case reads as assigned to nobody. A person, never an e-mail address. */
+			/** @description The member of the team the case is assigned to (DEC-059). The server assigns a new case to its reporter (assignedBy says auto: true then); after that only a person assigns it, with case.patch's assignee (anyone who may change the case). null: nobody, which reads as the reporter's (a case from before DEC-059, or one assigned to nobody). Always sent by a server that knows assignees (DEC-042), null for nobody; absent from a server from before, which a client reads as "not told", not as "nobody". When the person leaves the team the case reads as assigned to nobody. A person, never an e-mail address. */
 			assignee?: components["schemas"]["UserRef"] | null;
-			/** @description Who assigned the case to its assignee, and when (at): a Stamp, set by the server from the caller. auto: true when the server assigned it itself (DEC-059): a new case to its creator, stamped with them. Absent while nobody is assigned. */
+			/** @description Who assigned the case to its assignee, and when (at): a Stamp, set by the server from the caller. auto: true when the server assigned it itself (DEC-059): a new case to its reporter, stamped with them. Absent while nobody is assigned. */
 			assignedBy?: components["schemas"]["AssignedBy"];
-			/** @description Whom the case was assigned back from (DEC-059): set when a person assigns a case that has marks, none of them open, to its reporter from another member. While a mark is open again and the reporter has the case, a client asks whether to assign it back to them. Absent when the case was not assigned back so, once it is assigned to anyone else, and while the person is no member of the team. Set only by the server. */
+			/** @description Whom the case was assigned back from (DEC-059): set when a person assigns a case that has marks, none of them open, to its reporter from another member. While a mark is open again and the case is assigned to its reporter, a client asks whether to assign it back to them. Absent when the case was not assigned back so, once it is assigned to anyone else, and while the person is no member of the team. Set only by the server. */
 			handedBackFrom?: components["schemas"]["UserRef"];
 			createdAt: components["schemas"]["Timestamp"];
 			updatedAt: components["schemas"]["Timestamp"];
@@ -334,11 +334,11 @@ export interface components {
 			importedAt: components["schemas"]["Timestamp"] | null;
 			closed: components["schemas"]["Stamp"] | null;
 			createdBy: components["schemas"]["UserRef"] | null;
-			/** @description The member of the team the case is assigned to: whoever has the case (DEC-059). The server assigns a new case to whoever creates it (assignedBy says auto: true then); after that only a person assigns it, with case.patch's assignee (anyone who may change the case). null: nobody, which reads as the reporter's (a case from before DEC-059, or one assigned to nobody). Always sent by a server that knows assignees (DEC-042), null for nobody; absent from a server from before, which a client reads as "not told", not as "nobody". When the person leaves the team the case reads as assigned to nobody. A person, never an e-mail address. */
+			/** @description The member of the team the case is assigned to (DEC-059). The server assigns a new case to its reporter (assignedBy says auto: true then); after that only a person assigns it, with case.patch's assignee (anyone who may change the case). null: nobody, which reads as the reporter's (a case from before DEC-059, or one assigned to nobody). Always sent by a server that knows assignees (DEC-042), null for nobody; absent from a server from before, which a client reads as "not told", not as "nobody". When the person leaves the team the case reads as assigned to nobody. A person, never an e-mail address. */
 			assignee?: components["schemas"]["UserRef"] | null;
-			/** @description Who assigned the case to its assignee, and when (at): a Stamp, set by the server from the caller. auto: true when the server assigned it itself (DEC-059): a new case to its creator, stamped with them. Absent while nobody is assigned. */
+			/** @description Who assigned the case to its assignee, and when (at): a Stamp, set by the server from the caller. auto: true when the server assigned it itself (DEC-059): a new case to its reporter, stamped with them. Absent while nobody is assigned. */
 			assignedBy?: components["schemas"]["AssignedBy"];
-			/** @description Whom the case was assigned back from (DEC-059): set when a person assigns a case that has marks, none of them open, to its reporter from another member. While a mark is open again and the reporter has the case, a client asks whether to assign it back to them. Absent when the case was not assigned back so, once it is assigned to anyone else, and while the person is no member of the team. Set only by the server. */
+			/** @description Whom the case was assigned back from (DEC-059): set when a person assigns a case that has marks, none of them open, to its reporter from another member. While a mark is open again and the case is assigned to its reporter, a client asks whether to assign it back to them. Absent when the case was not assigned back so, once it is assigned to anyone else, and while the person is no member of the team. Set only by the server. */
 			handedBackFrom?: components["schemas"]["UserRef"];
 			createdAt: components["schemas"]["Timestamp"];
 			updatedAt: components["schemas"]["Timestamp"];
@@ -350,7 +350,7 @@ export interface components {
 			attention?: number;
 		};
 		/**
-		 * @description Whose turn it is as clients from before DEC-059 work it out (DEC-042); the assignee is whoever has the case now, and the two differ while a case with no open mark is still with someone other than its reporter (turn: reporter). assignee in new and in progress while the case has one (nobody while it has none: it is unassigned); reporter (who started the case) in empty, to verify and settled, while they are a member of the team (nobody once they left it, or when none is on record); nobody in closed.
+		 * @description Assignee, reporter or nobody, as clients from before DEC-059 work it out (DEC-042); the assignee is whom the case is assigned to now, and the two differ while a case with no open mark is still assigned to someone other than its reporter (turn: reporter). assignee in new and in progress while the case has one (nobody while it has none: it is unassigned); reporter in empty, to verify and settled, while they are a member of the team (nobody once they left it, or when none is on record); nobody in closed.
 		 * @enum {string}
 		 */
 		CaseTurn: "assignee" | "reporter" | "nobody";
@@ -531,7 +531,7 @@ export interface components {
 					summary?: string | null;
 					pages?: components["schemas"]["Page"][];
 					lastNumber?: number;
-					/** @description Assigns the case: the user id of a member of the team, or null for nobody. Left out, the assignee stays as it is, so a client that does not know assignees changes nothing about it. Needs case:update, as the case's other fields. Someone who is not a member of the team (or no such user) refuses the operation with invalid. The server stamps who assigned it and when (assignedBy). The same assignee again changes nothing, unless the server had assigned them (assignedBy.auto, a new case's creator): then it is stamped again as a person's assignment (DEC-059). Ignored by a server from before DEC-042. */
+					/** @description Assigns the case: the user id of a member of the team, or null for nobody. Left out, the assignee stays as it is, so a client that does not know assignees changes nothing about it. Needs case:update, as the case's other fields. Someone who is not a member of the team (or no such user) refuses the operation with invalid. The server stamps who assigned it and when (assignedBy). The same assignee again changes nothing, unless the server had assigned them (assignedBy.auto, a new case's reporter): then it is stamped again as a person's assignment (DEC-059). Ignored by a server from before DEC-042. */
 					assignee?: components["schemas"]["Id"] | null;
 					via?: components["schemas"]["AppRef"];
 			  }

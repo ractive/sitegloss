@@ -56,7 +56,7 @@ describe("the overview of a case's marks: the server's lines, held to its own ve
 			{ status: "all" },
 		).lines;
 		expect(lines[2]).toBe(
-			'#1 open p1 note · no element · 1 comment · "Too pale"',
+			'#1 open p1 point · no element · 1 comment · "Too pale"',
 		);
 	});
 });

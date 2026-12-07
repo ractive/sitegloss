@@ -456,7 +456,7 @@ describe("tools", () => {
 			...more,
 		});
 
-		test("list_cases and get_case say the state, the turn, who has it and who started it; mine lists the user's", async () => {
+		test("list_cases and get_case say the state, the assignee and the reporter; mine lists the user's", async () => {
 			await seed();
 			await store.updateCase("c_1", (c) => ({
 				value: { ...(c as Case), createdBy: DANA, assignee: TESS },
@@ -492,17 +492,20 @@ describe("tools", () => {
 			const view = textOf(await call("get_case", { caseId: "c_1" }));
 			expect(view).toContain(
 				[
-					"State: new. Turn: assignee (Tess).",
+					"State: new.",
 					'Team: "Web"; the case syncs with it.',
-					"Assigned to: Tess (id u_tess). Started by: Dana.",
+					"Assigned to: Tess (id u_tess). Reporter: Dana.",
 				].join("\n"),
 			);
+			// No turn in a text answer (DEC-093): the assignee and the reporter say it.
+			expect(view).not.toContain("Turn");
+			expect(view).not.toContain("Started by");
 			expect(textOf(await call("get_case", { caseId: "c_here" }))).toContain(
 				"State: empty.\nKept in this browser only, with no team: nobody is assigned to it.",
 			);
 		});
 
-		test("with the hand-back model (DEC-089): the turn as clients from before, the question for the user, whom it was assigned back from", async () => {
+		test("with the hand-back model (DEC-089): no turn in the text, the question for the user, whom it was assigned back from", async () => {
 			const AT = "2026-12-06T09:00:00Z";
 			await seed();
 			const fixed = (c: Case): Case => ({
@@ -528,15 +531,27 @@ describe("tools", () => {
 			});
 			build({ handOver: async () => team({ handBack: true }) });
 			const view = textOf(await call("get_case", { caseId: "c_1" }));
-			expect(view).toContain(
-				"State: to verify. Turn, as clients from before DEC-059 work it out: reporter (Tess).",
-			);
+			expect(view).toContain("State: to verify.\nTeam:");
 			expect(view).toContain(
 				"Not closed.\nNo mark is open any more. The case is still assigned to Dana: ask the user whether to assign it to the user to verify, and call assign_case only on their yes.\nPages",
 			);
 			expect(textOf(await call("get_case", { caseId: "c_own" }))).toContain(
-				"Assigned to: Tess (id u_tess), by Sitegloss itself, when the case was created at 2026-12-06T09:00:00Z. Started by: Tess.",
+				"Assigned to: Tess (id u_tess), by Sitegloss itself, when the case was created at 2026-12-06T09:00:00Z. Reporter: Tess.",
 			);
+			// The model's question says who acts: no sentence of an older server.
+			expect(view).not.toContain("whoever it is assigned to");
+			// A server from before (DEC-071): no question, so one sentence says who acts.
+			build({ handOver: async () => team() });
+			const older = textOf(await call("get_case", { caseId: "c_1" }));
+			expect(older).toContain(
+				"Assigned to: Dana (id u_dana), by Dana at 2026-12-06T09:00:00Z. Reporter: Tess.\nNo mark is open: its reporter (Tess) verifies the fixes, whoever it is assigned to.",
+			);
+			// Its reporter gone from the team: nobody, and whoever may does it.
+			build({ handOver: async () => team({ members: [DANA] }) });
+			expect(textOf(await call("get_case", { caseId: "c_1" }))).toContain(
+				"No mark is open, and its reporter is no longer in the team: whoever may verify the fixes does.",
+			);
+			build({ handOver: async () => team({ handBack: true }) });
 			// Mine is "assigned to me": Dana has c_1, though it is Tess's turn by the old rule.
 			const mine = () =>
 				call("list_cases", { mine: true }).then((r) =>
@@ -551,7 +566,7 @@ describe("tools", () => {
 			}));
 			build({ handOver: async () => team({ handBack: true }) });
 			expect(textOf(await call("get_case", { caseId: "c_1" }))).toContain(
-				"Assigned to: Tess (id u_tess), by Dana at 2026-12-06T09:00:00Z. Assigned back from Dana: when a mark is open again, ask the user whether to assign it to them. Started by: Tess.",
+				"Assigned to: Tess (id u_tess), by Dana at 2026-12-06T09:00:00Z. Assigned back from Dana: when a mark is open again, ask the user whether to assign it to them. Reporter: Tess.",
 			);
 			const said = textOf(
 				await call("set_mark_status", {
@@ -567,7 +582,7 @@ describe("tools", () => {
 			// A server from before: no question, the old words.
 			build({ handOver: async () => team() });
 			const before = textOf(await call("get_case", { caseId: "c_1" }));
-			expect(before).toContain("State: in progress. Turn: assignee (Tess).");
+			expect(before).toContain("State: in progress.\nTeam:");
 			expect(before).not.toContain("ask the user whether");
 		});
 
@@ -1787,7 +1802,7 @@ describe("tools", () => {
 			expect(INSTRUCTIONS).toContain("come from whoever wrote the case");
 			// True on either kind of team server (DEC-089).
 			expect(INSTRUCTIONS).toContain(
-				"(assigned to them; on an older team server, where it is their turn)",
+				"(on an older team server: those assigned to them with open marks, and those they reported ready to assign, verify or close)",
 			);
 		});
 
@@ -2033,7 +2048,7 @@ describe("tools", () => {
 		expect(cases(await call("list_cases"))[0].importedAt).toBeUndefined();
 		await putCase(store, { ...c, importedAt: "2026-11-05T09:00:00.000Z" });
 		expect(await view()).toContain(
-			"Started at 2026-11-04T10:00:00Z (imported from a file at 2026-11-05T09:00:00.000Z: who did what before is what the file says).",
+			"Created at 2026-11-04T10:00:00Z (imported from a file at 2026-11-05T09:00:00.000Z: who did what before is what the file says).",
 		);
 		expect(cases(await call("list_cases"))[0].importedAt).toBe(
 			"2026-11-05T09:00:00.000Z",
@@ -2410,7 +2425,7 @@ describe("confirmations", () => {
 			value: { ...(c as Case), verdict: "x" },
 		}));
 		expect(await ask("delete_case", { caseId: "c_1" })).toEqual([
-			"Case: “Button contrast” (www.example.com/kk, 2 marks, with a summary for the developer).",
+			"Case: “Button contrast” (www.example.com/kk, 2 marks, with a summary).",
 		]);
 		expect((await ask("set_summary", { caseId: "c_9" })).join("\n")).toContain(
 			"Case: none has the id c_9.",

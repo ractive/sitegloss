@@ -64,19 +64,22 @@ export const SIGN_IN_NOTE = (server: string) =>
 	`Signed in, your cases go to ${hostOf(server)} and to the members of your team: their marks, comments and screenshots, and the address of every page you marked (its query without what looks like a secret or an e-mail address). Without an account everything stays in this browser, as now.`;
 
 /**
- * How a case goes from whoever finds what is wrong to whoever fixes it and
- * back (DEC-071), where the panel explains itself: the empty list and the
- * Team section before signing in.
+ * How a case goes from its reporter to the member who fixes it and back
+ * (DEC-071), where the panel explains itself: the empty list on a server
+ * without the hand-back model, and the Team section before signing in,
+ * whatever the server: so it says only what holds on both kinds (DEC-093's
+ * review): who verifies, not how the case gets back to them.
  */
 export const HAND_OVER_NOTE =
-	"With a team, a case is handed over. Assign it to whoever fixes its open marks: it is under My cases for them, and the case says what is theirs to do. When every open mark is fixed, it is back under My cases for whoever started it, to verify the fixes and close the case.";
+	"With a team, a case is assigned to one member. Assign it to the member who fixes its open marks: it is under Assigned to me for them, and the case says what is theirs to do. When no mark is open any more, its reporter verifies the fixes and closes the case.";
 
 /**
- * The same, on a server with the hand-back model (DEC-089): a case is its
- * creator's until they assign it, and nothing moves it back by itself.
+ * The same, on a server with the hand-back model (DEC-089): a case is
+ * assigned to its reporter until they assign it, and nothing assigns it back
+ * by itself.
  */
 export const HAND_BACK_NOTE =
-	"With a team, a case is handed over. A case you start is yours until you assign it to whoever fixes its open marks: it is under Assigned to me for them, and the case says what is theirs to do. When no mark is open any more, the case asks to assign it back to whoever started it, to verify the fixes and close the case.";
+	"With a team, a case is assigned to one member. A case you report is assigned to you until you assign it to the member who fixes its open marks: it is under Assigned to me for them, and the case says what is theirs to do. When no mark is open any more, the case asks to assign it to its reporter, to verify the fixes and close the case.";
 
 export const SIGN_IN_TITLE =
 	"Sign in at the server in a window of the browser; Sitegloss then syncs your cases with your team, both ways";

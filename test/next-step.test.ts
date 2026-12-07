@@ -379,7 +379,7 @@ describe("the team's case with an assignee: whose turn it is, in the service's w
 			actions: ["assign", "copy-link", "copy-ai"],
 		});
 		expect(as(c, TESS.id, null, { mayAssign: false })).toEqual({
-			text: "2 marks are open, and nobody is on it yet.",
+			text: "2 marks are open, and the case is assigned to nobody yet.",
 			actions: ["copy-link", "copy-ai"],
 		});
 	});
@@ -392,11 +392,11 @@ describe("the team's case with an assignee: whose turn it is, in the service's w
 		});
 		// The reporter also has a fix to check while marks are open.
 		expect(as(c, TESS.id, DANA)).toEqual({
-			text: "Verify the fixed marks on the page that has the fix. Dana is on it: 1 mark is open.",
+			text: "Verify the fixed marks on the page that has the fix. It is assigned to Dana: 1 mark is open.",
 			actions: ["verify", "copy-link", "assign"],
 		});
 		expect(as(c, PAT.id, DANA, { mayAssign: false })).toEqual({
-			text: "Dana is on it: 1 mark is open.",
+			text: "It is assigned to Dana: 1 mark is open.",
 			actions: ["copy-link"],
 		});
 	});
@@ -425,23 +425,23 @@ describe("the team's case with an assignee: whose turn it is, in the service's w
 	test("whoever started it left the team: whoever may verifies and closes, the others are told", () => {
 		const gone = { reporterHere: false };
 		expect(as(withMarks("fixed"), DANA.id, DANA, gone)).toEqual({
-			text: "Every open mark is fixed, and whoever started the case is no longer in the team: verify them.",
+			text: "Every open mark is fixed, and its reporter is no longer in the team: verify them.",
 			actions: ["verify"],
 		});
 		expect(
 			as(withMarks("fixed"), DANA.id, DANA, { ...gone, mayVerify: false })
 				?.text,
 		).toBe(
-			"Every open mark is fixed, and whoever started the case is no longer in the team.",
+			"Every open mark is fixed, and its reporter is no longer in the team.",
 		);
 		expect(as(withMarks("verified"), DANA.id, DANA, gone)).toEqual({
-			text: "The case is settled, and whoever started the case is no longer in the team: close it.",
+			text: "The case is settled, and its reporter is no longer in the team: close it.",
 			actions: ["close"],
 		});
 		expect(
 			as(withMarks("verified"), DANA.id, DANA, { ...gone, mayClose: false }),
 		).toEqual({
-			text: "The case is settled, and whoever started the case is no longer in the team.",
+			text: "The case is settled, and its reporter is no longer in the team.",
 			actions: [],
 		});
 	});
@@ -456,10 +456,10 @@ describe("the team's case with an assignee: whose turn it is, in the service's w
 		const said = (x: Case, where: Where) =>
 			nextStep(x, where, { adding: false, mayClose: true, me: TESS.id })?.text;
 		expect(said(c, TEAM_HAS)).toBe(
-			"Dana is on it: 1 mark is open. The change goes to the team with the next sync.",
+			"It is assigned to Dana: 1 mark is open. The change goes to the team with the next sync.",
 		);
 		expect(said(c, { ...TEAM_HAS, offline: true })).toBe(
-			"Dana is on it: 1 mark is open. The change waits here until the server can be reached.",
+			"It is assigned to Dana: 1 mark is open. The change waits here until the server can be reached.",
 		);
 		const { assign: _a, ...refused } = c;
 		expect(
@@ -474,7 +474,7 @@ describe("the team's case with an assignee: whose turn it is, in the service's w
 				TEAM_HAS,
 			),
 		).toBe(
-			"1 mark is open, and nobody is on it yet. Dana is not in the team any more, so the case was not assigned to them.",
+			"1 mark is open, and the case is assigned to nobody yet. Dana is not in the team any more, so the case was not assigned to them.",
 		);
 	});
 
@@ -553,7 +553,7 @@ describe("the next step with the hand-back model: the service's sentences, and t
 		),
 	});
 
-	test("a case its reporter has, with open marks, claims nobody is on it", () => {
+	test("a case still assigned to its reporter, with open marks, says so; never that nobody has it", () => {
 		const c = withMarks("open", "open", "open");
 		expect(as(c, TESS.id, TESS)).toEqual({
 			text: "3 marks are open: fix them, or assign the case to whoever fixes them.",
@@ -563,12 +563,12 @@ describe("the next step with the hand-back model: the service's sentences, and t
 			"3 marks are open: assign the case to whoever fixes them.",
 		);
 		expect(as(c, PAT.id, TESS, { mayAssign: false })).toEqual({
-			text: "3 marks are open, and nobody is on it yet.",
+			text: "3 marks are open, and the case is still assigned to its reporter.",
 			actions: ["copy-link", "copy-ai"],
 		});
 		// A team of one: nobody else to assign it to.
 		expect(as(c, TESS.id, TESS, { members: [TESS] })).toEqual({
-			text: "3 marks are open: fix them, or hand the case to an AI app.",
+			text: "3 marks are open: fix them yourself or with an AI app.",
 			actions: ["copy-link", "copy-ai"],
 		});
 		expect(as(c, DANA.id, DANA)?.text).toBe(
@@ -603,7 +603,7 @@ describe("the next step with the hand-back model: the service's sentences, and t
 		);
 		// Its reporter left: nobody is there to verify it.
 		expect(as(c, DANA.id, DANA, { reporterHere: false })?.text).toBe(
-			"No mark is open any more, and whoever started the case is no longer in the team: nobody is there to verify it. The case is still assigned to you.",
+			"No mark is open any more, and the case's reporter is no longer in the team: nobody is there to verify it. The case is still assigned to you.",
 		);
 	});
 
