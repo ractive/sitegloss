@@ -5431,6 +5431,43 @@ with their pictures in one call through either connection.
   the refusals, a crop that cannot be scaled among several. Not tested: a crop left out because the crops before it filled the message, and
   the two at a time.
 
+## DEC-086: A mark not found on its page has Show: where it was, drawn only while shown (owner's report, 5 December 2026)
+
+2026-12-05. The owner, with a screenshot of a case's marks in the side panel: "Here at mark 17,
+I can't 'Show it'. There's no button." Mark 17 was to verify and "Not found on this page"; every
+other row had Show. A row offered Show only for a mark with a candidate or with no element
+(`canShow`), and the page drew nothing for a mark whose element was not found. That broke the
+owner's rule of 22 November (at `showElsewhere`): every mark has Show.
+
+- **What Show does.** A mark of the page in front whose element was not found (`lost`, no
+  candidate; also where the search was cut short) has Show, as one drawn on no element does: the
+  page scrolls to where the mark was when it was marked (its stored shape and its screenshot's
+  scroll, `#scrollTo`) and draws it there (`#whereItWas`; a highlight's lines where they were).
+  It is drawn so nobody takes it for a found mark: dashed, in its status's colour (DEC-024), its
+  pin hollow, a ring in that colour on white with the number in it, as the panel draws the number
+  of a mark not found. Its pin, clicked, opens its comment as any loaded mark's does.
+- **Drawn only while shown.** Not when the case is drawn: only while it is the mark shown (its
+  Show, its pin, the next mark a Verify opens), and gone when another mark is shown. A page with
+  many marks not found (another build, a page that changed) would otherwise be strewn with marks
+  at old places that point at nothing. A mark drawn on no element stays drawn as before: there,
+  where it was is what it marks.
+- **The words.** The button: "Show where mark N was on the page", its tooltip "Mark N was not
+  found on this page. Show scrolls to where it was when it was marked." The open row keeps "Not
+  found on this page" (or "… in the part of the page searched") and adds "Show scrolls to where
+  it was when it was marked and draws it there, dashed." Shown after the panel drew the case:
+  "Mark N was not found on this page. It is drawn where it was when it was marked."
+- **Unchanged.** A mark not found of another page keeps its Show that opens its page
+  (`showElsewhere`, DEC-057); a mark of a kind this version does not know, without an element
+  found, has no Show (DEC-066); Verify as before. Found later (a late look, a route's content
+  that came after its address), the mark goes onto its element: the drawing is made from the
+  match each time, so nothing is left where it was. The AI tool `highlight` answers as before
+  (status `lost`, no candidates); on the page in front it now scrolls and draws as Show does,
+  and its description says so.
+- Tests: `test/view.test.ts` (the button, its words, the sentence), `test/review.test.ts` (not
+  drawn until shown, scrolled to and drawn where it was, gone when another mark is shown, on its
+  element once found), `test/overlay.test.ts` (dashed, the hollow pin), one step in
+  `test/e2e/extension.test.ts` (v2's footer mark).
+
 ## DEC-087: A mark's "needs attention" flag, as the server's (draft, 5 December 2026)
 
 2026-12-05, review fixes 2026-12-06. sitegloss.dev added the flag (its DEC-058, pull request

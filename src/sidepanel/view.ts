@@ -1428,9 +1428,17 @@ function shownText(
 		: `${shown.summary}, hidden at this width`;
 }
 
-/** Whether the page can scroll to the mark: then its head offers Show. */
+/**
+ * Whether the page can scroll to the mark: then its head offers Show. A mark
+ * not found on its page is shown where it was when it was marked (DEC-086).
+ */
 const canShow = (m: MarkMatch | undefined): m is MarkMatch =>
-	m !== undefined && (m.candidates.length > 0 || m.status === "no-element");
+	m !== undefined &&
+	(m.candidates.length > 0 || m.status === "no-element" || m.status === "lost");
+
+/** Not found on the page in front: its Show goes to where it was (DEC-086). */
+const shownWhereItWas = (m: MarkMatch): boolean =>
+	m.status === "lost" && m.candidates.length === 0;
 
 /** A highlight's text, cut to the most a row's line shows (DEC-066). */
 const QUOTE_SHOWN = 160;
@@ -1624,6 +1632,7 @@ function matchView(
 	a: Mark,
 	m: MarkMatch,
 	actions: Actions,
+	shows = false,
 ): HTMLElement {
 	const shown = m.candidates[m.current];
 	const buttons = h("div", { class: "row" });
@@ -1656,8 +1665,15 @@ function matchView(
 			buttons.childElementCount > 0 ? buttons : null,
 		),
 		said ? h("p", { class: "meta" }, said) : null,
+		shows && shownWhereItWas(m)
+			? h("p", { class: "meta where-it-was" }, WHERE_IT_WAS)
+			: null,
 	);
 }
+
+/** What Show does for a mark not found (DEC-086). */
+const WHERE_IT_WAS =
+	"Show scrolls to where it was when it was marked and draws it there, dashed.";
 
 /** The parts of the open case's view, kept between renders. */
 interface CaseParts {
@@ -5170,14 +5186,14 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 		),
 		a.author === "ai" ? h("span", { class: "tag" }, "AI") : null,
 	);
-	// A mark of an unknown kind with no element is nowhere this version can
-	// show (DEC-066). On a tab without access none: the tool bar says why
+	// A mark of an unknown kind with no element, or none found, is nowhere
+	// this version can show (DEC-066). On a tab without access none: the tool bar says why
 	// (DEC-076; "Show marks" is not there either, so `loadFirst` is false).
 	const here =
 		!x.loadFirst &&
 		canShow(m) &&
 		x.canReach &&
-		!(a.shape.kind === "unknown" && m.status === "no-element")
+		!(a.shape.kind === "unknown" && m.candidates.length === 0)
 			? () => actions.showMatch(c.id, a, m.current)
 			: undefined;
 	if (here) showsHere.set(li, here);
@@ -5203,8 +5219,16 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 						type: "button",
 						class: "show icon-only",
 						"data-action": "show",
-						"aria-label": `Show mark ${a.number} on the page`,
-						title: `Show mark ${a.number} on the page: scroll to it and outline it`,
+						...(m !== undefined && shownWhereItWas(m)
+							? {
+									"data-where-it-was": "",
+									"aria-label": `Show where mark ${a.number} was on the page`,
+									title: `Mark ${a.number} was not found on this page. Show scrolls to where it was when it was marked.`,
+								}
+							: {
+									"aria-label": `Show mark ${a.number} on the page`,
+									title: `Show mark ${a.number} on the page: scroll to it and outline it`,
+								}),
 						onclick: here,
 					},
 					icon("show-mark"),
@@ -5235,7 +5259,7 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 				)
 			: null,
 		a.element ? h("p", { class: "meta" }, summarize(a.element)) : null,
-		m ? matchView(c.id, a, m, actions) : null,
+		m ? matchView(c.id, a, m, actions, here !== undefined) : null,
 		// What a mark to verify of another page offers, and why no Verify.
 		away && edit === undefined
 			? h("p", { class: "meta away-hint" }, x.unread ?? AWAY_HINT)

@@ -117,6 +117,23 @@ describe("a mark on the page", () => {
 		]);
 	});
 
+	test("a mark not found, shown where it was: dashed, its pin a ring in its colour on white (DEC-086)", () => {
+		const box = { kind: "box", rect: { x: 10, y: 10, width: 50, height: 20 } };
+		overlay.renderReview([
+			item(1, box as Shape, { found: false, lost: true, focused: true }),
+		]);
+		const group = overlay.marks.querySelector('[data-review="1"]') as Element;
+		expect(group.hasAttribute("data-lost")).toBe(true);
+		const line = parts(group).find((p) => !p.casing);
+		expect(line?.dash).not.toBeNull();
+		const pin = group.querySelector("[data-number]") as Element;
+		expect(pin.hasAttribute("data-hollow")).toBe(true);
+		const [ground, ring] = [...pin.querySelectorAll("circle")];
+		expect(ground?.getAttribute("fill")).toBe(o.PAGE_LOOK.casing);
+		expect(ring?.getAttribute("stroke")).toBe(MARK_COLOUR);
+		expect(pin.querySelector("text")?.getAttribute("fill")).toBe(MARK_COLOUR);
+	});
+
 	test("a note is its pin alone", () => {
 		overlay.renderReview([item(1, { kind: "note", at: { x: 5, y: 5 } })]);
 		const group = overlay.marks.querySelector('[data-review="1"]') as Element;
