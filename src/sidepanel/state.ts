@@ -241,6 +241,13 @@ export interface PanelState {
 	 */
 	copied: (Copied & { caseId: string; at: number }) | undefined;
 	/**
+	 * What a mark's "Copy for your AI app" did, said at that mark for a few
+	 * seconds (`COPIED_MS` in main.ts), or until the next copy.
+	 */
+	markCopied:
+		| { caseId: string; markId: string; ok: boolean; text: string; at: number }
+		| undefined;
+	/**
 	 * "My cases" in the list of cases (DEC-071): only the cases where it is
 	 * the person's turn. Kept for the browser's session.
 	 */
@@ -360,6 +367,11 @@ export interface PanelState {
 		connected: boolean;
 		/** How many AI apps are paired, while connected. */
 		apps: number;
+		/**
+		 * How many of them have "Allow all changes" on: their changes run
+		 * without asking, which the top bar's pill says (DEC-084).
+		 */
+		allowAll: number;
 		/** Connected, or on the way there: something "Stop AI access" can end. */
 		active: boolean;
 		/**
@@ -419,6 +431,7 @@ export const initialState = (): PanelState => ({
 	picked: undefined,
 	verifyOnOpen: undefined,
 	copied: undefined,
+	markCopied: undefined,
 	mine: false,
 	markDeleteArmed: undefined,
 	imageDeleteArmed: undefined,
@@ -458,6 +471,7 @@ export const initialState = (): PanelState => ({
 		status: "Not connected",
 		connected: false,
 		apps: 0,
+		allowAll: 0,
 		active: false,
 		problem: undefined,
 		keepOn: false,
