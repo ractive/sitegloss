@@ -28,8 +28,8 @@ import {
 	type Reopen,
 	type ResolutionKind,
 	resolutionFor,
+	STATUS_PHRASE,
 	type StatusChoice,
-	statusWord,
 	textLength,
 	type UserRef,
 } from "./format.ts";
@@ -163,7 +163,7 @@ export function withVerified(
 			const r = a.resolution;
 			if (r?.kind !== "fixed")
 				throw new CaseError(
-					`Mark ${a.number} is ${statusWord(markStatus(a))}: only a fixed mark can be verified.`,
+					`Mark ${a.number} is ${STATUS_PHRASE[markStatus(a)]}: only a fixed mark can be verified.`,
 				);
 			return {
 				// Verified: its flag is answered (DEC-087).
@@ -268,7 +268,7 @@ export function withAttention(
 		);
 	if (!mayFlag(c, a))
 		throw new CaseError(
-			`Mark ${a.number} is ${statusWord(markStatus(a))}: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.`,
+			`Mark ${a.number} is ${STATUS_PHRASE[markStatus(a)]}: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.`,
 		);
 	const note = cutText(change.note?.trim() ?? "", MAX_ATTENTION_NOTE);
 	const attention: Attention = {

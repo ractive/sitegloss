@@ -1213,12 +1213,26 @@ describe("a mark's flag (DEC-087): the server's rules, here before the server an
 	});
 
 	test("refused on a verified, won't fix or can't reproduce mark and in a closed case; a flag is cleared on any", () => {
-		for (const done of [
-			withChoice(one(), "m1", "verified", "", NOW),
-			withChoice(one(), "m1", "wontfix", "", NOW),
-			withChoice(one(), "m1", "cantreproduce", "", NOW),
-		])
-			expect(() => flag(done)).toThrow("Reopen it first");
+		for (const [done, phrase] of [
+			[withChoice(one(), "m1", "verified", "", NOW), "verified"],
+			[withChoice(one(), "m1", "wontfix", "", NOW), "marked won't fix"],
+			[
+				withChoice(one(), "m1", "cantreproduce", "", NOW),
+				"marked can't reproduce",
+			],
+		] as const)
+			expect(() => flag(done)).toThrow(
+				`Mark 1 is ${phrase}: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.`,
+			);
+		// Verify on a mark that is not fixed says its status the same way.
+		expect(() =>
+			withVerified(
+				withChoice(one(), "m1", "wontfix", "", NOW),
+				"m1",
+				undefined,
+				NOW,
+			),
+		).toThrow("Mark 1 is marked won't fix: only a fixed mark can be verified.");
 		const closed = withClosed(one(), true, NOW);
 		expect(() => flag(closed)).toThrow("The case is closed");
 	});

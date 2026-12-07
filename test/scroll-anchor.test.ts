@@ -3,6 +3,7 @@ import { Window } from "happy-dom";
 import {
 	anchorShift,
 	holdClickedInPlace,
+	holdKeys,
 	markAnchorKeys,
 } from "../src/sidepanel/scroll-anchor.ts";
 
@@ -22,6 +23,31 @@ test("which marks anchor the hold, and how far the page moves back (DEC-060)", (
 	expect(anchorShift(["m2"], 380, tops({ m2: 380.4 }))).toBe(0);
 	// Nothing of it there (the list emptied): nothing to hold.
 	expect(anchorShift(["m2", "m3"], 380, tops({}))).toBeUndefined();
+});
+
+test("a click on a status chip or a page chip holds that chip, one on a mark its row and the marks around (DEC-090)", () => {
+	const window = new Window();
+	const doc = window.document as unknown as Document;
+	doc.body.innerHTML = `<div id="case"><div id="case-status"><button class="chip" data-chip="all">All</button><button class="chip" data-chip="fixed" data-status="fixed">Fixed</button><button class="chip" data-chip="attention">Needs attention</button></div><select data-page-filter="here"></select><ol class="marks"><li class="mark" data-mark="m1"><button>Verify</button></li><li class="mark" data-mark="m2"><button>Verify</button></li></ol></div>`;
+	const root = doc.getElementById("case") as unknown as HTMLElement;
+	const keysOf = (selector: string) =>
+		holdKeys(root, root.querySelector(selector) as unknown as HTMLElement)
+			?.keys;
+	expect(keysOf('[data-chip="fixed"]')).toEqual([
+		'chip:#case-status .chip[data-chip="fixed"]',
+	]);
+	expect(keysOf('[data-chip="all"]')).toEqual([
+		'chip:#case-status .chip[data-chip="all"]',
+	]);
+	expect(keysOf('[data-chip="attention"]')).toEqual([
+		'chip:#case-status .chip[data-chip="attention"]',
+	]);
+	expect(keysOf("[data-page-filter]")).toEqual([
+		'chip:[data-page-filter="here"]',
+	]);
+	expect(keysOf('[data-mark="m2"] button')).toEqual(["m2", "m1"]);
+	// Anything else in the case holds nothing.
+	expect(holdKeys(root, root as unknown as HTMLElement)).toBeUndefined();
 });
 
 /** A panel of one list and a tool bar, with the scroll and the layout stubbed. */

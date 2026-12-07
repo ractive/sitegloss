@@ -5395,7 +5395,9 @@ from the list" on the first row's "1040".
   was found instead.", with `textFound` in a sentence, `textNow` and `textAt`.
 - **Not done**: a search of the whole page, and a fuzzy match of reworded text without both sides.
 
-## DEC-084: The open case's head, a draft for the owner to judge: the marks start right under the title; the account in the top bar; a mark's copy for an AI app
+## DEC-084: The open case's head: the marks start right under the title; the account in the top bar; a mark's copy for an AI app (draft; accepted by the owner, 7 December 2026)
+
+Accepted: the owner tried this draft in a build and took it as it is on 7 December 2026.
 
 2026-11-26. On `panel-case-header`, a draft for the owner to look at on their own machine; not
 settled. The owner, with a case of 46 marks open: "This is a lot of things before the actual marks
@@ -5503,7 +5505,9 @@ with their pictures in one call through either connection.
   the refusals, a crop that cannot be scaled among several. Not tested: a crop left out because the crops before it filled the message, and
   the two at a time.
 
-## DEC-086: A mark not found on its page has Show: where it was, drawn only while shown (owner's report, 5 December 2026)
+## DEC-086: A mark not found on its page has Show: where it was, drawn only while shown (owner's report, 5 December 2026; accepted by the owner, 7 December 2026)
+
+Accepted: the owner tried this draft in a build and took it as it is on 7 December 2026.
 
 2026-12-05. The owner, with a screenshot of a case's marks in the side panel: "Here at mark 17,
 I can't 'Show it'. There's no button." Mark 17 was to verify and "Not found on this page"; every
@@ -5659,7 +5663,9 @@ to an AI app.
   (`KEYS.queue`) goes without it, and a re-flag that reaches the server between the check's
   read and the clear's request is still lost; the window is one request.
 
-## DEC-088: The bar's ×: a case off a page for good, from the page; closing the case takes its pills too (owner's report, 6 December 2026)
+## DEC-088: The bar's ×: a case off a page for good, from the page; closing the case takes its pills too (owner's report, 6 December 2026; accepted by the owner, 7 December 2026)
+
+Accepted: the owner tried this draft in a build and took it as it is on 7 December 2026.
 
 2026-12-06. The owner, with a picture of the pill (the bar's hidden form, the logo alone): "There
 is no way to get rid of the Sitegloss hover buttons anymore."

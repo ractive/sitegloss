@@ -3021,7 +3021,7 @@ describe("set_mark_attention and the flag in the reads (DEC-087)", () => {
 			status: "wontfix",
 		});
 		await expect(flag({ mark: 1, on: true })).rejects.toThrow(
-			"Mark 1 is wontfix: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.",
+			"Mark 1 is marked won't fix: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.",
 		);
 		await call("set_case_status", { caseId: "c_1", status: "closed" });
 		await expect(flag({ mark: 2, on: true })).rejects.toThrow(

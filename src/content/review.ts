@@ -40,6 +40,7 @@ import {
 	pageKey,
 	type Rect,
 	type Shape,
+	STATUS_CHOICE_HELP,
 	STATUS_CHOICES,
 	STATUS_LABEL,
 	type StatusChoice,
@@ -205,14 +206,6 @@ const DELETE_CLICK_GAP_MS =
 
 /** How long one tick looks again for the marks a route did not have. */
 const STALE_BUDGET_MS = 25;
-
-/** What each of Set status…'s choices means, as the panel says it (DEC-090): the choice's tooltip here. */
-const CHOICE_HELP: Record<StatusChoice, string> = {
-	fixed: "The change is in; someone verifies it on the page.",
-	verified: "Fixed, and verified by you on the page that has the fix.",
-	wontfix: "It stays as it is, on purpose.",
-	cantreproduce: "It could not be seen.",
-};
 
 /**
  * The popover of a loaded mark, open on the page (DEC-027): its comment with
@@ -1077,7 +1070,7 @@ export class Reviewer {
 	/**
 	 * A loaded mark's pin was clicked (DEC-027): its comment opens in the
 	 * popover a new mark's comment is typed in, with the commands the panel
-	 * has for it (Resolve…, Verify, Reopen…, Change…, Delete mark) and Done,
+	 * has for it (Set status…, Verify, Reopen…, Delete mark) and Done,
 	 * and the side panel shows the mark.
 	 */
 	pick(number: number): void {
@@ -1205,7 +1198,7 @@ export class Reviewer {
 				radio.checked = kind === chosen;
 				const choice = doc.createElement("label");
 				choice.className = "choice";
-				choice.title = CHOICE_HELP[kind];
+				choice.title = STATUS_CHOICE_HELP[kind];
 				choice.append(radio, STATUS_LABEL[kind]);
 				choices.append(choice);
 			}
@@ -1495,7 +1488,7 @@ export class Reviewer {
 		return kept;
 	}
 
-	/** Resolve…, Change…, Reopen… or Needs attention…: its form takes the popover. */
+	/** Set status…, Reopen… or Needs attention…: its form takes the popover. */
 	async #form(
 		open: OpenMark,
 		mode: "status" | "reopen" | "attention",
@@ -1629,7 +1622,6 @@ export class Reviewer {
 		if (open.mode === "main" && !open.busy) this.#fill(open);
 	}
 
-	/** The popover goes, with what was typed in it. */
 	/**
 	 * A comment typed into a mark's popover is stored as a click beside it
 	 * stores it, before the bar's Hide or × closes it (DEC-088).
@@ -1638,6 +1630,7 @@ export class Reviewer {
 		if (this.#open !== undefined) this.overlay.dismissPopover();
 	}
 
+	/** The popover goes, with what was typed in it. */
 	#closeMark(): void {
 		if (this.#open === undefined) return;
 		this.#open = undefined;

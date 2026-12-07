@@ -50,6 +50,7 @@ import {
 	type Resolution,
 	type Shot,
 	STATUS_LABEL,
+	STATUS_PHRASE,
 	shapeBounds,
 	statusCounts,
 	textLength,
@@ -3032,15 +3033,6 @@ const confirmedPages = new WeakMap<AbortSignal, { id: number; url: string }>();
 /** What a reopened mark was, in its result. */
 const WAS_LABEL: Record<MarkStatus, string> = STATUS_LABEL;
 
-/** A mark's status in a sentence: "Mark 3 is …". */
-const STATUS_PHRASE: Record<MarkStatus, string> = {
-	open: "open",
-	fixed: "fixed",
-	verified: "verified",
-	wontfix: "marked won't fix",
-	cantreproduce: "marked can't reproduce",
-};
-
 /** How many marks a question names one by one; the rest by number. */
 const MARKS_IN_QUESTION = 10;
 
@@ -3165,7 +3157,7 @@ export function attentionOutcome(
 	if (!mayFlag(c, a))
 		return {
 			kind: "refused",
-			error: `Mark ${a.number} is ${markStatus(a)}: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.`,
+			error: `Mark ${a.number} is ${STATUS_PHRASE[markStatus(a)]}: only an open or fixed mark can be flagged. Reopen it first, or ask in a comment.`,
 		};
 	return { kind: "change" };
 }

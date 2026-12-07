@@ -42,6 +42,7 @@ import {
 	pageInFront,
 	pageKey,
 	type Resolution,
+	STATUS_CHOICE_HELP,
 	STATUS_CHOICES,
 	STATUS_LABEL,
 	type StatusChoice,
@@ -3712,14 +3713,6 @@ function focusOnOpen(form: string, field: HTMLElement): void {
 	});
 }
 
-/** Set status…'s four choices and what each means (DEC-090, the web app's words); Open is Reopen…'s. */
-const STATUS_HELP: Record<StatusChoice, string> = {
-	fixed: "The change is in; someone verifies it on the page.",
-	verified: "Fixed, and verified by you on the page that has the fix.",
-	wontfix: "It stays as it is, on purpose.",
-	cantreproduce: "It could not be seen.",
-};
-
 function statusForm(
 	c: Case,
 	a: Mark,
@@ -3783,7 +3776,7 @@ function statusForm(
 						h(
 							"span",
 							{ class: "choice-help", id: `${name}-${k}-help` },
-							STATUS_HELP[k],
+							STATUS_CHOICE_HELP[k],
 						),
 					),
 				),

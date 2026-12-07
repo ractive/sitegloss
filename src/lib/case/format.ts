@@ -780,6 +780,15 @@ export const STATUS_LABEL: Record<MarkStatus, string> = {
 export const statusWord = (status: MarkStatus): string =>
 	STATUS_LABEL[status].toLowerCase();
 
+/** A status after "Mark 3 is …", a sentence for each of the five: "Mark 3 is marked won't fix." */
+export const STATUS_PHRASE: Record<MarkStatus, string> = {
+	open: "open",
+	fixed: "fixed",
+	verified: "verified",
+	wontfix: "marked won't fix",
+	cantreproduce: "marked can't reproduce",
+};
+
 /** The status a record sets; none: open. */
 export function resolutionStatus(r: Resolution | undefined): MarkStatus {
 	if (r === undefined) return "open";
@@ -799,6 +808,14 @@ export const STATUS_CHOICES: readonly StatusChoice[] = [
 	"wontfix",
 	"cantreproduce",
 ];
+
+/** What each of Set status…'s choices means (DEC-090, the web app's words): under it in the panel, its tooltip on the page. */
+export const STATUS_CHOICE_HELP: Record<StatusChoice, string> = {
+	fixed: "The change is in; someone verifies it on the page.",
+	verified: "Fixed, and verified by you on the page that has the fix.",
+	wontfix: "It stays as it is, on purpose.",
+	cantreproduce: "It could not be seen.",
+};
 
 /** The record a choice stands for: verified is a fix, verified at once. */
 export const resolutionFor = (
