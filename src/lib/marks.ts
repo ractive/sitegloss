@@ -113,7 +113,7 @@ export function arrowHead(from: Point, to: Point): [Point, Point] {
 }
 
 /**
- * A pin's radius: 20 px across, a note's 24 (it is all there is of the
+ * A pin's radius: 20 px across, a point mark's 24 (it is all there is of the
  * mark). One step smaller than before DEC-064 (22 and 26), as the web app's
  * pins went to 24; two digits still fit. Pictures taken before keep theirs.
  */

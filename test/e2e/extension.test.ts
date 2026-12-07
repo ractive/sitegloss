@@ -495,25 +495,25 @@ inBothSets("marking and saving", () => {
 				`${shadow("svg.marks")}.querySelector('[data-review="${n}"]')`;
 			const bar = `${shadow('[data-role="review-status"] .count')}.textContent`;
 
-			// Resolve 2 as won't fix, with a note.
-			await h.control.eval(`${act("m2", "resolve")}.click()`);
+			// Mark 2 set to won't fix, with a note.
+			await h.control.eval(`${act("m2", "set-status")}.click()`);
 			await h.control.waitFor(
-				`${row("m2")}.querySelector("[data-form=resolve]")`,
+				`${row("m2")}.querySelector("[data-form=set-status]")`,
 			);
 			await h.control.eval(`(() => {
-			const form = ${row("m2")}.querySelector("[data-form=resolve]");
+			const form = ${row("m2")}.querySelector("[data-form=set-status]");
 			form.querySelector('input[value="wontfix"]').click();
 			const note = form.querySelector("input.note");
 			note.value = "Legal wants it";
 			note.dispatchEvent(new Event("input"));
-			form.querySelector('[data-mark-action="resolve-done"]').click();
+			form.querySelector('[data-mark-action="set-status-done"]').click();
 		})()`);
 			await h.control.waitFor(`${row("m2")}?.dataset.resolved === "wontfix"`);
 			expect(
 				await h.control.eval<string>(
 					`${row("m2")}.querySelector(".history").textContent`,
 				),
-			).toMatch(/^Won't fix .+ · Legal wants it$/);
+			).toMatch(/^Set to won't fix · .+ · Legal wants it$/);
 			// Marks 1 and 2 at the top: a mark is drawn only in view (DEC-075).
 			await v1.page.eval("window.scrollTo(0, 0)");
 			await v1.page.waitFor(`${review(2)}?.hasAttribute("data-resolved")`);
@@ -535,7 +535,7 @@ inBothSets("marking and saving", () => {
 			await v1.page.waitFor(
 				`${review(2)}?.hasAttribute("data-resolved") && ${review(2)}.querySelector("[data-faded]") === null`,
 			);
-			// Dismissed marks are drawn, faded, but not counted.
+			// Verified, won't fix and can't reproduce marks are drawn, faded, but not counted.
 			expect(await v1.page.eval<string>(bar)).toBe("2 of 2 found");
 			// The panel's results stay: the page kept its matches.
 			expect(
@@ -907,6 +907,14 @@ inFullSet("loading in another environment", () => {
 			);
 			await v2.page.waitFor(
 				`Math.abs(document.querySelector("[data-truth=contact]").getBoundingClientRect().top - innerHeight / 2) < innerHeight / 2`,
+			);
+			// The footer's mark, not found, has Show too: drawn where it was,
+			// dashed, its pin hollow (DEC-086).
+			await h.control.eval(
+				`document.querySelectorAll(".mark")[3].querySelector("[data-action=show][data-where-it-was]").click()`,
+			);
+			await v2.page.waitFor(
+				`${shadow("svg.marks")}.querySelector('[data-review="4"][data-lost] [data-hollow]') !== null`,
 			);
 
 			// Marks drawn while a case is loaded: its outlines stay out of the screenshot.

@@ -15,6 +15,7 @@ import { summarize } from "../src/lib/element.ts";
 import type { MarkMatch } from "../src/lib/messages.ts";
 import { closedSaid } from "../src/sidepanel/closed.ts";
 import { HAND_OVER_NOTE, serverChooser } from "../src/sidepanel/cloud-view.ts";
+import { type MarkFilter, ONLY_FIXED } from "../src/sidepanel/mark-filter.ts";
 import { pageFilterEnds, statusLeft } from "../src/sidepanel/page-filter.ts";
 import { initialState, type PanelState } from "../src/sidepanel/state.ts";
 import type { Actions } from "../src/sidepanel/view.ts";
@@ -412,34 +413,34 @@ describe("a mark's status and actions", () => {
 			(b.textContent ?? "").trim(),
 		);
 
-	test("a resolved mark says how, with its note, and the chips sum up", () => {
+	test("a mark with a status says who set it, with its note, and the chips sum up", () => {
 		render(caseState(twoMarks()), noActions);
 		expect(row("m2").dataset["resolved"]).toBe("wontfix");
 		expect(row("m2").querySelector(".history")?.textContent).toMatch(
-			/^Won't fix .+ · Legal wants it$/,
+			/^Set to won't fix · .+ · Legal wants it$/,
 		);
 		expect(row("m1").querySelector(".history")).toBeNull();
-		expect(chips()).toEqual(["● Open 1", "– Dismissed 1"]);
-		expect(action("m1", "resolve").textContent).toBe("Resolve…");
+		expect(chips()).toEqual(["All 2", "● Open 1", "– Won't fix 1"]);
+		expect(action("m1", "set-status").textContent).toBe("Set status…");
 		expect(action("m2", "reopen").textContent).toBe("Reopen…");
 	});
 
-	test("Resolve opens its form; the choice and note go to resolveMark", () => {
+	test("Set status… opens its form; the choice and note go to setMarkStatus", () => {
 		const c = twoMarks();
 		const calls: unknown[] = [];
 		const actions = actionsWith({
 			editMark: (_c, a, mode) => calls.push(["edit", a.id, mode]),
-			resolveMark: (_c, a, kind, note) =>
-				calls.push(["resolve", a.id, kind, note]),
+			setMarkStatus: (_c, a, kind, note) =>
+				calls.push(["status", a.id, kind, note]),
 		});
 		render(caseState(c), actions);
-		action("m1", "resolve").click();
+		action("m1", "set-status").click();
 		render(
 			caseState(c, (s) => {
 				s.markEdit = {
 					markId: "m1",
 					mark: "",
-					mode: "resolve",
+					mode: "status",
 					kind: "fixed",
 					text: "",
 				};
@@ -447,7 +448,7 @@ describe("a mark's status and actions", () => {
 			actions,
 		);
 		const form = row("m1").querySelector(
-			"[data-form=resolve]",
+			"[data-form=set-status]",
 		) as unknown as HTMLElement;
 		const radio = form.querySelector(
 			'input[value="cantreproduce"]',
@@ -457,12 +458,12 @@ describe("a mark's status and actions", () => {
 			"Not on dev";
 		(
 			form.querySelector(
-				'[data-mark-action="resolve-done"]',
+				'[data-mark-action="set-status-done"]',
 			) as unknown as HTMLElement
 		).click();
 		expect(calls).toEqual([
-			["edit", "m1", "resolve"],
-			["resolve", "m1", "cantreproduce", "Not on dev"],
+			["edit", "m1", "status"],
+			["status", "m1", "cantreproduce", "Not on dev"],
 		]);
 	});
 
@@ -577,6 +578,33 @@ describe("a mark's status and actions", () => {
 			["m1", 0],
 			["m2", 0],
 		]);
+		// Not found on the page in front: Show goes to where it was (DEC-086).
+		const lost: MarkMatch = { ...noElement, status: "lost" };
+		render(
+			withImages(
+				true,
+				new Map([
+					["m1", found],
+					["m2", lost],
+				]),
+			),
+			actions,
+		);
+		expect(show("m2")?.getAttribute("aria-label")).toBe(
+			"Show where mark 2 was on the page",
+		);
+		expect(show("m2")?.title).toBe(
+			"Mark 2 was not found on this page. Show scrolls to where it was when it was marked.",
+		);
+		expect(row("m2").querySelector(".match .status")?.textContent).toBe(
+			"Not found on this page",
+		);
+		expect(row("m2").querySelector(".match .where-it-was")?.textContent).toBe(
+			"Show scrolls to where it was when it was marked and draws it there, dashed.",
+		);
+		expect(row("m1").querySelector(".where-it-was")).toBeNull();
+		show("m2")?.click();
+		expect(shown.at(-1)).toEqual(["m2", 0]);
 		// A picture's tile opens it larger in a tab of its own (DEC-061).
 		const crop = row("m1").querySelector(
 			"button.tile",
@@ -811,7 +839,7 @@ describe("a mark's status and actions", () => {
 		expect(isOpen("m2")).toBe(true);
 	});
 
-	test("a dismissed mark says its state in a word, and the counts read apart", () => {
+	test("a won't fix mark says its status in a word, and the counts read apart", () => {
 		const c = twoMarks();
 		const found: MarkMatch = {
 			markId: "m1",
@@ -842,13 +870,13 @@ describe("a mark's status and actions", () => {
 		expect(window.document.getElementById("marks-heading")?.textContent).toBe(
 			"Marks 2",
 		);
-		// The bar: one open, one dismissed, each its share; above the actions.
+		// The bar: one open, one won't fix, each its share; above the actions.
 		const bar = [
 			...window.document.querySelectorAll("#case-status .progress > span"),
-		].map((s) => [s.getAttribute("data-kind"), s.getAttribute("style")]);
+		].map((s) => [s.getAttribute("data-status"), s.getAttribute("style")]);
 		expect(bar).toEqual([
 			["open", "flex-grow: 1"],
-			["dismissed", "flex-grow: 1"],
+			["wontfix", "flex-grow: 1"],
 		]);
 	});
 });
@@ -1273,7 +1301,12 @@ describe("Verify closes its mark (DEC-061)", () => {
 					s.tab = { id: 1, url, title: "", size: undefined };
 				// As Start verifying leaves the list: the marks to verify only.
 				if (filtered)
-					s.markFilter = { caseId: c.id, group: "toVerify", upTo: 5 };
+					s.markFilter = {
+						caseId: c.id,
+						statuses: ["fixed"],
+						attention: false,
+						upTo: 5,
+					};
 			});
 		const row = (id: string) =>
 			window.document.querySelector(
@@ -1297,7 +1330,7 @@ describe("Verify closes its mark (DEC-061)", () => {
 			expect(["m1", "m2", "m4"].map(verifies)).toEqual([true, true, false]);
 			expect(
 				row("m1").querySelector(".head-verify")?.getAttribute("title"),
-			).toBe("The fix holds on the page you checked");
+			).toBe("You verified the fix on the page: it holds");
 			// Mark 4: its page as the link in its second line, and opened, the
 			// page is its one strong action.
 			const link = row("m4").querySelector<HTMLElement>(".mark-sub .elsewhere");
@@ -1315,7 +1348,7 @@ describe("Verify closes its mark (DEC-061)", () => {
 			expect(strong[0]?.title).toContain(DEMO);
 			// What it offers, said: no promise that Verify will come.
 			expect(row("m4").querySelector(".away-hint")?.textContent).toBe(
-				"Open its page to verify it there, or verify anyway if you checked it elsewhere.",
+				"Open its page to verify it there, or verify anyway if you verified it elsewhere.",
 			);
 			// Checked somewhere the panel cannot tell: Verify anyway, quiet,
 			// in the open row only, through the same Verify.
@@ -1325,7 +1358,7 @@ describe("Verify closes its mark (DEC-061)", () => {
 			expect(anyway?.textContent).toBe("Verify anyway");
 			expect(anyway?.classList.contains("strong")).toBe(false);
 			expect(anyway?.title).toBe(
-				"You checked it somewhere else: set mark 4 verified",
+				"You verified it somewhere else: set mark 4 verified",
 			);
 			expect(row("m4").querySelector(".head-verify")).toBeNull();
 			strong[0]?.click();
@@ -1379,7 +1412,7 @@ describe("Verify closes its mark (DEC-061)", () => {
 				row("m4").querySelector('[data-mark-action="open-page"]'),
 			).toBeNull();
 			expect(row("m4").querySelector(".away-hint")?.textContent).toMatch(
-				/^Sitegloss cannot see which page this tab shows yet\. To verify here, click .+ Or verify anyway if you checked it elsewhere\.$/,
+				/^Sitegloss cannot see which page this tab shows yet\. To verify here, click .+ Or verify anyway if you verified it elsewhere\.$/,
 			);
 			expect(
 				row("m4").querySelector('[data-mark-action="verify-anyway"]'),
@@ -1811,7 +1844,12 @@ describe("Verify closes its mark (DEC-061)", () => {
 			// A filter on "to verify" takes the verified row away.
 			render(
 				onItsPage(stored(c, "2026-11-15T09:00:00Z"), (st) => {
-					st.markFilter = { caseId: c.id, group: "toVerify", upTo: 99 };
+					st.markFilter = {
+						caseId: c.id,
+						statuses: ["fixed"],
+						attention: false,
+						upTo: 99,
+					};
 				}),
 				actions,
 			);
@@ -2005,7 +2043,7 @@ describe("Verify closes its mark (DEC-061)", () => {
 				expect(row("m1").querySelector(".pill")?.textContent).toBe("Verified");
 				jest.advanceTimersByTime(5050);
 				expect(row("m1").hasAttribute("data-verifying")).toBe(false);
-				expect(row("m1").querySelector(".pill")?.textContent).toBe("To verify");
+				expect(row("m1").querySelector(".pill")?.textContent).toBe("Fixed");
 				expect(row("m1").hasAttribute("data-open")).toBe(true);
 				expect(doc.getElementById("case-hint")?.textContent).toBe(
 					"Not saved: the Verify got no answer.",
@@ -2196,13 +2234,25 @@ describe("Verify (DEC-023)", () => {
 		render(onItsPage(fourMarks()), noActions);
 		const bar = [
 			...window.document.querySelectorAll("#case-status .progress > span"),
-		].map((s) => s.getAttribute("data-kind"));
-		expect(bar).toEqual(["open", "toVerify", "verified", "dismissed"]);
+		].map((s) => s.getAttribute("data-status"));
+		expect(bar).toEqual(["open", "fixed", "verified", "wontfix"]);
 		expect(
 			[...window.document.querySelectorAll("#case-status .chip")].map((b) =>
 				(b.textContent ?? "").trim(),
 			),
-		).toEqual(["● Open 1", "◐ To verify 1", "✓ Verified 1", "– Dismissed 1"]);
+		).toEqual([
+			"All 4",
+			"● Open 1",
+			"◐ Fixed 1",
+			"✓ Verified 1",
+			"– Won't fix 1",
+		]);
+		// None chosen: All is the one pressed.
+		expect(
+			window.document
+				.querySelector('.chip[data-chip="all"]')
+				?.getAttribute("aria-pressed"),
+		).toBe("true");
 		expect(window.document.querySelector(".all-done")).toBeNull();
 	});
 
@@ -2234,17 +2284,22 @@ describe("Verify (DEC-023)", () => {
 		// A chip drawn anew after its click has the focus still.
 		(
 			window.document.querySelector(
-				'#case-status .chip[data-group="open"]',
+				'#case-status .chip[data-chip="open"]',
 			) as unknown as HTMLElement
 		).focus();
 		render(
 			onItsPage(c, (s) => {
-				s.markFilter = { caseId: c.id, group: "open", upTo: 4 };
+				s.markFilter = {
+					caseId: c.id,
+					statuses: ["open"],
+					attention: false,
+					upTo: 4,
+				};
 			}),
 			noActions,
 		);
 		const at = window.document.activeElement;
-		expect(at?.getAttribute("data-group")).toBe("open");
+		expect(at?.getAttribute("data-chip")).toBe("open");
 		expect(at?.getAttribute("aria-pressed")).toBe("true");
 		// A case without marks: no block, no gap for one.
 		render(onItsPage({ ...c, id: "c_none", marks: [] }), noActions);
@@ -2298,50 +2353,70 @@ describe("Verify (DEC-023)", () => {
 		expect(open("m1")).toBe(false);
 	});
 
-	test("a chip filters the list, a second click or Show all shows all", () => {
+	test("the chips filter the list, several at once; a second click, All or Show all shows all (DEC-090)", () => {
 		const c = fourMarks();
 		const filters: unknown[] = [];
 		const actions = actionsWith({
-			filterMarks: (id, group) => void filters.push([id, group]),
+			filterMarks: (id, f) => void filters.push([id, f]),
 		});
+		const chip = (key: string) =>
+			window.document.querySelector(
+				`#case-status .chip[data-chip="${key}"]`,
+			) as unknown as HTMLElement;
 		render(onItsPage(c), actions);
-		(
-			window.document.querySelector(
-				'#case-status .chip[data-group="toVerify"]',
-			) as unknown as HTMLElement
-		).click();
-		const filtered = onItsPage(c, (s) => {
-			s.markFilter = { caseId: c.id, group: "toVerify", upTo: 4 };
-		});
-		render(filtered, actions);
+		chip("fixed").click();
+		const filtered = (statuses: MarkFilter["statuses"], kept?: string) =>
+			onItsPage(c, (s) => {
+				s.markFilter = {
+					caseId: c.id,
+					statuses,
+					attention: false,
+					upTo: 4,
+					...(kept ? { kept } : {}),
+				};
+			});
+		render(filtered(["fixed"]), actions);
 		expect(rows()).toEqual(["m2"]);
-		expect(
-			window.document
-				.querySelector('.chip[data-group="toVerify"]')
-				?.getAttribute("aria-pressed"),
-		).toBe("true");
+		expect(chip("fixed").getAttribute("aria-pressed")).toBe("true");
+		expect(chip("all").getAttribute("aria-pressed")).toBe("false");
+		expect(el("marks-filtered").textContent).toBe("Showing 1: fixed. Show all");
+		// A second status shows the marks of either.
+		chip("wontfix").click();
+		render(filtered(["fixed", "wontfix"]), actions);
+		expect(rows()).toEqual(["m2", "m4"]);
 		expect(el("marks-filtered").textContent).toBe(
-			"Showing 1 of 4 marks. Show all",
+			"Showing 2: fixed or won't fix. Show all",
 		);
-		(
-			window.document.querySelector(
-				'.chip[data-group="toVerify"]',
-			) as unknown as HTMLElement
-		).click();
+		chip("fixed").click();
+		chip("all").click();
 		(
 			window.document.querySelector(
 				'[data-action="show-all"]',
 			) as unknown as HTMLElement
 		).click();
+		const none = { statuses: [], attention: false };
 		expect(filters).toEqual([
-			[c.id, "toVerify"],
-			[c.id, undefined],
+			[c.id, { statuses: ["fixed"], attention: false }],
+			[c.id, { statuses: ["fixed", "wontfix"], attention: false }],
+			[c.id, { statuses: ["wontfix"], attention: false }],
+			[c.id, none],
 			[c.id, undefined],
 		]);
+		// The mark changed last stays, though its change took it out (the web app's rule).
+		render(filtered(["fixed"], "m3"), actions);
+		expect(rows()).toEqual(["m2", "m3"]);
+		expect(el("marks-filtered").textContent).toBe(
+			"Showing 2: 1 fixed, and mark 3, just changed. Show all",
+		);
 		// Another case's filter is not this one's.
 		render(
 			onItsPage(c, (s) => {
-				s.markFilter = { caseId: "c_other", group: "toVerify", upTo: 4 };
+				s.markFilter = {
+					caseId: "c_other",
+					statuses: ["fixed"],
+					attention: false,
+					upTo: 4,
+				};
 			}),
 			actions,
 		);
@@ -2353,9 +2428,14 @@ describe("Verify (DEC-023)", () => {
 		const c = fourMarks();
 		const filtered = (k: Case) =>
 			onItsPage(k, (s) => {
-				s.markFilter = { caseId: c.id, group: "toVerify", upTo: 4 };
+				s.markFilter = {
+					caseId: c.id,
+					statuses: ["fixed"],
+					attention: false,
+					upTo: 4,
+				};
 			});
-		// The last mark to verify verified: all marks again, no empty list.
+		// The last fixed mark verified: all marks again, no empty list.
 		const none: Case = {
 			...c,
 			updatedAt: "2026-11-15T10:00:00Z",
@@ -2374,18 +2454,18 @@ describe("Verify (DEC-023)", () => {
 		expect(rows()).toEqual(["m1", "m2", "m3", "m4", "m5"]);
 		expect(
 			window.document
-				.querySelector('.chip[data-group="toVerify"]')
+				.querySelector('.chip[data-chip="fixed"]')
 				?.getAttribute("aria-pressed"),
 		).toBe("false");
 	});
 
-	test("nothing open or to verify: a line says so", () => {
+	test("nothing open or fixed: a line says so", () => {
 		const c = fourMarks();
 		c.marks = c.marks.slice(2);
 		render(onItsPage(c), noActions);
 		expect(
 			window.document.querySelector("#case-status .all-done")?.textContent,
-		).toBe("✓ All marks are verified or dismissed.");
+		).toBe("✓ Every mark is verified, won't fix or can't reproduce.");
 	});
 
 	test("each status: its pill, its strong button and the others", () => {
@@ -2394,13 +2474,13 @@ describe("Verify (DEC-023)", () => {
 			row(id).querySelector(".mark-sub .pill")?.textContent;
 		expect([pill("m1"), pill("m2"), pill("m3"), pill("m4")]).toEqual([
 			undefined,
-			"To verify",
+			"Fixed",
 			"Verified",
 			"Won't fix",
 		]);
-		// Needs attention… where the mark may be flagged: open or to verify (DEC-087).
+		// Needs attention… where the mark may be flagged: open or fixed (DEC-087).
 		expect(actionsOf("m1")).toEqual([
-			"Resolve…",
+			"Set status…",
 			"Edit comment",
 			"Needs attention…",
 			"Delete mark",
@@ -2408,7 +2488,7 @@ describe("Verify (DEC-023)", () => {
 		expect(actionsOf("m2")).toEqual([
 			"Verify",
 			"Reopen…",
-			"Change…",
+			"Set status…",
 			"Edit comment",
 			"Needs attention…",
 			"Delete mark",
@@ -2416,7 +2496,7 @@ describe("Verify (DEC-023)", () => {
 		for (const id of ["m3", "m4"])
 			expect(actionsOf(id)).toEqual([
 				"Reopen…",
-				"Change…",
+				"Set status…",
 				"Edit comment",
 				"Delete mark",
 			]);
@@ -2425,7 +2505,7 @@ describe("Verify (DEC-023)", () => {
 				(b) => b.textContent,
 			);
 		expect([strong("m1"), strong("m2"), strong("m3")]).toEqual([
-			["Resolve…"],
+			["Set status…"],
 			["Verify"],
 			[],
 		]);
@@ -2439,12 +2519,12 @@ describe("Verify (DEC-023)", () => {
 		expect(row("m2").querySelector(".mark-sub button")).toBeNull();
 		expect(row("m3").querySelector(".head-verify")).toBeNull();
 		expect(row("m2").querySelector(".head-verify")?.getAttribute("title")).toBe(
-			"The fix holds on the page you checked",
+			"You verified the fix on the page: it holds",
 		);
 		expect(
 			row("m2").querySelector(".head-verify")?.getAttribute("aria-label"),
 		).toBe("Verify mark 2");
-		// A mark to verify is drawn in full; verified and dismissed step back.
+		// A fixed mark is drawn in full; verified, won't fix and can't reproduce step back.
 		expect(row("m2").hasAttribute("data-resolved")).toBe(false);
 		expect(row("m2").dataset["status"]).toBe("fixed");
 		expect(row("m3").dataset["resolved"]).toBe("fixed");
@@ -2507,12 +2587,12 @@ describe("Verify (DEC-023)", () => {
 			"fixed",
 			"verified",
 		]);
-		expect(lines[0]?.[1]).toMatch(/^Fixed .+ · Darker text, 7:1 now$/);
+		expect(lines[0]?.[1]).toMatch(/^Set to fixed · .+ · Darker text, 7:1 now$/);
 		expect(lines[1]?.[1]).toMatch(/^Reopened .+ · Still pale on hover/);
 		expect(lines[2]?.[1]).toMatch(
-			/^Fixed .+ by Claude \(claude\.ai\) · Hover state too$/,
+			/^Set to fixed by Claude \(claude\.ai\) · .+ · Hover state too$/,
 		);
-		expect(lines[3]?.[1]).toMatch(/^Verified .+ by Claude \(claude\.ai\)$/);
+		expect(lines[3]?.[1]).toMatch(/^Verified by Claude \(claude\.ai\) · .+$/);
 		// Not reopened any more: no reopen line in the head.
 		expect(row("m1").querySelector(".mark-sub .reopened")).toBeNull();
 	});
@@ -2541,7 +2621,7 @@ describe("Verify (DEC-023)", () => {
 			(li) => li.textContent,
 		);
 		expect(lines[0]).toMatch(
-			/^Fixed .+ by Claude \(claude\.ai\), as the file says$/,
+			/^Set to fixed by Claude \(claude\.ai\) \u00B7 .+, as the file says$/,
 		);
 		expect(lines[1]).toMatch(/^Verified .+, as the file says$/);
 	});
@@ -2553,18 +2633,18 @@ describe("Verify (DEC-023)", () => {
 		expect(css).not.toMatch(/\[data-resolved\][^{]*img/);
 	});
 
-	test("Resolve…: four choices, the note, and the choice to resolveMark", () => {
+	test("Set status…: the web app's heading, four statuses with what each means, the note, and the choice to setMarkStatus", () => {
 		const c = fourMarks();
 		const calls: unknown[] = [];
 		const actions = actionsWith({
-			resolveMark: (_c, a, kind, note) => void calls.push([a.id, kind, note]),
+			setMarkStatus: (_c, a, kind, note) => void calls.push([a.id, kind, note]),
 		});
 		render(
 			onItsPage(c, (s) => {
 				s.markEdit = {
 					markId: "m1",
 					mark: "",
-					mode: "resolve",
+					mode: "status",
 					kind: "fixed",
 					text: "",
 				};
@@ -2572,16 +2652,22 @@ describe("Verify (DEC-023)", () => {
 			actions,
 		);
 		const form = row("m1").querySelector(
-			"[data-form=resolve]",
+			"[data-form=set-status]",
 		) as unknown as HTMLElement;
-		expect(form.querySelector("legend")?.textContent).toBe("Mark 1 is");
+		expect(form.querySelector(".form-head")?.textContent).toBe(
+			"Set the status of mark 1",
+		);
+		expect(form.querySelector("legend")?.textContent).toBe("Status");
 		expect(
-			[...form.querySelectorAll("label.choice")].map((l) => l.textContent),
+			[...form.querySelectorAll("label.choice")].map((l) => [
+				l.querySelector(".choice-text")?.firstChild?.textContent,
+				l.querySelector(".choice-help")?.textContent,
+			]),
 		).toEqual([
-			"Fixed, to verify",
-			"Fixed and verified",
-			"Won't fix",
-			"Can't reproduce",
+			["Fixed", "The change is in; someone verifies it on the page."],
+			["Verified", "Fixed, and verified by you on the page that has the fix."],
+			["Won't fix", "It stays as it is, on purpose."],
+			["Can't reproduce", "It could not be seen."],
 		]);
 		// A label that shows, no placeholder in its place (DEC-060).
 		const note = form.querySelector(
@@ -2597,7 +2683,7 @@ describe("Verify (DEC-023)", () => {
 			) as unknown as HTMLInputElement
 		).checked = true;
 		const done = form.querySelector(
-			'[data-mark-action="resolve-done"]',
+			'[data-mark-action="set-status-done"]',
 		) as unknown as HTMLElement;
 		expect(done.textContent).toBe("Save");
 		done.click();
@@ -2662,7 +2748,7 @@ describe("Verify (DEC-023)", () => {
 		) as unknown as HTMLElement;
 		// One sentence for a screen reader; the bar and the words for the eye.
 		expect(item.getAttribute("aria-label")).toContain(
-			"4 marks, 1 open, 1 to verify, 1 verified, 1 dismissed",
+			"4 marks, 1 open, 1 fixed, 1 verified, 1 won't fix",
 		);
 		expect(
 			[...item.querySelectorAll(".card-chips > span")].map(
@@ -2671,18 +2757,18 @@ describe("Verify (DEC-023)", () => {
 		).toEqual([
 			"In progress",
 			"● 1 open",
-			"◐ 1 to verify",
+			"◐ 1 fixed",
 			"✓ 1 verified",
-			"– 1 dismissed",
+			"– 1 won't fix",
 		]);
 		expect(item.getAttribute("aria-label")).toContain(
 			"Button contrast, in progress:",
 		);
 		expect(
 			[...item.querySelectorAll(".progress.band > span")].map((s) =>
-				s.getAttribute("data-kind"),
+				s.getAttribute("data-status"),
 			),
-		).toEqual(["open", "toVerify", "verified", "dismissed"]);
+		).toEqual(["open", "fixed", "verified", "wontfix"]);
 	});
 
 	test("the import prompt says what differs: the counts of both copies", () => {
@@ -2707,7 +2793,7 @@ describe("Verify (DEC-023)", () => {
 		render(state, noActions);
 		expect(
 			window.document.querySelector('[data-role="import-counts"]')?.textContent,
-		).toBe("Here: 3 open. In the file: 1 open, 2 to verify.");
+		).toBe("Here: 3 open. In the file: 1 open, 2 fixed.");
 		state.importing = undefined;
 		render(state, noActions);
 	});
@@ -3160,7 +3246,7 @@ describe("the case's page and size", () => {
 		render(tab({ width: width - 300, height }), noActions);
 		expect(el("case-size").hidden).toBe(false);
 		expect(el("case-size").textContent).toContain(
-			`This tab is ${width - 300}×${height}`,
+			`This tab: ${width - 300}×${height}`,
 		);
 		expect(el("match-size").textContent).toBe("Match size");
 		render(tab({ width: width + 1, height }), noActions);
@@ -3398,20 +3484,34 @@ describe("a case of several pages (DEC-038)", () => {
 		);
 		// The one link of a case of one page gives way to the list.
 		expect(el("open-page").hidden).toBe(true);
-		// The list is under "Site" and its site's heading, which opens and
-		// closes it, and not in a column of the facts (DEC-065, DEC-067); one
-		// site: open.
+		// The list is under its site's heading, which opens and closes it, and
+		// not in a column of the facts (DEC-065, DEC-067). The tab shows one of
+		// the case's pages: closed at first, so the marks start right under
+		// the head, and the heading names that page.
 		expect(el("case-pages-section").hidden).toBe(false);
 		expect(el("case-sites-heading").textContent).toBe("Site");
-		expect(el("case-site-toggle-0").textContent).toBe("shop.example 2");
-		expect(el("case-site-toggle-0").getAttribute("aria-expanded")).toBe("true");
+		expect(el("case-site-toggle-0").textContent).toBe(
+			"shop.example 2 pages This tab: Payment",
+		);
+		expect(el("case-site-toggle-0").getAttribute("aria-expanded")).toBe(
+			"false",
+		);
+		expect(el("case-site-pages-0").hidden).toBe(true);
+		el<HTMLButtonElement>("case-site-toggle-0").click();
 		expect(el("case-site-pages-0").hidden).toBe(false);
 		expect(el("case-pages").closest(".case-facts")).toBeNull();
+		// The head's facts hold only what the case has: no link, no row. Where
+		// and when it was made is at the case's end.
 		expect(
 			[...el("case-facts").querySelectorAll(".fact")]
 				.filter((f) => !(f as unknown as HTMLElement).hidden)
 				.map((f) => f.querySelector("dt")?.textContent),
-		).toEqual(["Link", "Made at"]);
+		).toEqual([]);
+		expect(
+			[...el("case-about").querySelectorAll(".fact")]
+				.filter((f) => !(f as unknown as HTMLElement).hidden)
+				.map((f) => f.querySelector("dt")?.textContent),
+		).toEqual(["Made at"]);
 		const links = el("case-pages").querySelectorAll(".page-name");
 		(links[1] as unknown as HTMLButtonElement).click();
 		(links[0] as unknown as HTMLButtonElement).click();
@@ -3439,7 +3539,7 @@ describe("a case of several pages (DEC-038)", () => {
 		).toBe(`${PAY}\nOpens in a new tab; the case's marks are drawn there`);
 	});
 
-	test("one site: its list starts open however many pages it has; the choice is remembered, also where the tab shows none (DEC-065, DEC-067)", () => {
+	test("one site: closed at first while the tab shows one of its pages, which the heading names; the choice is remembered, also where the tab shows none (DEC-065, DEC-067)", () => {
 		const base = flow("c_many");
 		const urls = ["a", "b", "c", "d", "e"].map(
 			(x) => `https://shop.example/${x}`,
@@ -3459,40 +3559,42 @@ describe("a case of several pages (DEC-038)", () => {
 				s.tab = { id: 1, url, title: "", size: undefined };
 			});
 		const toggle = () => el<HTMLButtonElement>("case-site-toggle-0");
+		const here = () =>
+			toggle().querySelector<HTMLElement>(".site-here") as HTMLElement;
 		render(at("http://localhost:3000/c"), noActions);
-		expect(toggle().textContent).toBe("shop.example 5");
-		expect(toggle().getAttribute("aria-expanded")).toBe("true");
+		// Closed as "Comments" is: no row of it shows. The page in front is
+		// said on the heading, and in the list by its row alone (no block of
+		// its own above the list).
+		expect(toggle().textContent).toBe("shop.example 5 pages This tab: Page 3");
+		expect(toggle().getAttribute("aria-expanded")).toBe("false");
+		expect(el("case-site-pages-0").hidden).toBe(true);
 		expect(el("case-site-pages-0").querySelectorAll("li").length).toBe(5);
-		// The page in front is said above the heading too, named by its label
-		// and not by a second aria-current.
-		const current = () =>
-			[...el("case-current-page").querySelectorAll(".page-name")].map(
-				(x) => x.textContent,
-			);
-		expect(current()).toEqual(["Page 3"]);
-		expect(el("case-current-page").parentElement?.hidden).toBe(false);
-		expect(el("case-current-page").querySelector("[aria-current]")).toBeNull();
-		// Closed as "Comments" is: no row of it shows.
+		expect(window.document.getElementById("case-current-page")).toBeNull();
 		toggle().click();
-		expect(toggle().getAttribute("aria-expanded")).toBe("false");
-		expect(el("case-site-pages-0").hidden).toBe(true);
-		// Remembered for the case and site, also when the tab moves on, and
-		// where the tab shows none of the case's pages, render after render.
+		expect(toggle().getAttribute("aria-expanded")).toBe("true");
+		expect(
+			el("case-site-pages-0").querySelector("li[data-here] [aria-current]")
+				?.textContent,
+		).toBe("Page 3");
+		// Remembered for the case and site when the tab moves on.
 		render(at("http://localhost:3000/d"), noActions);
-		expect(el("case-site-pages-0").hidden).toBe(true);
-		expect(current()).toEqual(["Page 4"]);
+		expect(el("case-site-pages-0").hidden).toBe(false);
+		expect(here().textContent).toBe("This tab: Page 4");
+		// And where the tab shows none of the case's pages, render after
+		// render: a list closed by hand does not open by itself there.
+		toggle().click();
 		render(at("https://shop.example/elsewhere"), noActions);
 		expect(toggle().getAttribute("aria-expanded")).toBe("false");
 		render(at("https://shop.example/elsewhere"), noActions);
 		expect(toggle().getAttribute("aria-expanded")).toBe("false");
-		// None of the case's pages in front: no current page to say.
-		expect(el("case-current-page").parentElement?.hidden).toBe(true);
+		// None of the case's pages in front: no page to name.
+		expect(here().hidden).toBe(true);
 		expect(el("none-found").textContent).toBe(
 			"None of this case's pages is in this tab.",
 		);
 	});
 
-	test("several sites: each a heading of its own, the page in front's open, all where the tab shows none; local pages apart (DEC-067)", () => {
+	test("several sites: each a heading of its own, all open where the tab shows none, closed where it shows one; local pages apart (DEC-067)", () => {
 		const base = flow("c_sites");
 		const urls = [
 			"https://www.comparis.ch/a",
@@ -3529,10 +3631,10 @@ describe("a case of several pages (DEC-038)", () => {
 		expect(el("case-sites-heading").textContent).toBe("Sites");
 		// Most pages first, then by name; the local page in a group of its own.
 		expect(heads()).toEqual([
-			["comparis.ch 3", "true"],
-			["ractive.ch 1", "true"],
-			["shop.example 1", "true"],
-			["Local addresses 1", "true"],
+			["comparis.ch 3 pages ", "true"],
+			["ractive.ch 1 page ", "true"],
+			["shop.example 1 page ", "true"],
+			["Local addresses 1 page ", "true"],
 		]);
 		const rows = (i: number) =>
 			[...el(`case-site-pages-${i}`).querySelectorAll(".page-name")].map(
@@ -3541,15 +3643,15 @@ describe("a case of several pages (DEC-038)", () => {
 		expect(rows(0)).toEqual(["Page 1", "Page 2", "Page 3"]);
 		expect(rows(1)).toEqual(["Page 3"]);
 		expect(rows(3)).toEqual(["Page 5"]);
-		// The tab on /x: the sites it is under are open, the others closed;
+		// The tab on /x: the lists close, and the sites it is under name it;
 		// it is said once to a screen reader, though it is in two lists.
 		el("case-site-pages-2").querySelector<HTMLElement>(".page-name")?.focus();
 		render(at("https://ractive.ch/x"), noActions);
-		expect(heads().map(([, open]) => open)).toEqual([
-			"true",
-			"true",
-			"false",
-			"false",
+		expect(heads()).toEqual([
+			["comparis.ch 3 pages This tab: Page 3", "false"],
+			["ractive.ch 1 page This tab: Page 3", "false"],
+			["shop.example 1 page ", "false"],
+			["Local addresses 1 page ", "false"],
 		]);
 		expect(el("case-pages").querySelectorAll("[aria-current]").length).toBe(1);
 		// A list that closed by itself hands the focus to its heading.
@@ -3561,7 +3663,7 @@ describe("a case of several pages (DEC-038)", () => {
 		el<HTMLButtonElement>("case-site-toggle-3").click();
 		render(at("https://www.comparis.ch/a"), noActions);
 		expect(heads().map(([, open]) => open)).toEqual([
-			"true",
+			"false",
 			"false",
 			"false",
 			"true",
@@ -3594,7 +3696,7 @@ describe("a case of several pages (DEC-038)", () => {
 			),
 			noActions,
 		);
-		expect(heads()[0]?.[0]).toBe("ractive.ch 4");
+		expect(heads()[0]?.[0]).toBe("ractive.ch 4 pages ");
 		expect(document.activeElement?.id).toBe("case-site-toggle-1");
 	});
 
@@ -3648,8 +3750,8 @@ describe("a case of several pages (DEC-038)", () => {
 		};
 		render(at(cart, here), actions);
 		expect(shown()).toEqual(["m1", "m2"]);
-		expect(statusCounts()).toEqual(["● Open 1", "◐ To verify 1"]);
-		expect(el("marks-filtered").textContent).toContain("Showing 2 of 3 marks.");
+		expect(statusCounts()).toEqual(["All 2", "● Open 1", "◐ Fixed 1"]);
+		expect(el("marks-filtered").textContent).toContain("Showing 2: on ");
 		// It follows the tab.
 		render(at(pay, here), actions);
 		expect(shown()).toEqual(["m3"]);
@@ -3669,7 +3771,12 @@ describe("a case of several pages (DEC-038)", () => {
 		render(
 			at(cart, (s) => {
 				here(s);
-				s.markFilter = { caseId: c.id, group: "toVerify", upTo: 3 };
+				s.markFilter = {
+					caseId: c.id,
+					statuses: ["fixed"],
+					attention: false,
+					upTo: 3,
+				};
 			}),
 			actions,
 		);
@@ -3677,11 +3784,12 @@ describe("a case of several pages (DEC-038)", () => {
 		// A page set with none of the status's marks ends the status filter
 		// (in state, main.ts), so it cannot come back by itself.
 		const hereChosen = { caseId: c.id, choice: "here" as const, upTo: 3 };
-		expect(statusLeft(c, hereChosen, cart, "toVerify")).toBe(true);
-		expect(statusLeft(c, hereChosen, pay, "toVerify")).toBe(false);
+		expect(statusLeft(c, hereChosen, cart, ONLY_FIXED)).toBe(true);
+		expect(statusLeft(c, hereChosen, pay, ONLY_FIXED)).toBe(false);
 
 		// The list of pages: a count sets the filter to its page, said so.
 		render(at(cart), actions);
+		el<HTMLButtonElement>("case-site-toggle-0").click();
 		const count = el("case-pages").querySelector(
 			'[data-page="https://shop.example/cart"] .page-count-button',
 		) as unknown as HTMLButtonElement;
@@ -3770,7 +3878,7 @@ describe("a case of several pages (DEC-038)", () => {
 			actions,
 		);
 		expect(el("case-status").textContent).toContain(
-			"All marks on Payment are verified or dismissed.",
+			"Every mark on Payment is verified, won't fix or can't reproduce.",
 		);
 
 		// Another case's filter, a page that left the case, a case of one page
@@ -3821,11 +3929,11 @@ describe("a case of several pages (DEC-038)", () => {
 			});
 		render(on("http://localhost:3000/cart"), noActions);
 		expect(el("case-size").textContent).toContain(
-			"This tab is 1000×800; the marks were made at 1280×800.",
+			"This tab: 1000×800. Marks made at 1280×800.",
 		);
 		render(on("http://localhost:3000/checkout/pay"), noActions);
 		expect(el("case-size").textContent).toContain(
-			"This tab is 1000×800; the marks were made at 390×800.",
+			"This tab: 1000×800. Marks made at 390×800.",
 		);
 	});
 
@@ -4492,7 +4600,122 @@ describe("the account and the sync with a team (DEC-039)", () => {
 		expect(button("cloud-sync-now")).toBeNull();
 	});
 
-	test("a case says whether the team has it; one on this device only can be shared, and is tagged in the list", () => {
+	test("the account in the top bar, on every view: who is signed in, the teams to switch to, Sign out; signed out, what signing in sends, and Sign in", () => {
+		const done: string[] = [];
+		const actions = actionsWith({
+			cloudSignIn: () => void done.push("in"),
+			cloudSignOut: () => void done.push("out"),
+			cloudTeam: (id) => void done.push(`team ${id}`),
+			cloudSyncNow: () => void done.push("sync"),
+		});
+		const other = { id: "t_2", name: "Docs", slug: "docs", permissions: [] };
+		const pop = () => el("account-pop");
+		const item = (id: string) => el<HTMLButtonElement>(id);
+		const cloud: Partial<Cloud> = {
+			account: account({ teams: [{ ...TEAM, slug: "web" }, other] }),
+			status: { state: "synced", problems: [], undecided: 0 },
+			live: true,
+		};
+		// In an open case too: the case itself no longer names the team.
+		render(
+			caseState(sampleCase("c_account"), (s) => Object.assign(s.cloud, cloud)),
+			actions,
+		);
+		expect(el("account").getAttribute("aria-label")).toBe(
+			"Account: Tess Tester, team “Pedal & Pine web”",
+		);
+		expect(el("account").dataset["state"]).toBe("ok");
+		expect(pop().hidden).toBe(true);
+		el("account").click();
+		expect(pop().hidden).toBe(false);
+		expect(el("account").getAttribute("aria-expanded")).toBe("true");
+		expect(el("account-name").textContent).toBe("Tess Tester");
+		expect(el("account-email").textContent).toBe("tess@example.com");
+		// The teams as a choice of one, the chosen one checked and first to
+		// have the focus.
+		const teams = [...pop().querySelectorAll('[role="menuitemradio"]')];
+		expect(
+			teams.map((t) => [t.textContent, t.getAttribute("aria-checked")]),
+		).toEqual([
+			["Pedal & Pine web", "true"],
+			["Docs", "false"],
+		]);
+		expect(window.document.activeElement === (teams[0] as unknown)).toBe(true);
+		// Everything is sent and the stream is open: no Sync now. The
+		// account's own page is the web app's.
+		expect(window.document.getElementById("account-sync-now")).toBeNull();
+		expect(el("account-open").getAttribute("href")).toBe(
+			"https://app.sitegloss.dev/account?from=web",
+		);
+		(teams[1] as unknown as HTMLButtonElement).click();
+		expect(done).toEqual(["team t_2"]);
+		// An action closes the menu; the button has the focus again.
+		expect(pop().hidden).toBe(true);
+		expect(window.document.activeElement?.id).toBe("account");
+		el("account").click();
+		item("account-sign-out").click();
+		expect(done).toEqual(["team t_2", "out"]);
+
+		// One team: said, not offered. Something waits: Sync now, and the dot.
+		home(
+			{
+				account: account(),
+				status: { state: "offline", problems: [], undecided: 0 },
+			},
+			actions,
+		);
+		expect(el("account-team").textContent).toBe("Team: Pedal & Pine web");
+		expect(pop().querySelector('[role="menuitemradio"]')).toBeNull();
+		expect(el("account").dataset["state"]).toBe("warn");
+		item("account-sync-now").click();
+		expect(done.at(-1)).toBe("sync");
+
+		// Nobody signed in: what signing in sends where, before the click.
+		home({ account: undefined, status: undefined }, actions);
+		expect(el("account").getAttribute("aria-label")).toBe(
+			"Account: not signed in",
+		);
+		expect(el("account").dataset["state"]).toBe("none");
+		expect(el("account-who").textContent).toContain(
+			"your cases go to app.sitegloss.dev",
+		);
+		item("account-sign-in").click();
+		expect(done.at(-1)).toBe("in");
+		// The sign-in ran out: Sign in again.
+		home({ account: account({ expired: true }) }, actions);
+		expect(item("account-sign-in").textContent).toBe("Sign in again");
+		expect(el("account").dataset["state"]).toBe("warn");
+	});
+
+	test("the account's menu: the arrow keys go round its items, Escape closes it with the focus back on its button, and a render leaves it open", () => {
+		const press = (key: string) =>
+			window.document.activeElement?.dispatchEvent(
+				new window.KeyboardEvent("keydown", {
+					key,
+					bubbles: true,
+					cancelable: true,
+				}) as never,
+			);
+		const cloud = { account: account() };
+		home(cloud);
+		el("account").click();
+		expect(window.document.activeElement?.id).toBe("account-sync-now");
+		press("ArrowDown");
+		expect(window.document.activeElement?.id).toBe("account-open");
+		press("ArrowUp");
+		press("ArrowUp");
+		expect(window.document.activeElement?.id).toBe("account-sign-out");
+		// Drawn again with nothing of it changed: open, the focus where it was.
+		home(cloud);
+		expect(el("account-pop").hidden).toBe(false);
+		expect(window.document.activeElement?.id).toBe("account-sign-out");
+		press("Escape");
+		expect(el("account-pop").hidden).toBe(true);
+		expect(el("account").getAttribute("aria-expanded")).toBe("false");
+		expect(window.document.activeElement?.id).toBe("account");
+	});
+
+	test("a case the team does not have says so and can be shared, and is tagged in the list; the team's own says nothing (the account's menu names the team)", () => {
 		const shared: string[] = [];
 		const c = sampleCase("c_local");
 		const cloud: Partial<Cloud> = {
@@ -4514,10 +4737,11 @@ describe("the account and the sync with a team (DEC-039)", () => {
 				Object.assign(s.cloud, cloud),
 			);
 			render(team, noActions);
-			expect(el("case-team").firstElementChild?.textContent).toBe(
-				"Synced with “Pedal & Pine web”",
+			expect(el("case-team").hidden).toBe(true);
+			expect(el("case-team").closest<HTMLElement>(".fact")?.hidden).toBe(true);
+			expect(el("account").getAttribute("aria-label")).toBe(
+				"Account: Tess Tester, team “Pedal & Pine web”",
 			);
-			expect(el("share-case").hidden).toBe(true);
 		}
 		// Nobody signed in: nothing about a team anywhere.
 		render(caseState(sampleCase("c_local")), noActions);
@@ -5081,6 +5305,33 @@ describe("what stays between renders", () => {
 describe("the summary for the developer", () => {
 	const value = () => el<HTMLTextAreaElement>("verdict").value;
 
+	test("none yet: one line that opens the field; with one, or one being typed, the field", () => {
+		const c = sampleCase("c_s_none");
+		render(caseState(c), noActions);
+		const add = el<HTMLButtonElement>("summary-add");
+		expect(add.hidden).toBe(false);
+		expect(add.textContent).toBe("Summary for the developer");
+		expect(add.getAttribute("aria-expanded")).toBe("false");
+		expect(el("summary-body").hidden).toBe(true);
+		add.click();
+		expect(add.hidden).toBe(true);
+		expect(el("summary-body").hidden).toBe(false);
+		expect(window.document.activeElement?.id).toBe("verdict");
+		// It stays for as long as the case is open: nothing folds under the keyboard.
+		render(caseState(c), noActions);
+		expect(el("summary-body").hidden).toBe(false);
+		// A case that has one, and a draft: the field from the start.
+		render(caseState({ ...sampleCase("c_s_has"), verdict: "x" }), noActions);
+		expect(el("summary-body").hidden).toBe(false);
+		const typed = sampleCase("c_s_draft");
+		render(
+			caseState(typed, (s) => s.verdictDrafts.set(typed.id, "Dar")),
+			noActions,
+		);
+		expect(el("summary-body").hidden).toBe(false);
+		expect(el("summary-add").hidden).toBe(true);
+	});
+
 	test("is labelled so and says what it is for", () => {
 		const c = { ...sampleCase("c_s"), verdict: "Darker button" };
 		render(caseState(c), noActions);
@@ -5350,8 +5601,13 @@ describe("the AI app", () => {
 		expect(el("ai-status").textContent).toBe("Connected: Claude");
 		// The owner: Stop goes; the switch in the AI view stops AI access.
 		expect(el("stop-ai")).toBeNull();
-		// Back, the case's id to copy, and the AI pill: no Stop among them.
-		expect(el("bar").querySelectorAll("button").length).toBe(3);
+		// Back, the case's id to copy, the AI pill and the account: no Stop
+		// among them.
+		expect(
+			[...el("bar").children]
+				.filter((x) => x.tagName === "BUTTON")
+				.map((x) => x.id),
+		).toEqual(["back", "copy-case-id", "ai-button", "account"]);
 		expect(el("ai-switch").closest("label")?.title).toContain(
 			"stops that at once",
 		);
@@ -5545,6 +5801,35 @@ describe("the AI app", () => {
 			"connected",
 			expect.stringContaining("manage them"),
 		]);
+		expect(el("ai-button").hasAttribute("data-allow-all")).toBe(false);
+		// An app's "Allow all changes" is on: its switch is in the card behind
+		// the pill, so the pill says that changes run without asking, in its
+		// words, its tooltip and its name for a reader (DEC-084).
+		render(
+			caseState(c, (s) => {
+				ai({
+					status: "Connected: Claude, ChatGPT",
+					connected: true,
+					active: true,
+					apps: 2,
+				})(s);
+				s.ai.allowAll = 1;
+			}),
+			noActions,
+		);
+		expect(pill()).toEqual([
+			"AI · all allowed",
+			"connected",
+			expect.stringContaining(
+				"every change 1 of them asks for runs without asking you",
+			),
+		]);
+		expect(el("ai-button").hasAttribute("data-allow-all")).toBe(true);
+		expect(el("ai-status").textContent).toBe(
+			"Connected: Claude, ChatGPT. Allow all changes is on: every change 1 of them asks for runs without asking you, deleting a case too.",
+		);
+		// No row of its own under the top bar any more.
+		expect(window.document.getElementById("ai-allow")).toBeNull();
 		render(
 			caseState(c, ai({ status: "Connecting…", active: true })),
 			noActions,
@@ -5865,23 +6150,30 @@ describe("a case's link (DEC-028)", () => {
 	const open = () => el<HTMLAnchorElement>("case-link-open");
 	const edit = () => el<HTMLButtonElement>("case-link-edit");
 
-	test("no link: only a quiet Add a link, in the facts' Link row", () => {
+	test("no link: no row in the head; Add a link… is in the case's menu", () => {
 		const c = sampleCase("c_link_none");
 		const called: string[] = [];
 		render(
 			caseState(c),
 			actionsWith({ startLink: (x) => void called.push(x.id) }),
 		);
-		// Its row in the facts, labelled (DEC-061).
-		expect(
-			el("case-link").closest(".fact")?.querySelector("dt")?.textContent,
-		).toBe("Link");
-		expect(shown("case-link-open")).toBe(false);
-		expect(edit().textContent).toBe("Add a link");
-		expect(edit().className).toContain("link");
-		expect(shown("case-link-form")).toBe(false);
-		edit().click();
+		// Its row in the facts, labelled (DEC-061), is there once there is a
+		// link or one is being typed: an empty row is not above the marks.
+		const row = el("case-link").closest<HTMLElement>(".fact");
+		expect(row?.querySelector("dt")?.textContent).toBe("Link");
+		expect(row?.hidden).toBe(true);
+		expect(el("case-link-menu").textContent).toBe("Add a link…");
+		el("case-link-menu").click();
 		expect(called).toEqual(["c_link_none"]);
+		// While it is typed, the row holds its field.
+		render(
+			caseState(c, (s) => {
+				s.linking = { caseId: c.id, text: "" };
+			}),
+			noActions,
+		);
+		expect(row?.hidden).toBe(false);
+		expect(shown("case-link-form")).toBe(true);
 	});
 
 	test("a link: an anchor to it in a new tab, its short text, and Edit", () => {
@@ -5894,11 +6186,12 @@ describe("a case's link (DEC-028)", () => {
 		expect(open().textContent).toBe("tickets.example.com/browse/ABC-123");
 		expect(open().title).toBe(TICKET);
 		expect(edit().textContent).toBe("Edit");
-		// Removed again: Add a link, no address left in the anchor.
+		expect(el("case-link").closest<HTMLElement>(".fact")?.hidden).toBe(false);
+		// Removed again: no row, no address left in the anchor.
 		render(caseState({ ...sampleCase("c_link_one") }), noActions);
 		expect(shown("case-link-open")).toBe(false);
 		expect(open().hasAttribute("href")).toBe(false);
-		expect(edit().textContent).toBe("Add a link");
+		expect(el("case-link").closest<HTMLElement>(".fact")?.hidden).toBe(true);
 	});
 
 	test("editing: the field with the stored link", () => {
@@ -5977,7 +6270,8 @@ describe.each([
 		field: "case-link-field",
 		save: "case-link-save",
 		cancel: "case-link-cancel",
-		edit: "case-link-edit",
+		// A case without a link has its way to the form in the menu.
+		edit: "case-link-menu",
 		saveAction: "saveLink",
 		cancelAction: "cancelLink",
 		typeAction: "typeLink",
@@ -6056,10 +6350,12 @@ describe("the top bar and Settings (DEC-023)", () => {
 		);
 		// In the top bar, before the AI pill.
 		expect(el("back").parentElement).toBe(el("bar"));
-		// Then the case's id to copy and its spoken word, then the AI pill.
+		// Then the case's id to copy and its spoken word, then the AI pill,
+		// and last the account with its menu.
 		// (Compared as booleans: a failed comparison of two elements prints the whole page.)
 		expect(el("back").nextElementSibling === el("copy-case-id")).toBe(true);
-		expect(el("bar").lastElementChild === el("ai-button")).toBe(true);
+		expect(el("ai-button").nextElementSibling === el("account")).toBe(true);
+		expect(el("bar").lastElementChild === el("account-pop")).toBe(true);
 		// The open case's id is there to copy, named with it; not on Home.
 		expect(el("copy-case-id").hidden).toBe(false);
 		expect(el("copy-case-id").title).toContain("c_");
@@ -6324,11 +6620,29 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 			caseState(c, (s) => {
 				s.tab = tab;
 				s.hiddenOn = new Set([tab.id]);
+				s.overlay = {
+					visible: false,
+					url: "",
+					title: "",
+					drafts: 0,
+					saving: false,
+					hiddenCase: c.id,
+				};
 			}),
 			noActions,
 		);
 		expect(line()).toBe("Marks are hidden on this tab.");
 		expect(el("load-case").hidden).toBe(false);
+		expect(el("load-case").textContent).toBe("Show marks");
+		// Taken off by the bar's ×, or the page loaded since: no pill (DEC-088).
+		render(
+			caseState(c, (s) => {
+				s.tab = tab;
+				s.hiddenOn = new Set([tab.id]);
+			}),
+			noActions,
+		);
+		expect(line()).toBe("Marks are not shown on this tab.");
 		expect(el("load-case").textContent).toBe("Show marks");
 		// A case without marks has nothing to show or hide: no button, also
 		// while the toolbar adds to it.
@@ -6361,10 +6675,13 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 		expect(el("load-case").textContent).toBe("Hide marks");
 	});
 
-	test("the facts: one quiet block of label and value, the counts under the title (DEC-061)", () => {
+	test("the facts: a label and its value; in the head only what the case has, where and when it was made at its end (DEC-061)", () => {
 		const c = withOneMark(sampleCase("c_meta"));
 		render(caseState(c), noActions);
-		const facts = [...el("case-facts").querySelectorAll(".fact")]
+		const facts = [
+			...el("case-facts").querySelectorAll(".fact"),
+			...el("case-about").querySelectorAll(".fact"),
+		]
 			.filter((f) => !(f as unknown as HTMLElement).hidden)
 			.map((f) => {
 				// The label as shown; one page is a fact, several a list (DEC-065).
@@ -6379,20 +6696,23 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 					f.querySelector("dd")?.textContent,
 				];
 			});
-		// A case of one page: its site beside its address (DEC-067).
-		expect(facts.map(([label]) => label)).toEqual([
-			"Page",
-			"Site",
-			"Link",
-			"Made at",
-		]);
+		// A case of one page: its address in the head; its site (DEC-067) and
+		// the size and time it was made at after the marks.
+		expect(facts.map(([label]) => label)).toEqual(["Page", "Site", "Made at"]);
 		expect(el("case-pages-section").hidden).toBe(true);
 		expect(facts[0]?.[1]).toContain("www.example.com/kk");
 		expect(facts[1]?.[1]).toBe("example.com");
-		expect(facts[3]?.[1]).toContain(
+		expect(facts[2]?.[1]).toContain(
 			`${c.page.viewport.width}×${c.page.viewport.height}, `,
 		);
-		expect(el("case-counts").textContent).toBe("1 mark: 1 open");
+		expect(el("case-about").closest("section")?.className).toBe("case-footer");
+		// The counts are the marks' own: their heading and its chips, once.
+		expect(window.document.getElementById("case-counts")).toBeNull();
+		// The title and the menu are the case's own bar, the first thing in
+		// the view, which stays in view (style.css).
+		expect(el("case-view").firstElementChild?.id).toBe("case-bar");
+		expect(el("case-bar").querySelector("h2")?.textContent).toBe(c.title);
+		expect(el("case-bar").contains(el("case-more"))).toBe(true);
 		// A size that matters offers Match size; a few pixels do not.
 		const sized = (w: number, hgt: number) =>
 			caseState(c, (s) => {
@@ -6551,19 +6871,11 @@ describe("a loaded mark", () => {
 			return css.slice(from, css.indexOf("}", from)).replace(/\s+/g, " ");
 		};
 		for (const [selector, tone, pin] of [
-			['[data-status="open"],\n[data-group="open"]', "--st-open", "--pin-open"],
+			['[data-status="open"]', "--st-open", "--pin-open"],
+			['[data-status="fixed"]', "--st-verify", "--pin-verify"],
+			['[data-status="verified"]', "--st-verified", "--pin-verified"],
 			[
-				'[data-status="fixed"],\n[data-group="toVerify"]',
-				"--st-verify",
-				"--pin-verify",
-			],
-			[
-				'[data-status="verified"],\n[data-group="verified"]',
-				"--st-verified",
-				"--pin-verified",
-			],
-			[
-				'[data-status="wontfix"],\n[data-status="cantreproduce"],\n[data-group="dismissed"]',
+				'[data-status="wontfix"],\n[data-status="cantreproduce"]',
 				"--st-dismissed",
 				"--pin-dismissed",
 			],
@@ -7210,7 +7522,7 @@ describe("what comes next on the open case (DEC-069)", () => {
 			`[data-step="${action}"]`,
 		) as unknown as HTMLButtonElement | null;
 
-	test("a named region under the counts, whose buttons are the panel's own actions", () => {
+	test("a named region, first under the title, whose buttons are the panel's own actions", () => {
 		const done: string[] = [];
 		const actions = actionsWith({
 			addMarks: (c) => void done.push(`add ${c.id}`),
@@ -7221,7 +7533,11 @@ describe("what comes next on the open case (DEC-069)", () => {
 		const empty = sampleCase();
 		render(caseState(empty), actions);
 		expect(el("next-step").getAttribute("aria-label")).toBe("Next step");
-		expect(el("case-counts").nextElementSibling?.id).toBe("next-step");
+		expect(
+			[...(el("next-step").parentElement?.children ?? [])].find(
+				(x) => !(x as unknown as HTMLElement).hidden,
+			)?.id,
+		).toBe("next-step");
 		step("add-marks")?.click();
 
 		const marked = withOneMark(sampleCase());
@@ -7324,6 +7640,71 @@ describe("what comes next on the open case (DEC-069)", () => {
 		state.cloud.atTeam = {};
 		render(state, noActions);
 		expect(el("next-step-note").textContent).toBe("");
+	});
+
+	test("an open mark of a case the server has: the copy for an AI app for that one mark, and what it did said at the mark", () => {
+		const done: string[] = [];
+		const base = withOneMark(sampleCase());
+		const one = base.marks[0] as Mark;
+		const c = {
+			...base,
+			marks: [
+				one,
+				{
+					...one,
+					id: "m2",
+					number: 2,
+					resolution: { kind: "fixed" as const, at: AT },
+				},
+			],
+		};
+		const copy = (id: string) =>
+			window.document.querySelector(
+				`li.mark[data-mark="${id}"] [data-mark-action="copy-ai"]`,
+			) as unknown as HTMLButtonElement | null;
+		const state = caseState(c, (s) => {
+			signedIn(s, { c_1: "synced" });
+			s.cloud.atTeam = { c_1: "t_1" };
+		});
+		const actions = actionsWith({
+			copyMarkForAiApp: (x, a) => void done.push(`${x.id} ${a.number}`),
+		});
+		render(state, actions);
+		// Named with its number, which tells it from the case's copy; after
+		// the status change, before the comment's edit. Not on a settled mark.
+		expect(copy("m1")?.textContent).toBe("Copy for your AI app");
+		expect(copy("m1")?.getAttribute("aria-label")).toBe(
+			"Copy mark 1 for your AI app",
+		);
+		expect(copy("m1")?.previousElementSibling?.textContent).toBe("Set status…");
+		expect(copy("m2")).toBeNull();
+		copy("m1")?.click();
+		expect(done).toEqual(["c_1 1"]);
+		const said = () =>
+			window.document.querySelector(
+				'li.mark[data-mark="m1"] [data-mark-copied]',
+			) as unknown as HTMLElement | null;
+		expect(said()?.getAttribute("role")).toBe("status");
+		expect(said()?.textContent).toBe("");
+		state.markCopied = {
+			caseId: "c_1",
+			markId: "m1",
+			ok: true,
+			text: "Instructions for mark 1 copied. Paste them into your AI app.",
+			at: 1,
+		};
+		render(state, actions);
+		expect(said()?.textContent).toBe(
+			"Instructions for mark 1 copied. Paste them into your AI app.",
+		);
+		expect(said()?.classList.contains("visually-hidden")).toBe(false);
+		expect(copy("m1")?.querySelector("svg")?.getAttribute("data-icon")).toBe(
+			"check",
+		);
+		// The server does not have the case (yet): nothing to copy for.
+		state.cloud.atTeam = {};
+		render(state, actions);
+		expect(copy("m1")).toBeNull();
 	});
 });
 
@@ -7623,7 +8004,7 @@ describe("the hand-back model in the panel (DEC-089)", () => {
 			actions,
 		);
 		expect(el("next-step-text").textContent).toBe(
-			"Every open mark is fixed: check them and verify. The change goes to the team with the next sync.",
+			"Every open mark is fixed: verify them. The change goes to the team with the next sync.",
 		);
 		expect(
 			(window.document.activeElement as unknown as HTMLElement | null)?.dataset[
@@ -7725,7 +8106,7 @@ describe("a mark that needs attention (DEC-087)", () => {
 	});
 
 	test("the status filter has it while a mark is flagged, and shows only those", () => {
-		const asked: (string | undefined)[] = [];
+		const asked: (MarkFilter | undefined)[] = [];
 		// A case of its own: the panel keeps a case's drawn parts.
 		const c = { ...flagged(), id: "c_flag_filter" };
 		render(
@@ -7733,16 +8114,16 @@ describe("a mark that needs attention (DEC-087)", () => {
 			actionsWith({ filterMarks: (_id, g) => void asked.push(g) }),
 		);
 		const chip = window.document.querySelector(
-			'#case-status .chip[data-group="attention"]',
+			'#case-status .chip[data-chip="attention"]',
 		) as unknown as HTMLButtonElement;
 		expect(chip.textContent?.trim().replace(/\s+/g, " ")).toBe(
 			"Needs attention 1",
 		);
 		chip.click();
-		expect(asked).toEqual(["attention"]);
+		expect(asked).toEqual([{ statuses: [], attention: true }]);
 		render(
 			onItsPage(c, (s) => {
-				s.markFilter = { caseId: c.id, group: "attention", upTo: 3 };
+				s.markFilter = { caseId: c.id, statuses: [], attention: true, upTo: 3 };
 			}),
 			noActions,
 		);
@@ -7754,7 +8135,7 @@ describe("a mark that needs attention (DEC-087)", () => {
 		// None flagged: no such chip.
 		render(onItsPage({ ...c, id: "c_none", marks: [mark(2)] }), noActions);
 		expect(
-			window.document.querySelector('.chip[data-group="attention"]'),
+			window.document.querySelector('.chip[data-chip="attention"]'),
 		).toBeNull();
 	});
 

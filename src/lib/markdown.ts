@@ -9,25 +9,26 @@ import {
 	appLabel,
 	type Case,
 	type CaseComment,
-	caseCounts,
 	casePages,
+	countsText,
 	cropImage,
 	type ElementDetails,
 	type FindingApp,
 	isSafeId,
 	isWebPage,
+	KIND_LABEL,
 	type Mark,
 	markAddress,
 	markStatus,
 	marksByPage,
 	pageKey,
-	RESOLUTION_LABEL,
 	type Resolution,
 	type ShapeKind,
 	type Shot,
 	STATUS_LABEL,
 	shotAddress,
 	shotImage,
+	statusCounts,
 	type UserRef,
 } from "./case.ts";
 import { lookSummary, summarize } from "./element.ts";
@@ -143,9 +144,9 @@ function threadComment(c: Case, k: CaseComment): string {
 const fromFile = (imported: boolean | undefined) =>
 	imported ? " (as the file says)" : "";
 
-/** What a reopen ended: "Fixed (its note)". */
+/** What a reopen ended: "Fixed (its note)", "Verified". */
 function was(r: Resolution): string {
-	const label = `${RESOLUTION_LABEL[r.kind]}${r.verified ? " and verified" : ""}`;
+	const label = r.verified ? STATUS_LABEL.verified : KIND_LABEL[r.kind];
 	return r.note ? `${label} (${inline(r.note)})` : label;
 }
 
@@ -186,16 +187,9 @@ function status(a: Mark): string[] {
 	return lines;
 }
 
-/** `2 open, 1 fixed (to verify), 1 verified, 1 dismissed`; the groups with marks. */
+/** `2 open, 1 fixed, 1 verified, 1 won't fix`: the statuses with marks. */
 function countsLine(c: Case): string {
-	const n = caseCounts(c);
-	const parts = [
-		n.open ? `${n.open} open` : "",
-		n.toVerify ? `${n.toVerify} fixed (to verify)` : "",
-		n.verified ? `${n.verified} verified` : "",
-		n.dismissed ? `${n.dismissed} dismissed` : "",
-	].filter(Boolean);
-	return `- Marks: ${parts.length > 0 ? parts.join(", ") : "none"}`;
+	return `- Marks: ${countsText(statusCounts(c), ", ") || "none"}`;
 }
 
 /**

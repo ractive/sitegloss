@@ -38,7 +38,7 @@ export function markChange(
 					value: withComment(current, id, request.text, now),
 				}),
 			};
-		case "mark:resolve":
+		case "mark:status":
 			return {
 				change: (current, id) => ({
 					value: withChoice(current, id, request.kind, request.note, now),

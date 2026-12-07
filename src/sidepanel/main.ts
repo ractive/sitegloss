@@ -105,6 +105,8 @@ import {
 	saveFile,
 } from "./download.ts";
 import {
+	adoptFrom,
+	closeTargets,
 	type Drawn,
 	followStep,
 	movedOn,
@@ -114,6 +116,7 @@ import {
 import { isUntouched, mayHold, newCase, type TabAnswer } from "./fresh.ts";
 import { CaseHints } from "./hints.ts";
 import { flagRefusal, markChange } from "./mark-change.ts";
+import { isFilterOn, isOnlyFixed, ONLY_FIXED } from "./mark-filter.ts";
 import {
 	linkStep,
 	markTargets,
@@ -126,6 +129,7 @@ import {
 import {
 	answerOf,
 	type Copied,
+	copyMark,
 	copyStep,
 	firstToVerify,
 	movedText,
@@ -444,7 +448,7 @@ async function showPending(): Promise<void> {
 	const n = shown.number;
 	p.say?.(
 		shown.status === "lost"
-			? `Mark ${n} was not found on this page.`
+			? `Mark ${n} was not found on this page. It is drawn where it was when it was marked.`
 			: `Showing mark ${n}.`,
 	);
 }
@@ -988,10 +992,18 @@ async function adoptLoaded(
 	tabId: number,
 	overlay: OverlayState | undefined,
 ): Promise<void> {
-	const caseId = overlay?.loadedCase;
-	if (caseId === undefined || (overlay?.visible && overlay.target)) return;
+	// Its marks hidden (the pill) count too: the case opens with them kept
+	// hidden on that tab, so its "← All cases" takes the pill off (DEC-088).
+	const from = adoptFrom(overlay);
+	if (from === undefined) return;
+	const { caseId } = from;
 	const c = await store.getCase(caseId);
 	if (c === undefined || state.view.kind !== "home") return;
+	if (from.hidden) {
+		openCase(caseId);
+		update(() => hiddenOn.add(tabId));
+		return;
+	}
 	// The panel's own marks from now on: they follow the case (DEC-022).
 	drawn = { tabId, caseId };
 	openCase(caseId);
@@ -1030,7 +1042,7 @@ function endEmptyStatus(s: PanelState): void {
 	const f = s.markFilter;
 	const c = s.current;
 	if (f === undefined || c === undefined || f.caseId !== c.id) return;
-	if (!statusLeft(c, s.markPage, s.tab?.url, f.group)) s.markFilter = undefined;
+	if (!statusLeft(c, s.markPage, s.tab?.url, f)) s.markFilter = undefined;
 }
 
 function releaseImages(s: PanelState): void {
@@ -1110,13 +1122,13 @@ function startVerifying(c: Case, focus: boolean): void {
 	const first = firstToVerify(now, (a) => verifiesHere(now, a, state.tab?.url));
 	if (first === undefined) {
 		// Verified meanwhile (by the team, an AI app): say so, filter nothing.
-		if (state.markFilter?.group === "toVerify")
+		if (state.markFilter !== undefined && isOnlyFixed(state.markFilter))
 			actions.filterMarks(c.id, undefined);
-		caseHintWriter()("No mark waits to be checked any more.");
+		caseHintWriter()("No mark waits to be verified any more.");
 		return;
 	}
 	// As a status chip and a picked pin: those marks, on every page, the first open.
-	actions.filterMarks(c.id, "toVerify");
+	actions.filterMarks(c.id, ONLY_FIXED);
 	actions.filterPage(c.id, undefined);
 	update(
 		(s) =>
@@ -1354,11 +1366,14 @@ function closeCase(): void {
 	imagesWork.cancel();
 	caseHints.cancel();
 	stopLoads();
+	// The pills of tabs it was hidden on go too: closing the case takes it
+	// off for good (DEC-061), not only where it was drawn (DEC-088).
+	const off = closeTargets(caseId, drawn, hiddenOn);
 	hiddenOn.clear();
 	pendingLoad = undefined;
 	pendingShow = undefined;
 	toolbarOn.clear();
-	if (drawn !== undefined) takeOff(drawn);
+	for (const d of off) takeOff(d);
 	update((s) => {
 		s.view = { kind: "home" };
 		s.current = undefined;
@@ -1458,6 +1473,32 @@ async function copyFromStep(c: Case, what: Copied["what"]): Promise<void> {
 	update((s) => (s.copied = { caseId: c.id, ...done, at }));
 	setTimeout(() => {
 		if (state.copied?.at === at) update((s) => (s.copied = undefined));
+	}, COPIED_MS);
+}
+
+/**
+ * A mark's "Copy for your AI app": the instructions for that one mark on the
+ * clipboard; what it did is said at the mark for `COPIED_MS`.
+ */
+async function copyMarkFor(c: Case, a: Mark): Promise<void> {
+	const done = await copyMark(c, whereIs(state.cloud, c), a, (text) =>
+		navigator.clipboard.writeText(text),
+	);
+	const at = Date.now();
+	update(
+		(s) =>
+			(s.markCopied = {
+				caseId: c.id,
+				markId: a.id,
+				at,
+				...(done ?? {
+					ok: false,
+					text: "Nothing was copied: as far as this browser knows now, the team does not have this case.",
+				}),
+			}),
+	);
+	setTimeout(() => {
+		if (state.markCopied?.at === at) update((s) => (s.markCopied = undefined));
 	}, COPIED_MS);
 }
 
@@ -2356,6 +2397,7 @@ const actions: Actions = {
 
 	copyCaseLink: (c) => void copyFromStep(c, "copy-link"),
 	copyForAiApp: (c) => void copyFromStep(c, "copy-ai"),
+	copyMarkForAiApp: (c, a) => void copyMarkFor(c, a),
 
 	startVerifying: (c) => startVerifying(c, false),
 
@@ -2461,7 +2503,7 @@ const actions: Actions = {
 				text:
 					mode === "comment"
 						? a.comment
-						: mode === "resolve"
+						: mode === "status"
 							? (a.resolution?.note ?? "")
 							: mode === "attention"
 								? (a.attention?.note ?? "")
@@ -2480,7 +2522,7 @@ const actions: Actions = {
 		update((s) => (s.markEdit = undefined));
 	},
 
-	resolveMark(c, a, kind, note) {
+	setMarkStatus(c, a, kind, note) {
 		const now = new Date().toISOString();
 		void changeMark(c, a, (current, id) => ({
 			value: withChoice(current, id, kind, note, now),
@@ -2525,14 +2567,21 @@ const actions: Actions = {
 		}));
 	},
 
-	filterMarks(caseId, group) {
+	filterMarks(caseId, filter) {
 		update((s) => {
 			const highest = Math.max(
 				0,
 				...(s.current?.marks.map((a) => a.number) ?? []),
 			);
 			s.markFilter =
-				group === undefined ? undefined : { caseId, group, upTo: highest };
+				filter === undefined || !isFilterOn(filter)
+					? undefined
+					: {
+							caseId,
+							statuses: filter.statuses,
+							attention: filter.attention,
+							upTo: highest,
+						};
 		});
 	},
 
@@ -2542,6 +2591,11 @@ const actions: Actions = {
 				choice === undefined || s.current?.id !== caseId
 					? undefined
 					: { caseId, choice, upTo: highestMark(s.current) };
+			// Another page: the mark kept after its change goes (the web app's rule).
+			if (s.markFilter?.kept !== undefined) {
+				const { kept: _k, ...rest } = s.markFilter;
+				s.markFilter = rest;
+			}
 			endEmptyStatus(s);
 		});
 	},
@@ -2962,7 +3016,7 @@ function caseChanged(caseId: string): void {
 		.then((c) =>
 			c === undefined
 				? clearDeleted(caseId, title)
-				: // A mark settled or deleted elsewhere (an AI app, another window).
+				: // A mark whose status was set, or deleted, elsewhere (an AI app, another window).
 					redrawLoaded(c),
 		)
 		.finally(() => lastTitles.delete(caseId));
@@ -3283,6 +3337,10 @@ async function changeMark(
 			if (!keepEdit && s.markEdit?.markId === markId) s.markEdit = undefined;
 			if (s.markDeleteArmed?.markId === markId) s.markDeleteArmed = undefined;
 			if (s.current?.id === caseId) s.current = saved;
+			// Changed under a filter: it stays in the list while the filter
+			// holds, even if the change took it out (the web app's rule).
+			if (s.markFilter?.caseId === caseId)
+				s.markFilter = { ...s.markFilter, kept: markId };
 		});
 		announce(caseId);
 		await refreshCase();
@@ -3502,11 +3560,33 @@ async function drawnFor(
 	return undefined;
 }
 
+/** What the panel keeps of a case taken off a tab by its bar's × (DEC-088). */
+function takenOff(tabId: number, caseId: string): void {
+	const here = { tabId, caseId };
+	if (sameDrawn(drawn, here)) drawn = undefined;
+	if (sameDrawn(loadTarget, here)) stopLoads();
+	if (sameDrawn(pendingLoad, here)) pendingLoad = undefined;
+	update((s) => {
+		if (s.view.kind === "case" && s.view.id === caseId) hiddenOn.add(tabId);
+		if (s.loaded?.tabId === tabId && s.loaded.caseId === caseId)
+			s.loaded = undefined;
+	});
+}
+
 /** News from the pages and the worker: nothing is answered. */
 function hear(news: Broadcast, sender: chrome.runtime.MessageSender): false {
 	// Only the worker says so; the answer comes from it too.
 	if (news?.type === "panel:images") {
 		if (fromBackground(sender)) takeImages(state.tab?.id);
+		return false;
+	}
+	// The page's × took the case off its tab (DEC-088): the panel's marks are
+	// no longer there, and it does not draw them there again by itself, as
+	// after a Hide, until Show marks.
+	if (news?.type === "case:taken-off") {
+		const from = sender.tab?.id;
+		if (from === undefined) return false;
+		takenOff(from, news.caseId);
 		return false;
 	}
 	if (news?.type === "overlay:changed") {

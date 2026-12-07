@@ -231,9 +231,16 @@ svg.marks, svg.strokes { position: fixed; inset: 0; width: 100%; height: 100%; o
 }
 .reviewbar .grip:focus-visible { outline: 2px solid ${L.barText}; outline-offset: 1px; }
 /* Hidden marks: the logo alone, which brings them back, where the bar was. */
-.reviewbar.pill { padding: 4px; gap: 0; }
+.reviewbar.pill { padding: 4px; gap: 2px; }
 .reviewbar.pill button.show-marks { padding: 3px 4px; border-color: transparent; }
 .reviewbar.pill .ring { margin: 0 4px; }
+/* The × (DEC-088): second to the logo and the bar's buttons, quiet until pointed at. */
+.reviewbar button.close {
+	min-width: 28px; padding: 3px 0; justify-content: center;
+	border-color: transparent; color: ${L.barMuted}; font: 400 18px/1 system-ui, sans-serif;
+}
+.reviewbar.pill button.close { min-width: 24px; min-height: 24px; font-size: 16px; }
+.reviewbar button.close:hover, .reviewbar button.close:focus-visible { color: ${L.barText}; border-color: ${L.barText}; }
 /* The count says what the bar is for: a long title gives way. */
 .reviewbar .text { display: flex; gap: 8px; min-width: 0; }
 .reviewbar .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ${L.barMuted}; }
@@ -269,6 +276,7 @@ svg.marks, svg.strokes { position: fixed; inset: 0; width: 100%; height: 100%; o
 	}
 	.toolbar button:disabled { border-color: GrayText; color: GrayText; opacity: 1; }
 	.toolbar button:focus-visible, .reviewbar button:focus-visible { outline-color: Highlight; }
+	.reviewbar button.close { border-color: CanvasText; color: CanvasText; }
 	.popover textarea, .popover input.note { border: 1px solid CanvasText; }
 	.ring { stroke: CanvasText; }
 }
@@ -305,8 +313,11 @@ const ICONS = {
 	],
 	arrow: ["M3 13L13 3", "M6.5 3H13v6.5"],
 	pen: ["M2 11c2-5 3.5-7 5-6s-1.5 6 .5 6.5S11 8 12 8s1 2 2 2"],
+	// The Point tool (the stored kind `note`): a map pin, a mark on one spot of
+	// the page (DEC-091); the speech bubble is a comment's.
 	note: [
-		"M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1V10a1 1 0 0 1-1 1H7l-3 2.5V11h-.5a1 1 0 0 1-1-1z",
+		"M8 14.5S3.5 10.3 3.5 6.5a4.5 4.5 0 0 1 9 0c0 3.8-4.5 8-4.5 8z",
+		"M8 4.75a1.75 1.75 0 1 1 0 3.5 1.75 1.75 0 1 1 0-3.5z",
 	],
 	// A marker's tip over a line of text (DEC-066).
 	highlight: ["M9.5 2.5l3 3L7 11H4V8z", "M2.5 13.5h11"],
@@ -387,6 +398,11 @@ export interface ReviewItem {
 	rect: Rect | null;
 	/** The shown candidate is a confident, unambiguous match. */
 	found: boolean;
+	/**
+	 * Its element was not found: drawn where it was when it was marked, dashed,
+	 * its pin hollow as the panel's number for a mark not found (DEC-086).
+	 */
+	lost?: boolean;
 	focused: boolean;
 	/** Its status: a verified or dismissed mark is drawn faded, so the others stand out. */
 	status: MarkStatus;
@@ -426,6 +442,20 @@ export function reviewStroke(
 			? {}
 			: { "stroke-dasharray": "8 5", "stroke-linecap": "butt" }),
 	};
+}
+
+/**
+ * Whether a press here may move the bar (DEC-061): its body, its handle and
+ * the pill's logo; its other buttons are only pressed, the × on the pill too
+ * (DEC-088).
+ */
+export function startsDrag(target: Element | null): boolean {
+	const button = target?.closest("button");
+	return (
+		!button ||
+		button.classList.contains("grip") ||
+		button.classList.contains("show-marks")
+	);
 }
 
 /** What the page must not see: a click on the overlay is no click outside its menu. */
@@ -736,16 +766,7 @@ export class Overlay {
 		bar.addEventListener("pointerdown", (e) => {
 			// One pointer at a time: a second finger is no second drag.
 			if (e.button !== 0 || !e.isPrimary) return;
-			const target = e.target as Element | null;
-			const button = target?.closest("button");
-			// The bar's buttons are pressed, not dragged; the pill and the
-			// handle are both.
-			if (
-				button &&
-				!bar.classList.contains("pill") &&
-				!button.classList.contains("grip")
-			)
-				return;
+			if (!startsDrag(e.target as Element | null)) return;
 			// A press whose release was lost is over now.
 			stop();
 			drag = {
@@ -1154,6 +1175,7 @@ export class Overlay {
 				"data-review": item.number,
 				"data-status": item.status,
 				...(settled ? { "data-resolved": "" } : {}),
+				...(item.lost ? { "data-lost": "" } : {}),
 			});
 			if (item.focused && item.rect !== null) {
 				const box = {
@@ -1206,7 +1228,7 @@ export class Overlay {
 				inkGroups.push(inkGroup);
 			}
 			if (item.shape.kind !== "unknown")
-				group.append(this.#badge(item, colour, item.pin));
+				group.append(this.#badge(item, colour, item.pin, item.lost));
 			if (item.clip !== undefined)
 				group.replaceChildren(this.#clipped(item.clip, [...group.childNodes]));
 			return group;
@@ -1310,23 +1332,50 @@ export class Overlay {
 		mark: RenderedMark,
 		colour: string = MARK_COLOUR,
 		at: Point = pinPosition(mark),
+		hollow = false,
 	): SVGElement {
 		const doc = this.doc;
-		const g = svg(doc, "g", { "data-number": mark.number });
+		const g = svg(doc, "g", {
+			"data-number": mark.number,
+			...(hollow ? { "data-hollow": "" } : {}),
+		});
+		const r = badgeRadius(mark.shape);
 		g.append(
-			svg(doc, "circle", {
-				cx: at.x,
-				cy: at.y,
-				r: badgeRadius(mark.shape),
-				fill: colour,
-				stroke: L.casing,
-				"stroke-width": 2,
-			}),
+			...(hollow
+				? // Not found: a ring in its colour on paper, the panel's look (DEC-086).
+					[
+						svg(doc, "circle", {
+							cx: at.x,
+							cy: at.y,
+							r,
+							fill: L.casing,
+							stroke: L.casing,
+							"stroke-width": 2,
+						}),
+						svg(doc, "circle", {
+							cx: at.x,
+							cy: at.y,
+							r: r - 1.5,
+							fill: "none",
+							stroke: colour,
+							"stroke-width": 2.5,
+						}),
+					]
+				: [
+						svg(doc, "circle", {
+							cx: at.x,
+							cy: at.y,
+							r,
+							fill: colour,
+							stroke: L.casing,
+							"stroke-width": 2,
+						}),
+					]),
 		);
 		const text = svg(doc, "text", {
 			x: at.x,
 			y: at.y,
-			fill: "#fff",
+			fill: hollow ? colour : "#fff",
 			"font-size": pinFontSize(mark.number),
 			"font-weight": 700,
 			"font-family": "system-ui, sans-serif",

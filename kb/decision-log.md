@@ -408,7 +408,7 @@ pairing view gives way to it.
   allow do not apply: every change asks each time (DEC-008). (Replaced by DEC-018: Allow
   and Always allow, closing it is Don't allow.)
 
-## DEC-018: Always allow, per tool or for all, until the AI app is disconnected (owner; the switch's place amended by DEC-036)
+## DEC-018: Always allow, per tool or for all, until the AI app is disconnected (owner; the switch's place amended by DEC-036, and again by DEC-084)
 
 The owner, 2026-11-10: bring "Always allow" back, per tool and also as "allow
 everything" for an AI app, lasting until that app is disconnected. This replaces
@@ -1341,7 +1341,7 @@ Chrome's (DEC-032) and Edge's (DEC-033).
   (see `operations/firefox-add-ons.md`).
 - No third-party code in the job: the API is called with `curl`, as for Chrome and Edge.
 
-## DEC-036: "Allow all changes" is also under the top bar (owner)
+## DEC-036: "Allow all changes" is also under the top bar (owner; the row taken out again by DEC-084)
 
 The owner, 2026-11-17, testing the Firefox build with an AI app: the switch "Allow all
 changes" was only in the AI app card, behind the pill "AI on · 1 app", and nothing on
@@ -5395,6 +5395,80 @@ from the list" on the first row's "1040".
   was found instead.", with `textFound` in a sentence, `textNow` and `textAt`.
 - **Not done**: a search of the whole page, and a fuzzy match of reworded text without both sides.
 
+## DEC-084: The open case's head: the marks start right under the title; the account in the top bar; a mark's copy for an AI app (draft; accepted by the owner, 7 December 2026)
+
+Accepted: the owner tried this draft in a build and took it as it is on 7 December 2026.
+
+2026-11-26. On `panel-case-header`, a draft for the owner to look at on their own machine; not
+settled. The owner, with a case of 46 marks open: "This is a lot of things before the actual marks
+start." The marks' heading stood about 815 px down a 950 px panel (420 px wide, one AI app
+connected); in the draft it stands at about 370 px with a tab of another size (the Match size
+line), 295 px without. Nothing the head could do is gone; what moved, and why:
+
+- **The title is the case's own bar** (`#case-bar`), sticky under the top bar, with the "…" menu:
+  "You already have the sticky header for Marks. Why not having it also for the title here and for
+  the comments down below?" One line (16 px; a long title is cut, whole in its tooltip), so the bars
+  under it know its height (`--case-bar`): "Marks" and "Comments" stick under it in turn. While the
+  title is renamed the bar does not stick: the form is as high as it needs.
+- **The counts line is gone** ("46 marks: 3 open, 42 verified, 1 dismissed"): the marks' heading
+  and its chips say the same numbers a few lines below. This replaces DEC-061's "the counts under
+  the title".
+- **No "Current page" block** (DEC-067 had it): "The current page could be just highlighted in the
+  list below." The row of the page in front has a tint beside its bar. The heading "Site" is out of
+  sight (kept for readers); a site's own heading says what it is, "sitegloss.dev 3 pages".
+- **A site's list is closed at first while the tab shows one of the case's pages**, and its heading
+  names that page ("This tab: Help"); it is open at first, as before (`openAtFirst`), while the tab
+  shows none of them, when the list is the way to one. A choice by hand holds as before. This
+  changes DEC-067's "the only one always open": with three pages the list alone was 150 px above
+  the marks.
+- **The facts in the head hold only what the case has**: the page of a case of one page; the link
+  once there is one ("Add a link…" was in the menu already, and is the only place for it now); "On
+  this device only" with Share beside a team. "Made at" and the site of a one-page case are at the
+  case's end, beside Close case: "Made at 1308×998 … Below is the same info about the screen size."
+  The size shows above the marks only while the tab's differs (as before), in one line with Match
+  size ("This tab: 1284×953. Marks made at 1308×998.").
+- **"Synced with «team»" is not said in the case any more**: "Can we also have a person icon like
+  on the webpage on the top right where you can log in and out?" The top bar has the account on
+  every view (`account-menu.ts`): who is signed in and the address, the team (several: a choice of
+  one, as Home's select), what the sync is at (Home's line), Sync now where it helps, the account's
+  page in the web app, Sign out; signed out, what signing in sends where (the same sentence as on
+  Home, before the click) and Sign in. A dot on the button: green while signed in and syncing,
+  amber where something waits (the sign-in ran out, no team chosen, offline, a problem). Home's
+  Team section stays whole: the server to sign in to and what the server refused are only there.
+- **The summary is one line while the case has none** ("+ Summary for the developer"), which opens
+  the field; a case with a summary, or one being typed, shows the field as before, and an opened
+  field stays for as long as the case is open (DEC-060).
+- **A mark's "Copy for your AI app"**: "Also add a button to copy AI instruction for one mark like
+  on the web app." `markInstructions` is the web app's text for one mark, copied beside
+  `caseInstructions` with the lines they share (`src/lib/agent-instructions.ts`, kept in step by
+  hand, DEC-080's rules: the mark's number and the case's id and address, nothing the mark holds).
+  On an open mark, where the web app has it as a button, and only where the case's copy is offered
+  (the server has the case). What it did is said at the mark, in the web app's words.
+
+- **The logo is the panel's title**: "Use the logo as the title on the top of the extension." The
+  strip above the panel is the browser's (its text is the manifest's name; an extension cannot
+  style it), so the logo stands at the left end of the panel's own top bar: the lockup, tile and
+  wordmark as in the web app's header, where the bar has no way back (Home), and the tile alone
+  before "All cases" or "Back", which need the room. Under 385 px with a way back the tile gives
+  way, so the AI pill keeps its words. The files are `assets/brand/`'s (`lockup`, `icon`, and their
+  `-light` ones with the white tile for the dark scheme, chosen by the same media query as in the
+  web app), bundled beside the panel's page. Decoration: the bar's heading names the panel.
+
+- **"Allow all changes" has no row under the top bar any more** (the owner, asked whether to keep
+  DEC-036's row: "Hide it"). It was the first thing above every case and above Home. The switch is
+  where the AI app is managed, in its card behind the pill, with the sentence on what it means
+  while it is on, as before. The row was also the sign, on the view the person is on, that changes
+  run without asking; that sign is now the pill: while an app's switch is on it reads "AI · all
+  allowed" in place of "AI on · 1 app" (16 characters: it fits a 345 px panel beside "All cases"),
+  with the amber edge of the logo's pen, and its tooltip and its name for a reader say "Allow all
+  changes is on: every change it asks for runs without asking you, deleting a case too." With
+  several apps the label is the same when any of them has it, and the sentence says how many. A
+  problem with the connection still takes the pill (red), as before. Without the row the marks'
+  heading stands at about 255 px, 330 px with the Match size line.
+
+Not done, for the owner to say: a settled mark has no copy (the web app has it in the mark's "…"
+there); Home's Team section is as it was.
+
 ## DEC-085: `get_mark` reads up to ten marks in one call, as the server's (owner, 27 November 2026)
 
 2026-11-27. The server's `get_mark` took `marks` (sitegloss.dev DEC-056, its pull request 85);
@@ -5430,6 +5504,45 @@ with their pictures in one call through either connection.
   repeat, `marks: [n]` equal to `mark: n`, the stop at a whole mark with the call for the rest,
   the refusals, a crop that cannot be scaled among several. Not tested: a crop left out because the crops before it filled the message, and
   the two at a time.
+
+## DEC-086: A mark not found on its page has Show: where it was, drawn only while shown (owner's report, 5 December 2026; accepted by the owner, 7 December 2026)
+
+Accepted: the owner tried this draft in a build and took it as it is on 7 December 2026.
+
+2026-12-05. The owner, with a screenshot of a case's marks in the side panel: "Here at mark 17,
+I can't 'Show it'. There's no button." Mark 17 was to verify and "Not found on this page"; every
+other row had Show. A row offered Show only for a mark with a candidate or with no element
+(`canShow`), and the page drew nothing for a mark whose element was not found. That broke the
+owner's rule of 22 November (at `showElsewhere`): every mark has Show.
+
+- **What Show does.** A mark of the page in front whose element was not found (`lost`, no
+  candidate; also where the search was cut short) has Show, as one drawn on no element does: the
+  page scrolls to where the mark was when it was marked (its stored shape and its screenshot's
+  scroll, `#scrollTo`) and draws it there (`#whereItWas`; a highlight's lines where they were).
+  It is drawn so nobody takes it for a found mark: dashed, in its status's colour (DEC-024), its
+  pin hollow, a ring in that colour on white with the number in it, as the panel draws the number
+  of a mark not found. Its pin, clicked, opens its comment as any loaded mark's does.
+- **Drawn only while shown.** Not when the case is drawn: only while it is the mark shown (its
+  Show, its pin, the next mark a Verify opens), and gone when another mark is shown. A page with
+  many marks not found (another build, a page that changed) would otherwise be strewn with marks
+  at old places that point at nothing. A mark drawn on no element stays drawn as before: there,
+  where it was is what it marks.
+- **The words.** The button: "Show where mark N was on the page", its tooltip "Mark N was not
+  found on this page. Show scrolls to where it was when it was marked." The open row keeps "Not
+  found on this page" (or "… in the part of the page searched") and adds "Show scrolls to where
+  it was when it was marked and draws it there, dashed." Shown after the panel drew the case:
+  "Mark N was not found on this page. It is drawn where it was when it was marked."
+- **Unchanged.** A mark not found of another page keeps its Show that opens its page
+  (`showElsewhere`, DEC-057); a mark of a kind this version does not know, without an element
+  found, has no Show (DEC-066); Verify as before. Found later (a late look, a route's content
+  that came after its address), the mark goes onto its element: the drawing is made from the
+  match each time, so nothing is left where it was. The AI tool `highlight` answers as before
+  (status `lost`, no candidates); on the page in front it now scrolls and draws as Show does,
+  and its description says so.
+- Tests: `test/view.test.ts` (the button, its words, the sentence), `test/review.test.ts` (not
+  drawn until shown, scrolled to and drawn where it was, gone when another mark is shown, on its
+  element once found), `test/overlay.test.ts` (dashed, the hollow pin), one step in
+  `test/e2e/extension.test.ts` (v2's footer mark).
 
 ## DEC-087: A mark's "needs attention" flag, as the server's (draft, 5 December 2026)
 
@@ -5550,6 +5663,55 @@ to an AI app.
   (`KEYS.queue`) goes without it, and a re-flag that reaches the server between the check's
   read and the clear's request is still lost; the window is one request.
 
+## DEC-088: The bar's ×: a case off a page for good, from the page; closing the case takes its pills too (owner's report, 6 December 2026; accepted by the owner, 7 December 2026)
+
+Accepted: the owner tried this draft in a build and took it as it is on 7 December 2026.
+
+2026-12-06. The owner, with a picture of the pill (the bar's hidden form, the logo alone): "There
+is no way to get rid of the Sitegloss hover buttons anymore."
+
+- **"Anymore".** Up to 0.3.1 the bar's "Hide" took the case off the page (`clear`): marks and
+  bar went. Since DEC-061 (22 November, in 0.4.0) Hide leaves the pill, and only the panel takes
+  a case off a page: "← All cases" on the tab it drew on and the tab in front. Nothing on
+  `main` since 0.4.0, nor the panel draft (`mcp-pointer`), removed a further way.
+- **Where a person got stuck**, measured in the e2e harness (Chromium, the panel in a tab):
+  1. *The side panel closed* with the case drawn or hidden: bar or pill stay (DEC-022 and
+     DEC-023: closing the panel leaves them). Opened again, the panel took over the case of a
+     full bar, but not of a pill: it stayed on the list, and the pill stayed.
+  2. *A pill on another tab*: Hide on tab A, the case followed to tab B, "← All cases" with B
+     in front: B's bar went, A's pill stayed.
+  3. *A reload or a navigation* takes bar and pill off. Nothing on the page or in the worker
+     draws a case again by itself; only the panel, while the case is open and the tab in front
+     is not one it was hidden on (DEC-022).
+  4. *A browser restart*: pages load again: nothing comes back. *An extension reload*: the old
+     script's bar stays on the page until it loads again or Sitegloss runs there again (not
+     measured; the script's own buttons keep working, its messages fail).
+  5. *Firefox*: the same code paths; its sidebar is unloaded when closed as Chrome's side panel
+     is (not measured in Firefox).
+- **The ×**, at the end of the full bar and after the pill's logo: "Take “<case>” off this page",
+  its tooltip "Take the case's marks and this bar off this page. Open the case in the Sitegloss
+  side panel to show them again." (Firefox: "sidebar"). It does what the panel's `case:clear`
+  does on this tab, and tells the panel (`case:taken-off`), which forgets its draw there (its
+  marks, the searches again) and, with the case open, keeps it off that tab as after a Hide
+  ("Marks are not shown on this tab.", Show marks), so a reload does not bring it back. As Hide,
+  it ends an adding to the case, and a comment typed into a mark's popover is stored first, as a
+  click beside it stores it (Hide dropped it before: now it stores it too). The pill's logo stays
+  its one main action; the × is smaller and quieter, only pressed, never a drag
+  (`startsDrag`), with the bar's focus ring and its own edge in forced colours.
+- **The paths fixed.** "← All cases" takes the case off every tab it was hidden on too
+  (`closeTargets`): closing the case takes it off for good (DEC-061). A panel that starts on a
+  tab showing a case's pill opens that case, its marks kept hidden there (`adoptFrom`), as it
+  did for drawn marks (DEC-023). The panel's line for a tab it keeps the case off says "Marks
+  are hidden on this tab." only while the page shows the pill.
+- **Left as it is, for the owner.** Closing the side panel leaves bar and pill (DEC-022,
+  DEC-023); with the × on the page that is no longer a trap, and taking them off with the panel
+  would hide work in progress whenever the panel closes. Marks an AI app or another window's
+  panel drew on tabs other than the one in front stay after "← All cases", as DEC-023 says.
+- Tests: `test/review.test.ts` (the × on bar and pill, its words, the clear, the panel told, the
+  typed comment kept), `test/overlay.test.ts` (`startsDrag`), `test/follow.test.ts`
+  (`closeTargets`, `adoptFrom`), `test/view.test.ts` (the two lines), one step in
+  `test/e2e/panel.test.ts` (a real press on the pill's ×).
+
 ## DEC-089: "Assigned to me", and the hand-back as a question with a button, as the server's (owner, 6 December 2026)
 
 2026-12-06. sitegloss.dev changed how a case is handed over (its DEC-059, pull request 96):
@@ -5668,3 +5830,87 @@ stays exactly as it was (DEC-071) where it has not.
   worker started just after a sync looks again only up to five minutes later, and a
   failed read is not asked again for ten minutes), the panel shows the old model: "My
   cases" and the sentences of DEC-071, no question. Nothing of the case is harmed.
+
+## DEC-090: A mark's status is one of five, said by its name everywhere, as the server's (owner, 7 December 2026)
+
+2026-12-07. sitegloss.dev now shows a mark's status as a flat list of five, with no groups
+and no second layer of words: Open, Fixed, Verified, Won't fix, Can't reproduce (its
+DEC-060). The extension says the same words wherever a person or an AI app reads it.
+
+- **Words.** A status is named by its label (`STATUS_LABEL`; "Fixed", no longer "Fixed, to
+  verify") and in counts and sentences in lower case: "2 open · 1 fixed · 3 verified · 1
+  won't fix". The action on a mark is **Set status…** (the open mark's strong button, and a
+  quiet one on every other mark in place of Change…), its form headed "Set the status of mark
+  N" with the field "Status" and the four choices with what each means, in the web app's
+  words; Open is set only by Reopen…. A fixed mark has Verify and Reopen…. The history says
+  "Set to fixed by Dana · 13 Nov, 11:00", "Verified by …", "Reopened by …". Not said any
+  more: resolve, resolved, resolution, dismissed, unsettled, "settled" of a mark, "To verify"
+  as a status, check for verify. "To verify" stays a case's state and what a person does
+  next; "settled" is a case's state only ("The case is settled: close it.").
+- **The filter** above the list is the web app's: All, a chip per status with its count,
+  and Needs attention while a mark is flagged (DEC-087). Several chips at once show the marks
+  of any of them, Needs attention narrows to the flagged ones; none pressed, or all five,
+  is All. A chip that counts no mark is left out unless pressed. The line over the list says
+  what it shows: "Showing 2: fixed or won't fix", "Showing 1 that needs attention: open, on
+  Cart", and keeps the mark changed last in the panel although its change took it out of the
+  filter, "Showing 2: 1 fixed, and mark 3, just changed", until a filter changes (the web
+  app's rule; `markFilter.kept`). As before here, a filter ends once none of its marks is
+  left or a mark is added. The rules are `src/sidepanel/mark-filter.ts`.
+- **Counts.** The panel, the case file and the tools count a case's marks from its marks,
+  which carry the status under every server version (a resolution's kind and whether it is
+  verified, DEC-023). The server's `CaseCounts` (`toVerify`, `closed`, and now `fixed`,
+  `wontfix`, `cantreproduce`) is not read anywhere in the extension: the sync reads cases
+  and marks, not the case list with counts. So no count needs a fallback for a server that
+  sends only `toVerify` and `closed`; should one ever be shown from the wire, `toVerify` is
+  the fixed marks and `closed` the won't fix and can't reproduce marks together, to be said
+  as "2 won't fix or can't reproduce". `list_cases` answers `marks` by status (`open`,
+  `fixed`, `verified`, `wontfix`, `cantreproduce`), as the server's does.
+- **The AI app.** `list_marks` takes a status by its name, `all`, or several in a list;
+  the first names `unsettled`, `to verify` and `dismissed` are still taken and mapped as
+  the server maps them, a name given twice counts once, an empty list is no status, and a
+  value it does not take is answered with the names it takes. The schema leaves the values
+  to the tool (any string, or a list of strings), so that the first names reach it; the
+  description offers the new names only. The overview and its `list_marks` calls say the
+  statuses by name (`test/mark-overview.json`, synced). Descriptions, instructions and
+  answers say the statuses by name and "verify" for verify; `set_mark_status` answers "Mark
+  2 is fixed.", "Mark 4 is marked won't fix.".
+- **The hand-back question** says "The case is settled" where the case is settled, as the
+  server's does, and a settled case whose reporter left offers Close case to whoever may
+  close it.
+- **Names in the code.** `ResolveChoice` is `StatusChoice`, `RESOLVE_CHOICES`
+  `STATUS_CHOICES`, `RESOLUTION_LABEL` `KIND_LABEL`, `caseCounts` gave way to
+  `statusCounts` and `groupCounts` (the group counts only for the case's state, the
+  server's rule), the panel's `resolveMark` is `setMarkStatus`, the form's mode, the page's
+  message (`mark:status`) and the buttons' `data-mark-action` say `status`/`set-status`.
+  `GROUP_LABEL` is gone. Kept: `StatusGroup`, `GROUP_OF` and `STATUS_GROUPS` (the case's
+  state and the pins' colours, as the server keeps them), `resolution` and `Resolution`
+  (the record behind a status, also on the wire and in stored cases), the rows'
+  `data-resolved` attribute, `withChoice`, `withResolution`, `RESOLVED_OPACITY`.
+- **Stored data and the wire** are untouched: a case is stored, exported and sent as
+  before, so nothing a person has needs a migration.
+
+## DEC-091: A mark's own text is its comment; the point tool is Point; Note only for the text given with a status (owner, 7 December 2026)
+
+2026-12-07. One word per thing: what a person writes when making a mark is stored and sent
+as the mark's `comment`, so every text calls it the mark's comment, never a note. "Note" is
+only the short text given with a status (Set status…), a reopen or "needs attention". What
+anyone says about a mark afterwards is a comment on the mark or on the case. The toolbar's
+point tool, which had the label Note, is **Point** ("Place a point"), the name the code and
+the AI tools use for it.
+
+- Changed: the toolbar's label and title, `get_mark_element`'s description ("a box,
+  arrow, pen stroke or point"), and the code's comments. The panel, the page's popover and
+  the tools already said comment for the mark's own text.
+- Kept: the shape kind `note` is a stored and transferred name (`case.json`, the wire, the
+  overview line and get_mark's "Kind: note"), and `case.md` heads such a mark "### 6. note"
+  (`KIND` in `src/lib/markdown.ts`). The service writes the same `case.md` (its vector
+  `case-md.json` is copied here), so that heading changes only together with the service.
+  Nothing parses `case.md`: an import reads `case.json`.
+
+## DEC-092: The text for an AI app says "how to verify it", as the service's
+
+2026-12-07. The service changed its text for an AI app (Copy for your AI app) to the word
+verify: the comment on the case says "what changed, the branch or pull request, how to
+verify it". The extension gives the same text (`src/lib/agent-instructions.ts`), held to the
+copied vector `test/agent-instructions.json`, synced from the service's main. Nothing else
+in its vectors or API document moved.

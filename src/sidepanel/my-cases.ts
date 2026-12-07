@@ -118,7 +118,7 @@ export const NO_OTHER_MINE = "No other case waits for you.";
 
 /** What "My cases" says when it leaves nothing in the list. */
 export const NONE_MINE =
-	"Nothing waits for you: no open case is assigned to you, and none you started waits for you to hand it over, check it or close it.";
+	"Nothing waits for you: no open case is assigned to you, and none you started waits for you to hand it over, verify it or close it.";
 
 /** What "Assigned to me" says when the person's cases all stand under "This page" (DEC-089). */
 export const NO_OTHER_ASSIGNED = "No other case is assigned to you.";

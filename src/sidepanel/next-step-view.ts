@@ -86,7 +86,7 @@ const LABEL: Record<
 		icon: "check",
 		label: "Start verifying",
 		title:
-			"Show only the marks to verify, and go to the first one: open its page with the fix and check it",
+			"Show only the marks to verify, and go to the first one: open its page with the fix and verify it",
 	},
 	close: {
 		icon: "close",

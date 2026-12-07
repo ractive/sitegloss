@@ -869,7 +869,7 @@
 				"required": [
 					"at"
 				],
-				"description": "A mark flagged as needing a person's attention (DEC-058): someone, or an AI app for them, could not settle it (it is unclear, cannot be reproduced, needs a decision) and asks. at, user and app: who flagged it and when, a Stamp set by the server from the caller. note: why, in a few words; absent when none was given. Set with mark.attention on an open or fixed mark of an open case, and cleared with it; settling the mark (fixed, verified, wontfix, cantreproduce) clears it, and so does closing its case (case.close); reopening the mark or the case does not set it again."
+				"description": "A mark flagged as needing a person's attention (DEC-058): someone, or an AI app for them, cannot set its status (it is unclear, cannot be reproduced, needs a decision) and asks. at, user and app: who flagged it and when, a Stamp set by the server from the caller. note: why, in a few words; absent when none was given. Set with mark.attention on an open or fixed mark of an open case, and cleared with it; setting the mark's status to fixed, verified, wontfix or cantreproduce clears it, and so does closing its case (case.close); reopening the mark or the case does not set it again."
 			},
 			"Backdrop": {
 				"type": "object",
@@ -1122,7 +1122,8 @@
 					"toVerify": {
 						"type": "integer",
 						"minimum": -9007199254740991,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "The fixed marks. The field keeps its first name; fixed has the same number."
 					},
 					"verified": {
 						"type": "integer",
@@ -1133,7 +1134,25 @@
 						"type": "integer",
 						"minimum": -9007199254740991,
 						"maximum": 9007199254740991,
-						"description": "The dismissed marks: won't fix or can't reproduce. The field keeps its first name; it says nothing about whether the case is closed (that is the case's `closed`)."
+						"description": "The wontfix and cantreproduce marks together. The field keeps its first name; it says nothing about whether the case is closed (that is the case's `closed`). wontfix and cantreproduce count them apart."
+					},
+					"fixed": {
+						"description": "The fixed marks, the same number as toVerify. Sent by a server that knows it (DEC-060); absent from one from before.",
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"wontfix": {
+						"description": "The wontfix marks. Sent by a server that knows it (DEC-060); absent from one from before.",
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"cantreproduce": {
+						"description": "The cantreproduce marks. Sent by a server that knows it (DEC-060); absent from one from before.",
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
 					}
 				},
 				"required": [
@@ -1142,7 +1161,7 @@
 					"verified",
 					"closed"
 				],
-				"description": "A case's marks by status group."
+				"description": "A case's marks by status."
 			},
 			"CaseDetail": {
 				"type": "object",
@@ -1320,7 +1339,7 @@
 					"settled",
 					"closed"
 				],
-				"description": "Where a case stands, worked out from its marks and whether it is closed, never stored (DEC-042; the rule is caseState in the API package, its cases vectors/case-state.json). empty: no marks, not closed. new: marks, at least one open, none fixed, verified or dismissed yet. in progress: at least one open mark and at least one fixed, verified or dismissed. to verify: no open mark, at least one fixed and waiting to be verified. settled: every mark verified or dismissed, not closed. closed: the case is closed. A client that meets a value it does not know works it out from the marks itself."
+				"description": "Where a case stands, worked out from its marks and whether it is closed, never stored (DEC-042; the rule is caseState in the API package, its cases vectors/case-state.json). empty: no marks, not closed. new: marks, at least one open, none fixed, verified, wontfix or cantreproduce yet. in progress: at least one open mark and at least one fixed, verified, wontfix or cantreproduce. to verify: no open mark, at least one fixed. settled: every mark verified, wontfix or cantreproduce, not closed. closed: the case is closed. A client that meets a value it does not know works it out from the marks itself."
 			},
 			"CaseSummary": {
 				"type": "object",
@@ -2626,7 +2645,7 @@
 							"markId",
 							"on"
 						],
-						"description": "Flags a mark as needing a person's attention (on: true), with an optional note why, or clears the flag (on: false; a note is ignored). Who and when are the server's, from the caller. Only an open mark or a fixed one (to verify) of an open case can be flagged: on: true is refused with invalid in a closed case and on a mark that is verified, wontfix or cantreproduce; clearing is allowed on any. Flagging a flagged mark again replaces who, when and the note; clearing one that is not flagged is a duplicate. Needs comment:create: whoever may ask about a mark in a comment may flag it. Settling the mark (a mark.patch that sets a resolution) clears the flag too, and so does closing its case (case.close); reopening does not set it again. A server from before DEC-058 refuses the request: a client sends it only to one whose marks carry attention."
+						"description": "Flags a mark as needing a person's attention (on: true), with an optional note why, or clears the flag (on: false; a note is ignored). Who and when are the server's, from the caller. Only an open or fixed mark of an open case can be flagged: on: true is refused with invalid in a closed case and on a mark that is verified, wontfix or cantreproduce; clearing is allowed on any. Flagging a flagged mark again replaces who, when and the note; clearing one that is not flagged is a duplicate. Needs comment:create: whoever may ask about a mark in a comment may flag it. Setting the mark's status (a mark.patch that sets a resolution) clears the flag too, and so does closing its case (case.close); reopening does not set it again. A server from before DEC-058 refuses the request: a client sends it only to one whose marks carry attention."
 					},
 					{
 						"type": "object",
@@ -2994,7 +3013,7 @@
 					"at",
 					"was"
 				],
-				"description": "One time a settled mark was opened again, with the resolution it ended."
+				"description": "One time a mark was set back to open, with the status record it ended (was)."
 			},
 			"Resolution": {
 				"type": "object",
@@ -3027,7 +3046,7 @@
 					"kind",
 					"at"
 				],
-				"description": "How a mark was settled. verified only with kind fixed."
+				"description": "The record behind a mark's status while it is not open: kind fixed, wontfix or cantreproduce, who set it and when, its note; verified, only with kind fixed, when someone verified the fix (the status is then verified)."
 			},
 			"ResolutionKind": {
 				"type": "string",

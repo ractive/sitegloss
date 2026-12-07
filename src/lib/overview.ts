@@ -35,6 +35,7 @@ import {
 	type Case,
 	casePages,
 	givenKind,
+	MARK_STATUSES,
 	type MarkStatus,
 	markStatus,
 	pageKey,
@@ -44,7 +45,12 @@ import {
 /** The most characters an answer of the overview holds: a page of lines stops at a mark before it. One mark longer than this is sent alone. */
 export const OVERVIEW_BUDGET = 20_000;
 
-/** Which marks an overview lists: by status group; `unsettled` (open and fixed, to verify) unless asked. */
+/**
+ * Which marks an overview lists (DEC-090): a status by its name, or `all`;
+ * open and fixed unless asked. `unsettled`, `to verify` and `dismissed` are
+ * the server's first names (open and fixed; fixed; wontfix and
+ * cantreproduce): they are still taken, and no text offers them.
+ */
 export const MARK_FILTERS = [
 	"unsettled",
 	"open",
@@ -52,26 +58,94 @@ export const MARK_FILTERS = [
 	"verified",
 	"dismissed",
 	"all",
+	"fixed",
+	"wontfix",
+	"cantreproduce",
 ] as const;
 export type MarkFilter = (typeof MARK_FILTERS)[number];
 
+/** The filters a text offers: the five statuses by name, and all. */
+export const STATUS_FILTERS = [
+	"open",
+	"fixed",
+	"verified",
+	"wontfix",
+	"cantreproduce",
+	"all",
+] as const satisfies readonly MarkFilter[];
+
+const EVERY_STATUS: readonly MarkStatus[] = MARK_STATUSES;
+
+/** Listed when no status is asked for. */
+const OPEN_AND_FIXED: readonly MarkStatus[] = ["open", "fixed"];
+
 const STATUSES_OF: Record<MarkFilter, readonly MarkStatus[]> = {
-	unsettled: ["open", "fixed"],
+	unsettled: OPEN_AND_FIXED,
 	open: ["open"],
 	"to verify": ["fixed"],
 	verified: ["verified"],
 	dismissed: ["wontfix", "cantreproduce"],
-	all: ["open", "fixed", "verified", "wontfix", "cantreproduce"],
+	all: EVERY_STATUS,
+	fixed: ["fixed"],
+	wontfix: ["wontfix"],
+	cantreproduce: ["cantreproduce"],
 };
 
-const FILTER_WORDS: Record<MarkFilter, string> = {
-	unsettled: "open and fixed (to verify) marks",
-	open: "open marks",
-	"to verify": "fixed marks (to verify)",
-	verified: "verified marks",
-	dismissed: "wontfix and cantreproduce marks",
-	all: "all marks",
-};
+/**
+ * The statuses one filter, or a list of them, lets through, in the
+ * statuses' order. Nothing asked, an empty list or no name it knows: open
+ * and fixed.
+ */
+export function statusesOf(
+	filter: MarkFilter | readonly MarkFilter[] | undefined,
+): MarkStatus[] {
+	const asked: readonly MarkFilter[] =
+		filter === undefined ? [] : typeof filter === "string" ? [filter] : filter;
+	const wanted = new Set(asked.flatMap((one) => STATUSES_OF[one] ?? []));
+	const statuses = EVERY_STATUS.filter((status) => wanted.has(status));
+	return statuses.length > 0 ? statuses : [...OPEN_AND_FIXED];
+}
+
+/** What `list_marks` answers a status it does not take: the names a text offers. */
+export const STATUS_FILTER_ERROR = `Expected one of ${STATUS_FILTERS.slice(0, -1).join(", ")} or ${STATUS_FILTERS.at(-1)}, or a list of them.`;
+
+const isFilter = (value: unknown): value is MarkFilter =>
+	typeof value === "string" &&
+	(MARK_FILTERS as readonly string[]).includes(value);
+
+/**
+ * `list_marks`' status as an AI app gave it: one name, or a list of them,
+ * each once; the first names too. Nothing, or an empty list: no status
+ * (open and fixed). `null`: a value it does not take.
+ */
+export function askedStatus(value: unknown): MarkFilter[] | null {
+	if (value === undefined) return [];
+	const given = Array.isArray(value) ? value : [value];
+	if (!given.every(isFilter)) return null;
+	return [...new Set(given)];
+}
+
+const isSame = (a: readonly MarkStatus[], b: readonly MarkStatus[]): boolean =>
+	a.length === b.length && a.every((status, i) => status === b[i]);
+
+/** "open and fixed marks", "verified, wontfix and cantreproduce marks", "all marks". */
+function filterWords(statuses: readonly MarkStatus[]): string {
+	if (isSame(statuses, EVERY_STATUS)) return "all marks";
+	const last = statuses.at(-1) ?? "";
+	const names =
+		statuses.length < 2
+			? last
+			: `${statuses.slice(0, -1).join(", ")} and ${last}`;
+	return `${names} marks`;
+}
+
+/** The status argument as a call writes it: none for open and fixed, `"all"`, one name, or a list. */
+function statusArgument(statuses: readonly MarkStatus[]): string | undefined {
+	if (isSame(statuses, OPEN_AND_FIXED)) return undefined;
+	if (isSame(statuses, EVERY_STATUS)) return '"all"';
+	if (statuses.length === 1) return JSON.stringify(statuses[0]);
+	return `[${statuses.map((status) => JSON.stringify(status)).join(", ")}]`;
+}
 
 /** What the overview reads of a mark: the server's `Mark`, in part. */
 export interface OverviewMark {
@@ -104,7 +178,8 @@ export interface OverviewCase {
 
 /** Which marks, from where, and how much: `after` is a mark's number; the page starts after it. */
 export interface OverviewQuery {
-	status?: MarkFilter;
+	/** One filter or several: the marks of any of them. */
+	status?: MarkFilter | readonly MarkFilter[];
 	/** One of the case's pages, numbered from 1 as the lines say it (`p2`). */
 	page?: number;
 	after?: number;
@@ -285,18 +360,22 @@ export function markLine(found: OverviewCase, mark: OverviewMark): string {
 	return facts.join(" · ");
 }
 
-/** The literal call of `list_marks` with these filters: `list_marks("c_1", status: "all", page: 2, after: 40)`. */
+/**
+ * The literal call of `list_marks` with these filters:
+ * `list_marks("c_1", status: "all", page: 2, after: 40)`. The status by the
+ * statuses' names, whichever names the query used.
+ */
 export function listMarksCall(
 	caseId: string,
 	query: {
-		status?: MarkFilter | undefined;
+		status?: MarkFilter | readonly MarkFilter[] | undefined;
 		page?: number | undefined;
 		after?: number | undefined;
 	},
 ): string {
 	const args = [JSON.stringify(caseId)];
-	if (query.status && query.status !== "unsettled")
-		args.push(`status: ${JSON.stringify(query.status)}`);
+	const status = statusArgument(statusesOf(query.status));
+	if (status !== undefined) args.push(`status: ${status}`);
 	if (query.page !== undefined) args.push(`page: ${query.page}`);
 	if (query.after !== undefined) args.push(`after: ${query.after}`);
 	return `list_marks(${args.join(", ")})`;
@@ -313,8 +392,7 @@ export function markOverview(
 	found: OverviewCase,
 	query: OverviewQuery = {},
 ): Overview {
-	const status = query.status ?? "unsettled";
-	const statuses = STATUSES_OF[status];
+	const statuses = statusesOf(query.status);
 	const marks = [...found.marks].sort((a, b) => a.number - b.number);
 	const matches = (mark: OverviewMark): boolean =>
 		statuses.includes(mark.status) &&
@@ -325,7 +403,7 @@ export function markOverview(
 	const id = JSON.stringify(found.id);
 	const head = `Overview: one line per mark: number, status, page, kind, element, added images, comments on the mark, then the mark's own comment in full. Not in it: pictures, element details, the comments on marks; get_mark(${id}, mark: <number>) has them.`;
 	// In this order, each status that has a mark left out: open, fixed, verified, wontfix, cantreproduce.
-	const byStatus = STATUSES_OF.all.flatMap((name): [MarkStatus, number][] => {
+	const byStatus = EVERY_STATUS.flatMap((name): [MarkStatus, number][] => {
 		const n = left.filter((mark) => mark.status === name).length;
 		return n > 0 ? [[name, n]] : [];
 	});
@@ -333,7 +411,7 @@ export function markOverview(
 		left.length === 0
 			? "Left out: none."
 			: `Left out: ${left.length}${query.page !== undefined ? " with another status or on another page" : ""} (${byStatus.map(([name, n]) => `${n} ${name}`).join(", ")}): ${listMarksCall(found.id, { status: "all" })} lists every mark.`;
-	const filter = `Listed: ${FILTER_WORDS[status]}${query.page !== undefined ? ` on p${query.page}` : ""}, ${matched.length} of ${marks.length}. ${leftOut}`;
+	const filter = `Listed: ${filterWords(statuses)}${query.page !== undefined ? ` on p${query.page}` : ""}, ${matched.length} of ${marks.length}. ${leftOut}`;
 	const before =
 		query.after === undefined
 			? 0
@@ -352,7 +430,7 @@ export function markOverview(
 				? `Line ${before + 1} of ${matched.length} (mark #${first.number}).`
 				: `Lines ${before + 1} to ${before + count} of ${matched.length} (marks #${first.number} to #${last.number}).`;
 		return count < rest.length
-			? `${range} More: ${listMarksCall(found.id, { status, page: query.page, after: last.number })}`
+			? `${range} More: ${listMarksCall(found.id, { status: query.status, page: query.page, after: last.number })}`
 			: `${range} That is the last of them.`;
 	};
 	const lines: string[] = [];

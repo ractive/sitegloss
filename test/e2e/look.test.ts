@@ -174,13 +174,13 @@ inFullSet("the look", () => {
 		// One mark fixed: open, its body has Verify and Reopen… (DEC-064).
 		const first = `document.querySelector(".mark")`;
 		await panel.eval(
-			`${first}.querySelector('[data-mark-action="resolve"]').click()`,
+			`${first}.querySelector('[data-mark-action="set-status"]').click()`,
 		);
 		await panel.waitFor(
-			`document.querySelector('[data-mark-action="resolve-done"]')`,
+			`document.querySelector('[data-mark-action="set-status-done"]')`,
 		);
 		await panel.eval(
-			`document.querySelector('[data-mark-action="resolve-done"]').click()`,
+			`document.querySelector('[data-mark-action="set-status-done"]').click()`,
 		);
 		await panel.waitFor(
 			`${first}.dataset.status === "fixed" && ${first}.querySelector('.body [data-mark-action="verify"]') !== null`,
@@ -191,14 +191,14 @@ inFullSet("the look", () => {
 		// sheet's (test/contrast.test.ts holds those), the question is which
 		// token each part takes.
 		const resolved = `((value) => { const e = document.createElement("i"); e.style.color = value; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; })`;
-		// The status block: a chip per status with marks, tinted in its colour.
+		// The status block: a chip per status with marks, tinted in its colour (All has none).
 		expect(
 			await panel.eval<[string, boolean, boolean][]>(
-				`(() => { const r = ${resolved}; const name = { open: "open", toVerify: "verify" }; return [...document.querySelectorAll("#case-status .chip")].map((c) => [c.dataset.group, getComputedStyle(c).color === r("var(--st-" + name[c.dataset.group] + ")"), getComputedStyle(c).backgroundColor === r("var(--st-" + name[c.dataset.group] + "-bg)")]); })()`,
+				`(() => { const r = ${resolved}; const name = { open: "open", fixed: "verify" }; return [...document.querySelectorAll("#case-status .chip[data-status]")].map((c) => [c.dataset.status, getComputedStyle(c).color === r("var(--st-" + name[c.dataset.status] + ")"), getComputedStyle(c).backgroundColor === r("var(--st-" + name[c.dataset.status] + "-bg)")]); })()`,
 			),
 		).toEqual([
 			["open", true, true],
-			["toVerify", true, true],
+			["fixed", true, true],
 		]);
 		// The pins: the status's pin colour (the page's), on the rail.
 		expect(
@@ -210,7 +210,7 @@ inFullSet("the look", () => {
 		// A long link (DEC-028): cut in its line, never wider than the panel,
 		// its form too.
 		const link = `https://tickets.example.com/browse/ABC-123/${"averyverylongpathsegment".repeat(8)}`;
-		await panel.eval(`${id("case-link-edit")}.click()`);
+		await panel.eval(`${id("case-link-menu")}.click()`);
 		await panel.waitFor(`!${id("case-link-form")}.hidden`);
 		await panel.eval(`(() => {
 			const f = ${id("case-link-field")};

@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import type { Case } from "../src/lib/case.ts";
 import type { MarkMatch } from "../src/lib/messages.ts";
 import {
+	adoptFrom,
 	canDrawOn,
+	closeTargets,
 	dashDrawn,
 	type FollowInput,
 	followStep,
@@ -370,5 +372,42 @@ describe("what a draw found, in a line (DEC-024)", () => {
 	test("it names no colour: a mark's colour is its status", () => {
 		const said = foundText([match(1, "probable")], "x.ch", true);
 		expect(said).not.toMatch(/green|amber/i);
+	});
+});
+
+describe("closing the case and a panel that starts (DEC-088)", () => {
+	test("closing takes the case off where it was drawn and every tab it was hidden on", () => {
+		const drawn = { tabId: 1, caseId: "c_1" };
+		expect(closeTargets("c_1", drawn, new Set([2, 3]))).toEqual([
+			drawn,
+			{ tabId: 2, caseId: "c_1" },
+			{ tabId: 3, caseId: "c_1" },
+		]);
+		// Not twice for one tab; none without a case.
+		expect(closeTargets("c_1", drawn, new Set([1]))).toEqual([drawn]);
+		expect(closeTargets(undefined, undefined, new Set([2]))).toEqual([]);
+		expect(closeTargets("c_1", undefined, new Set())).toEqual([]);
+	});
+
+	test("a panel that starts opens the case the page shows, or whose pill it shows, kept hidden", () => {
+		const page = { visible: false };
+		expect(adoptFrom({ ...page, loadedCase: "c_1" })).toEqual({
+			caseId: "c_1",
+			hidden: false,
+		});
+		expect(adoptFrom({ ...page, hiddenCase: "c_1" })).toEqual({
+			caseId: "c_1",
+			hidden: true,
+		});
+		expect(adoptFrom(page)).toBeUndefined();
+		expect(adoptFrom(undefined)).toBeUndefined();
+		// A toolbar adding there: `adopt` decides.
+		expect(
+			adoptFrom({
+				visible: true,
+				target: { caseId: "c_2" },
+				hiddenCase: "c_1",
+			}),
+		).toBeUndefined();
 	});
 });

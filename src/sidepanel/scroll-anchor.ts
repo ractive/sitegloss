@@ -1,6 +1,6 @@
 /**
  * Nothing jumps (DEC-060): what a click acts on in the open case (a mark's
- * Verify, Resolve's or Reopen's Save, Delete mark, an image's Remove, a
+ * Verify, Set status…'s or Reopen's Save, Delete mark, an image's Remove, a
  * filter chip) stays where it was on screen while the panel draws the
  * result. The list is drawn anew for a change, its pictures load after it,
  * a chip row may wrap: all of that moved the acted row by a screen's part,
@@ -52,9 +52,41 @@ export function anchorShift(
 const quoted = (s: string) => s.replace(/["\\]/g, "\\$&");
 
 /**
- * Hold what a click in `root` acts on (see above). Marks are `li.mark` with
- * `data-mark`; chips carry `data-group` or `data-page-filter`. Returns what
- * lets it go, for a scroll of the panel's own (a pin picked on the page).
+ * What a click on `button` in `root` holds, best first, and the element it
+ * is measured on; none: nothing to hold. Marks are `li.mark` with
+ * `data-mark`; the status filter's chips (All, a status, Needs attention)
+ * carry `data-chip` (DEC-090), the page filter's `data-page-filter`.
+ */
+export function holdKeys(
+	root: HTMLElement,
+	button: HTMLElement,
+): { keys: string[]; element: HTMLElement } | undefined {
+	const chip = button.closest<HTMLElement>(
+		"[data-chip].chip, [data-page-filter]",
+	);
+	if (chip) {
+		const key = chip.dataset["chip"];
+		const sel =
+			key !== undefined
+				? `#case-status .chip[data-chip="${quoted(key)}"]`
+				: `[data-page-filter="${quoted(chip.dataset["pageFilter"] ?? "")}"]`;
+		return { keys: [`chip:${sel}`], element: chip };
+	}
+	const row = button.closest<HTMLElement>("li.mark[data-mark]");
+	if (!row) return undefined;
+	const order = [...root.querySelectorAll<HTMLElement>("li.mark")].map(
+		(li) => li.dataset["mark"] ?? "",
+	);
+	return {
+		keys: markAnchorKeys(order, row.dataset["mark"] ?? ""),
+		element: row,
+	};
+}
+
+/**
+ * Hold what a click in `root` acts on (see above; what that is: `holdKeys`).
+ * Returns what lets it go, for a scroll of the panel's own (a pin picked on
+ * the page).
  */
 export function holdClickedInPlace(root: HTMLElement): () => void {
 	const doc = root.ownerDocument;
@@ -147,27 +179,9 @@ export function holdClickedInPlace(root: HTMLElement): () => void {
 			const target = e.target as HTMLElement | null;
 			const button = target?.closest("button");
 			if (!button || !root.contains(button)) return;
-			const chip = button.closest<HTMLElement>(
-				"[data-group].chip, [data-page-filter]",
-			);
-			const row = button.closest<HTMLElement>("li.mark[data-mark]");
-			let keys: string[];
-			let element: HTMLElement;
-			if (chip) {
-				const group = chip.dataset["group"];
-				const sel =
-					group !== undefined
-						? `#case-status .chip[data-group="${quoted(group)}"]`
-						: `[data-page-filter="${quoted(chip.dataset["pageFilter"] ?? "")}"]`;
-				keys = [`chip:${sel}`];
-				element = chip;
-			} else if (row) {
-				const order = [...root.querySelectorAll<HTMLElement>("li.mark")].map(
-					(li) => li.dataset["mark"] ?? "",
-				);
-				keys = markAnchorKeys(order, row.dataset["mark"] ?? "");
-				element = row;
-			} else return;
+			const what = holdKeys(root, button);
+			if (what === undefined) return;
+			const { keys, element } = what;
 			lend();
 			expected = win.scrollY;
 			hold(true);

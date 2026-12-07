@@ -13,7 +13,7 @@ import {
 	pageInFront,
 	pageKey,
 } from "../lib/case.ts";
-import { inGroup, type MarkGroup } from "./attention.ts";
+import { type MarkFilter, passesFilter } from "./mark-filter.ts";
 
 /** "here": the page in front, whichever it is; else a page of the case, by `pageKey`. */
 export type PageChoice = "here" | { page: string };
@@ -107,7 +107,7 @@ export function pageFilter(
 }
 
 /**
- * Whether the status filter `group` still has marks under the page filter:
+ * Whether the status filter `filter` still has marks under the page filter:
  * a page set with none of them ends it (it would come back by itself when
  * the page changes again).
  */
@@ -115,8 +115,8 @@ export function statusLeft(
 	c: Case,
 	chosen: ChosenPage | undefined,
 	tabUrl: string | undefined,
-	group: MarkGroup,
+	filter: MarkFilter,
 ): boolean {
 	const { shows } = pageFilter(c, chosen, tabUrl);
-	return c.marks.some((a) => shows(a) && inGroup(a, group));
+	return c.marks.some((a) => shows(a) && passesFilter(a, filter));
 }

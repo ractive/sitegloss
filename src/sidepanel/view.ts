@@ -18,13 +18,14 @@ import {
 	byline,
 	type Case,
 	type CasePage,
-	caseCounts,
 	casePages,
 	cleanTitle,
+	countsText,
 	cutText,
 	type FindingApp,
 	flaggedCount,
-	GROUP_LABEL,
+	KIND_LABEL,
+	MARK_STATUSES,
 	MAX_ATTENTION_NOTE,
 	MAX_COMMENT,
 	MAX_MARK_IMAGES,
@@ -40,12 +41,13 @@ import {
 	onPageInFront,
 	pageInFront,
 	pageKey,
-	RESOLUTION_LABEL,
-	RESOLVE_CHOICES,
 	type Resolution,
-	type ResolveChoice,
-	STATUS_GROUPS,
-	type StatusGroup,
+	STATUS_CHOICE_HELP,
+	STATUS_CHOICES,
+	STATUS_LABEL,
+	type StatusChoice,
+	statusCounts,
+	statusWord,
 	textLength,
 	type UserRef,
 	viewportAt,
@@ -73,12 +75,10 @@ import {
 	verifyHereWay,
 	type Words,
 } from "./access.ts";
+import { renderAccount } from "./account-menu.ts";
 import {
 	attentionLabel,
 	flagOffer,
-	groupCount,
-	inGroup,
-	type MarkGroup,
 	marksNeedAttention,
 	needAttention,
 } from "./attention.ts";
@@ -103,6 +103,15 @@ import {
 	withIcon,
 } from "./icons.ts";
 import {
+	filterCount,
+	filterLine,
+	isFilterOn,
+	type MarkFilter,
+	NO_FILTER,
+	passesFilter,
+	toggleStatus,
+} from "./mark-filter.ts";
+import {
 	markTargets,
 	mayLoadAndShow,
 	shortAddress,
@@ -120,7 +129,12 @@ import {
 	waitsText,
 	waitsToVerify,
 } from "./my-cases.ts";
-import { nextStep, type StepAction, whereIs } from "./next-step.ts";
+import {
+	mayCopyMark,
+	nextStep,
+	type StepAction,
+	whereIs,
+} from "./next-step.ts";
 import {
 	nextStepParts,
 	renderNextStep,
@@ -129,6 +143,7 @@ import {
 import { type PageChoice, type PageFilter, pageFilter } from "./page-filter.ts";
 import { openAt, pageHosts } from "./page-hosts.ts";
 import { holdClickedInPlace } from "./scroll-anchor.ts";
+import { renderServerPointer } from "./server-mcp.ts";
 import {
 	openAtFirst,
 	type SiteGroup,
@@ -160,6 +175,8 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 	copyCaseLink(c: Case): void;
 	/** The next step's "Copy for your AI app": the instructions for the case. */
 	copyForAiApp(c: Case): void;
+	/** A mark's "Copy for your AI app": the instructions for that one mark. */
+	copyMarkForAiApp(c: Case, a: Mark): void;
 	/** The next step's "Start verifying": the marks to verify, the first one open. */
 	startVerifying(c: Case): void;
 	/** "This page"'s Start verifying (DEC-079): the case opens, then Start verifying. */
@@ -185,19 +202,20 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 	closeSettings(): void;
 	loadOntoTab(c: Case): void;
 	hideFromTab(c: Case): void;
-	/** Open a mark's form: settle it, edit its comment, reopen it, or flag it (DEC-087). */
+	/** Open a mark's form: set its status, edit its comment, reopen it, or flag it (DEC-087). */
 	editMark(
 		c: Case,
 		a: Mark,
-		mode: "resolve" | "comment" | "reopen" | "attention",
+		mode: "status" | "comment" | "reopen" | "attention",
 	): void;
 	/** Needs attention…'s Flag: the mark is flagged with the note (DEC-087). */
 	flagMark(c: Case, a: Mark, note: string): void;
 	/** Clear flag on a flagged mark (DEC-087). */
 	clearFlag(c: Case, a: Mark): void;
-	typeMark(change: { kind?: ResolveChoice; text?: string }): void;
+	typeMark(change: { kind?: StatusChoice; text?: string }): void;
 	cancelMarkEdit(): void;
-	resolveMark(c: Case, a: Mark, kind: ResolveChoice, note: string): void;
+	/** Set status…'s Save (DEC-090). */
+	setMarkStatus(c: Case, a: Mark, kind: StatusChoice, note: string): void;
 	/**
 	 * "Verify" on a fixed mark: the fix holds (DEC-023). May answer why it was
 	 * not saved, so that the row can come back as it was.
@@ -205,8 +223,8 @@ export interface Actions extends SyncActions, CloudActions, ThreadActions {
 	verifyMark(c: Case, a: Mark): void | Promise<string | undefined>;
 	/** "Reopen" in its form: the note says what is still wrong. */
 	reopenMark(c: Case, a: Mark, note: string): void;
-	/** A status chip: show only those marks; `undefined`: all of them. */
-	filterMarks(caseId: string, group: MarkGroup | undefined): void;
+	/** The status chips: show only the marks they let through; `undefined`: all of them (DEC-090). */
+	filterMarks(caseId: string, filter: MarkFilter | undefined): void;
 	/** The page filter: this page, one page of the case; `undefined`: all pages. */
 	filterPage(caseId: string, choice: PageChoice | undefined): void;
 	saveComment(c: Case, a: Mark, text: string): void;
@@ -788,24 +806,29 @@ function caseBand(c: Case): HTMLElement {
 }
 
 /**
- * "25 open", "6 to verify", …: a chip per status with marks, each with its
- * sign; before them the case's state as one quiet badge (DEC-071).
+ * "25 open", "6 fixed", "1 won't fix", …: a chip per status with marks, each
+ * with its sign (DEC-090); before them the case's state as one quiet badge
+ * (DEC-071).
  */
 function caseChips(c: Case, state: string | undefined): HTMLElement {
-	const n = caseCounts(c);
-	const groups = STATUS_GROUPS.filter((g) => n[g] > 0);
+	const n = statusCounts(c);
+	const statuses = MARK_STATUSES.filter((status) => n[status] > 0);
 	return h(
 		"span",
 		{ class: "card-chips" },
 		state === undefined ? null : h("span", { class: "card-state" }, state),
-		...(groups.length === 0
+		...(statuses.length === 0
 			? [h("span", { class: "none" }, "No marks yet")]
-			: groups.map((g) =>
+			: statuses.map((status) =>
 					h(
 						"span",
-						{ "data-kind": g },
-						h("span", { class: "sign", "aria-hidden": "true" }, CHIP_SIGN[g]),
-						` ${n[g]} ${GROUP_LABEL[g].toLowerCase()}`,
+						{ "data-status": status },
+						h(
+							"span",
+							{ class: "sign", "aria-hidden": "true" },
+							STATUS_SIGN[status],
+						),
+						` ${n[status]} ${statusWord(status)}`,
 					),
 				)),
 		// The marks flagged as needing attention (DEC-087), the web app's badge.
@@ -1134,7 +1157,7 @@ function mineFilter(
 					? "Show every case again"
 					: handBack
 						? "Show only the open cases assigned to you, and those you started that nobody is assigned to"
-						: "Show only the cases where it is your turn: assigned to you with open marks, or started by you and waiting for you to hand them over, check them or close them",
+						: "Show only the cases where it is your turn: assigned to you with open marks, or started by you and waiting for you to hand them over, verify them or close them",
 				onclick: () => actions.showMine(!on),
 			},
 			handBack ? "Assigned to me" : "My cases",
@@ -1366,11 +1389,8 @@ function matchWord(m: MarkMatch | undefined): string | undefined {
 
 /** A mark's status in its head; an open mark has none. */
 const PILL: Record<MarkStatus, string | undefined> = {
+	...STATUS_LABEL,
 	open: undefined,
-	fixed: "To verify",
-	verified: "Verified",
-	wontfix: RESOLUTION_LABEL.wontfix,
-	cantreproduce: RESOLUTION_LABEL.cantreproduce,
 };
 
 function matchText(m: MarkMatch): string {
@@ -1418,9 +1438,17 @@ function shownText(
 		: `${shown.summary}, hidden at this width`;
 }
 
-/** Whether the page can scroll to the mark: then its head offers Show. */
+/**
+ * Whether the page can scroll to the mark: then its head offers Show. A mark
+ * not found on its page is shown where it was when it was marked (DEC-086).
+ */
 const canShow = (m: MarkMatch | undefined): m is MarkMatch =>
-	m !== undefined && (m.candidates.length > 0 || m.status === "no-element");
+	m !== undefined &&
+	(m.candidates.length > 0 || m.status === "no-element" || m.status === "lost");
+
+/** Not found on the page in front: its Show goes to where it was (DEC-086). */
+const shownWhereItWas = (m: MarkMatch): boolean =>
+	m.status === "lost" && m.candidates.length === 0;
 
 /** A highlight's text, cut to the most a row's line shows (DEC-066). */
 const QUOTE_SHOWN = 160;
@@ -1614,6 +1642,7 @@ function matchView(
 	a: Mark,
 	m: MarkMatch,
 	actions: Actions,
+	shows = false,
 ): HTMLElement {
 	const shown = m.candidates[m.current];
 	const buttons = h("div", { class: "row" });
@@ -1646,8 +1675,15 @@ function matchView(
 			buttons.childElementCount > 0 ? buttons : null,
 		),
 		said ? h("p", { class: "meta" }, said) : null,
+		shows && shownWhereItWas(m)
+			? h("p", { class: "meta where-it-was" }, WHERE_IT_WAS)
+			: null,
 	);
 }
+
+/** What Show does for a mark not found (DEC-086). */
+const WHERE_IT_WAS =
+	"Show scrolls to where it was when it was marked and draws it there, dashed.";
 
 /** The parts of the open case's view, kept between renders. */
 interface CaseParts {
@@ -1661,10 +1697,9 @@ interface CaseParts {
 	more: HTMLButtonElement;
 	menu: HTMLElement;
 	linkMenu: HTMLButtonElement;
-	/** The status counts under the title. */
-	counts: HTMLElement;
 	/** The facts' rows that come and go with what they hold. */
 	teamRow: HTMLElement;
+	linkFact: HTMLElement;
 	/**
 	 * The pages of a case that has several, under the heading "Site" or
 	 * "Sites", each site a heading that opens and closes its own list
@@ -1685,9 +1720,6 @@ interface CaseParts {
 	siteRow: HTMLElement;
 	siteLabel: HTMLElement;
 	siteText: HTMLElement;
-	/** "Current page" and its row, above the heading: also there while the list is closed. */
-	currentPage: HTMLElement;
-	currentRow: HTMLUListElement;
 	rename: HTMLElement;
 	renameField: HTMLInputElement;
 	renameSave: HTMLButtonElement;
@@ -1765,6 +1797,14 @@ interface CaseParts {
 	verdict: HTMLTextAreaElement;
 	verdictStatus: HTMLSpanElement;
 	saveVerdict: HTMLButtonElement;
+	/**
+	 * The summary's one line while the case has none: it opens the field.
+	 * `summaryOpen`: the field shows, and stays for as long as the case is
+	 * open (nothing folds away under the keyboard, DEC-060).
+	 */
+	summaryAdd: HTMLButtonElement;
+	summaryBody: HTMLElement;
+	summaryOpen: boolean;
 	marks: HTMLElement;
 	marksKey: string;
 	/** The click on a mark's pin on the page that was last shown in the list. */
@@ -1814,6 +1854,8 @@ interface GroupParts {
 	head: HTMLElement;
 	toggle: HTMLButtonElement;
 	count: HTMLElement;
+	/** "This tab: Help": the page in front, said on the heading while its list is closed. */
+	here: HTMLElement;
 	list: HTMLUListElement;
 }
 
@@ -1830,7 +1872,10 @@ const siteChoice = (caseId: string, name: string): string =>
 
 /**
  * Each site's list under its heading, open or closed as "Comments" and
- * "Screenshots" are (DEC-065, DEC-067).
+ * "Screenshots" are (DEC-065, DEC-067). Closed at first while the tab shows
+ * one of the case's pages: the heading names that page, and the marks start
+ * right under the head. Open at first (`openAtFirst`) while the tab shows
+ * none of them: the list is then the way to one.
  */
 function foldPages(p: CaseParts): void {
 	const several = p.groups.length > 0;
@@ -1839,7 +1884,8 @@ function foldPages(p: CaseParts): void {
 	const first = openAtFirst(p.siteGroups, p.front);
 	p.groups.forEach((g, i) => {
 		const open =
-			openSites.get(siteChoice(p.current.id, g.name)) ?? first[i] ?? true;
+			openSites.get(siteChoice(p.current.id, g.name)) ??
+			(p.front === undefined ? (first[i] ?? true) : false);
 		// Closed by itself with the focus in it: the focus goes to its heading.
 		if (!open && g.list.contains(document.activeElement)) g.toggle.focus();
 		g.list.hidden = !open;
@@ -1847,7 +1893,10 @@ function foldPages(p: CaseParts): void {
 	});
 }
 
-/** A site's heading and its list: "› sitegloss.dev 12", the same control as "Comments 4". */
+/**
+ * A site's heading and its list: "› sitegloss.dev 12 pages", the same
+ * control as "Comments 4"; and, while the tab shows one of its pages, which.
+ */
 function groupParts(p: CaseParts, name: string, index: number): GroupParts {
 	const list: HTMLUListElement = h("ul", {
 		class: "case-pages",
@@ -1855,6 +1904,7 @@ function groupParts(p: CaseParts, name: string, index: number): GroupParts {
 		hidden: true,
 	});
 	const count = h("span", { class: "count" });
+	const here = h("span", { class: "site-here", hidden: true });
 	const toggle: HTMLButtonElement = h(
 		"button",
 		{
@@ -1873,12 +1923,15 @@ function groupParts(p: CaseParts, name: string, index: number): GroupParts {
 		h("bdi", { class: "site-name" }, name),
 		" ",
 		count,
+		" ",
+		here,
 	);
 	return {
 		name,
 		head: h("h3", { class: "site-head" }, toggle),
 		toggle,
 		count,
+		here,
 		list,
 	};
 }
@@ -1907,6 +1960,13 @@ export function sizeMatters(tab: Size, made: Size): boolean {
 		Math.abs(tab.width - made.width) >= 24 ||
 		Math.abs(tab.height - made.height) >= 100
 	);
+}
+
+/** The summary's field, or its one line while the case has none and nobody asked for the field. */
+function showSummary(p: CaseParts): void {
+	p.summaryAdd.hidden = p.summaryOpen;
+	p.summaryAdd.setAttribute("aria-expanded", String(p.summaryOpen));
+	p.summaryBody.hidden = !p.summaryOpen;
 }
 
 function createParts(c: Case, actions: Actions): CaseParts {
@@ -2164,16 +2224,21 @@ function createParts(c: Case, actions: Actions): CaseParts {
 		more,
 		menu,
 		linkMenu,
-		counts: h("p", { class: "meta case-counts", id: "case-counts" }),
 		teamRow: h("div", { class: "fact", hidden: true }),
+		linkFact: h("div", { class: "fact", hidden: true }),
 		pagesSection: h("section", {
 			class: "pages-section",
 			id: "case-pages-section",
 			"aria-labelledby": "case-sites-heading",
 			hidden: true,
 		}),
-		// "Site" or "Sites": the section's name, not a control (DEC-067).
-		sitesHeading: h("h2", { id: "case-sites-heading" }, "Site"),
+		// "Site" or "Sites": the section's name, not a control (DEC-067). Out
+		// of sight: a site's own heading says what it is ("sitegloss.dev 3 pages").
+		sitesHeading: h(
+			"h2",
+			{ id: "case-sites-heading", class: "visually-hidden" },
+			"Site",
+		),
 		groups: [],
 		groupsBox: h("div", { class: "site-groups", id: "case-pages" }),
 		groupSeq: 0,
@@ -2183,12 +2248,6 @@ function createParts(c: Case, actions: Actions): CaseParts {
 		siteRow: h("div", { class: "fact", id: "case-site", hidden: true }),
 		siteLabel: h("dt", {}, "Site"),
 		siteText: h("dd", {}),
-		currentPage: h("div", { class: "current-page", hidden: true }),
-		currentRow: h("ul", {
-			class: "case-pages",
-			id: "case-current-page",
-			"aria-labelledby": "case-current-label",
-		}),
 		rename: h(
 			"div",
 			{ class: "rename", id: "rename", hidden: true },
@@ -2254,6 +2313,7 @@ function createParts(c: Case, actions: Actions): CaseParts {
 				"button",
 				{
 					type: "button",
+					class: "small",
 					id: "match-size",
 					title:
 						"Resize the browser window so this tab is as large as it was when the marks were made",
@@ -2347,6 +2407,26 @@ function createParts(c: Case, actions: Actions): CaseParts {
 			},
 			"Save summary",
 		),
+		summaryAdd: h(
+			"button",
+			{
+				type: "button",
+				class: "link summary-add",
+				id: "summary-add",
+				"aria-expanded": "false",
+				"aria-controls": "summary-body",
+				title:
+					"What should change, as agreed. Whoever loads this case sees it first.",
+				onclick: () => {
+					created.summaryOpen = true;
+					showSummary(created);
+					verdict.focus();
+				},
+			},
+			...withIcon("add", "Summary for the developer"),
+		),
+		summaryBody: h("div", { class: "verdict-body", id: "summary-body" }),
+		summaryOpen: false,
 		marks: h("section"),
 		marksKey: "",
 		pickedAt: undefined,
@@ -2373,63 +2453,61 @@ function createParts(c: Case, actions: Actions): CaseParts {
 	created.teamRow.append(h("dt", {}, "Team"), h("dd", {}, created.team));
 	created.pageRow.append(h("dt", {}, "Page"), h("dd", {}, created.meta));
 	created.siteRow.append(created.siteLabel, created.siteText);
-	created.currentPage.append(
-		h("p", { class: "label", id: "case-current-label" }, "Current page"),
-		created.currentRow,
-	);
-	created.pagesSection.append(
-		created.currentPage,
-		created.sitesHeading,
-		created.groupsBox,
-	);
+	created.linkFact.append(h("dt", {}, "Link"), h("dd", {}, created.linkRow));
+	created.pagesSection.append(created.sitesHeading, created.groupsBox);
 	const fact = (label: string, ...value: (Node | string)[]) =>
 		h("div", { class: "fact" }, h("dt", {}, label), h("dd", {}, ...value));
+	// The case's own bar: its title and its menu stay in view under the top
+	// bar while the case scrolls, as the marks' heading does under it (the
+	// owner). Not while it is renamed: the form is as high as it needs.
+	const caseBar = h(
+		"div",
+		{ class: "case-bar", id: "case-bar" },
+		created.titleRow,
+		created.rename,
+	);
+	created.summaryBody.append(
+		h(
+			"div",
+			{ class: "verdict-head" },
+			h("label", { for: "verdict" }, "Summary for the developer"),
+			verdictStatus,
+			created.saveVerdict,
+		),
+		h(
+			"p",
+			{ class: "meta field-help", id: "verdict-help" },
+			"What should change, as agreed. Whoever loads this case sees it first.",
+		),
+		verdict,
+		created.summaryBy,
+	);
+	// The head under the title: what comes next, then only what the case
+	// has (the owner: "a lot of things before the actual marks start").
 	const header = h(
 		"section",
 		{ class: "case-header" },
-		// The head: the title, its counts, one action (DEC-061).
-		created.titleRow,
-		created.rename,
 		created.closedLine,
-		created.counts,
 		created.next.el,
 		created.leaving,
 		created.saved,
-		// A case's several pages under "Site" or "Sites": each site a heading
-		// that opens and closes its list, at the panel's full width (DEC-065,
-		// DEC-067).
+		// A case's several pages (DEC-065, DEC-067): each site a heading
+		// that opens and closes its list, at the panel's full width.
 		created.pagesSection,
-		// The case's facts, one quiet block of label and value.
+		// What the case has of these, a label and its value per row: the
+		// one page of a case that has one; its link, once it has one ("Add
+		// a link…" is in the menu); "On this device only" beside a team.
 		h(
 			"dl",
 			{ class: "case-facts", id: "case-facts" },
 			created.pageRow,
-			created.siteRow,
+			created.linkFact,
 			created.teamRow,
-			fact("Link", created.linkRow),
-			fact("Made at", h("span", {}, created.madeAt, ", ", created.madeOn)),
 		),
 		created.origin,
 		// What the whole case comes to: the case's, not a mark's. Stored as
-		// verdict, its name before (DEC-019).
-		h(
-			"div",
-			{ class: "verdict" },
-			h(
-				"div",
-				{ class: "verdict-head" },
-				h("label", { for: "verdict" }, "Summary for the developer"),
-				verdictStatus,
-				created.saveVerdict,
-			),
-			h(
-				"p",
-				{ class: "meta field-help", id: "verdict-help" },
-				"What should change, as agreed. Whoever loads this case sees it first.",
-			),
-			verdict,
-			created.summaryBy,
-		),
+		// verdict, its name before (DEC-019). One line while there is none.
+		h("div", { class: "verdict" }, created.summaryAdd, created.summaryBody),
 	);
 	// What the tab in front shows of the case (DEC-022, DEC-023): under the
 	// head, where the marks start, so the head does not move with the tab.
@@ -2442,14 +2520,28 @@ function createParts(c: Case, actions: Actions): CaseParts {
 		created.size,
 	);
 	caseView.replaceChildren(
+		caseBar,
 		header,
 		created.accessPointer,
 		thisTab,
 		created.marks,
 		created.thread,
 		created.shots,
-		// Closing files the case away: at the end; Delete case is in the menu.
-		h("section", { class: "case-footer" }, created.closeButton),
+		// What is true of the case from its start, last: where and when it
+		// was made (the size shows again above the marks while the tab's
+		// differs). Closing files the case away: at the end; Delete case is
+		// in the menu.
+		h(
+			"section",
+			{ class: "case-footer", "aria-label": "About this case" },
+			h(
+				"dl",
+				{ class: "case-facts case-about", id: "case-about" },
+				created.siteRow,
+				fact("Made at", h("span", {}, created.madeAt, ", ", created.madeOn)),
+			),
+			created.closeButton,
+		),
 		// Always in reach while a case is open (DEC-063): adding marks, and
 		// the marks shown or not on the tab. Sticky at the panel's bottom, it
 		// rests after the content, so it never covers the last row. On a tab
@@ -2553,7 +2645,12 @@ function tabLineText(
 		return "Adding marks: draw on the page. Each mark is saved into this case when its comment is done.";
 	const tabId = state.tab?.id;
 	if (tabId === undefined) return undefined;
-	if (state.hiddenOn.has(tabId)) return "Marks are hidden on this tab.";
+	// Hidden, the page keeps the pill; taken off by its ×, or the page
+	// loaded again since, nothing of the case is there (DEC-088).
+	if (state.hiddenOn.has(tabId))
+		return state.overlay?.hiddenCase === c.id
+			? "Marks are hidden on this tab."
+			: "Marks are not shown on this tab.";
 	if (
 		state.drawing === tabId &&
 		!(state.loaded?.caseId === c.id && state.loaded.tabId === tabId)
@@ -2585,6 +2682,8 @@ export function lostMarksText(title: string | undefined, lost: number): string {
 /** Draw the title, or the rename form in its place (DEC-026). */
 function renderTitle(state: PanelState, p: CaseParts, c: Case): void {
 	p.title.textContent = c.title;
+	// One line in the case's bar: the whole of a long title is its tooltip.
+	p.title.title = c.title;
 	const renaming = state.renaming?.caseId === c.id ? state.renaming : undefined;
 	p.titleRow.hidden = renaming !== undefined;
 	p.rename.hidden = renaming === undefined;
@@ -2619,6 +2718,9 @@ function renderTitle(state: PanelState, p: CaseParts, c: Case): void {
 function renderLink(state: PanelState, p: CaseParts, c: Case): void {
 	const editing = state.linking?.caseId === c.id ? state.linking : undefined;
 	const link = c.link;
+	// The row is there once the case has a link, and while one is typed:
+	// "Add a link…" is in the case's menu.
+	p.linkFact.hidden = editing === undefined && link === undefined;
 	p.linkOpen.hidden = editing !== undefined || link === undefined;
 	if (link === undefined) {
 		p.linkOpen.removeAttribute("href");
@@ -2630,20 +2732,18 @@ function renderLink(state: PanelState, p: CaseParts, c: Case): void {
 		p.linkOpen.title = link;
 		p.linkOpen.textContent = shortUrl(link);
 	}
-	p.linkEdit.hidden = editing !== undefined;
-	p.linkEdit.textContent = link === undefined ? "Add a link" : "Edit";
-	p.linkEdit.setAttribute(
-		"aria-label",
-		link === undefined ? "Add a link to this case" : "Edit this case's link",
-	);
+	p.linkEdit.hidden = editing !== undefined || link === undefined;
+	p.linkEdit.textContent = "Edit";
+	p.linkEdit.setAttribute("aria-label", "Edit this case's link");
 	p.linkForm.hidden = editing === undefined;
 	if (editing === undefined) {
 		if (!p.linkFormOpen) return;
 		p.linkFormOpen = false;
-		// The keyboard is back where the edit started.
+		// The keyboard is back where the edit started: the link's Edit, or
+		// the menu that has "Add a link…".
 		const at = document.activeElement;
 		if (at === null || at === document.body || p.linkForm.contains(at))
-			queueMicrotask(() => p.linkEdit.focus());
+			queueMicrotask(() => (p.linkEdit.hidden ? p.more : p.linkEdit).focus());
 		return;
 	}
 	if (p.linkField.value !== editing.text) p.linkField.value = editing.text;
@@ -2659,28 +2759,25 @@ function renderLink(state: PanelState, p: CaseParts, c: Case): void {
 
 // --- a mark's status and its actions ---------------------------------------
 
-/** "3 open", "1 open, 2 to verify", "no marks": for the import prompt. */
+/** "3 open", "1 open, 2 fixed", "no marks": for the import prompt and a card's name. */
 function marksText(c: Case): string {
-	const n = caseCounts(c);
-	const parts = STATUS_GROUPS.filter((g) => n[g] > 0).map(
-		(g) => `${n[g]} ${GROUP_LABEL[g].toLowerCase()}`,
-	);
-	return parts.length > 0 ? parts.join(", ") : "no marks";
+	return countsText(statusCounts(c), ", ") || "no marks";
 }
 
 /**
- * How far the case has come, as a bar: open, to verify, verified, dismissed
- * (DEC-023). The chips or the counts beside it say it in words: the bar is
- * only a picture. A span: it also sits inside a case's button in the list.
+ * How far the case has come, as a bar: a part per status, in their order
+ * (DEC-023, DEC-090). The chips or the counts beside it say it in words: the
+ * bar is only a picture. A span: it also sits inside a case's button in the
+ * list.
  */
 function statusBar(c: Case): HTMLElement | null {
 	if (c.marks.length === 0) return null;
-	const n = caseCounts(c);
+	const n = statusCounts(c);
 	return h(
 		"span",
 		{ class: "progress", "aria-hidden": "true" },
-		...STATUS_GROUPS.filter((g) => n[g] > 0).map((g) =>
-			h("span", { "data-kind": g, style: `flex-grow: ${n[g]}` }),
+		...MARK_STATUSES.filter((status) => n[status] > 0).map((status) =>
+			h("span", { "data-status": status, style: `flex-grow: ${n[status]}` }),
 		),
 	);
 }
@@ -2728,55 +2825,92 @@ function attentionBadge(label: string, title?: string): HTMLElement {
 	);
 }
 
-/** "Needs attention 2" among the status chips, while a mark is flagged: it filters the list too (DEC-087). */
-function attentionChip(
-	c: Case,
-	filter: MarkGroup | undefined,
-	actions: Actions,
-): HTMLElement | null {
-	const n = groupCount(c, "attention");
-	if (n === 0) return null;
-	const on = filter === "attention";
+/** A status's sign, beside its word: told apart without colour (as a pill's). */
+const STATUS_SIGN: Record<MarkStatus, string> = {
+	open: "●",
+	fixed: "◐",
+	verified: "✓",
+	wontfix: "–",
+	cantreproduce: "–",
+};
+
+/** A chip of the status filter: its key, and what a press makes of the filter. */
+function filterChip(
+	key: string,
+	pressed: boolean,
+	title: string,
+	press: () => void,
+	...content: (Node | string | null)[]
+): HTMLButtonElement {
 	return h(
 		"button",
 		{
 			type: "button",
-			class: "chip flag-chip",
-			"data-group": "attention",
-			"aria-pressed": String(on),
-			title: on
-				? "Show all marks again"
-				: "Show only the marks flagged as needing attention",
-			onclick: () => actions.filterMarks(c.id, on ? undefined : "attention"),
+			class: "chip",
+			"data-chip": key,
+			"aria-pressed": String(pressed),
+			title,
+			onclick: press,
 		},
-		attentionSign(13),
-		" Needs attention ",
-		h("span", { class: "count" }, String(n)),
+		...content,
 	);
 }
 
-/** A chip's sign, beside its word: told apart without colour. */
-const CHIP_SIGN: Record<StatusGroup, string> = {
-	open: "●",
-	toVerify: "◐",
-	verified: "✓",
-	dismissed: "–",
-};
-
 /**
- * The case's summary (DEC-023): the bar, and under it a chip per status with
- * marks, the legend and the filter in one. A click shows only those marks,
- * another all again.
+ * The case's summary (DEC-023) and the status filter (DEC-090, the web
+ * app's): the bar, and under it All, a chip per status with marks, and
+ * Needs attention while a mark is flagged (DEC-087). Several can be
+ * pressed: the marks of any status pressed show, and with Needs attention
+ * only the flagged ones of them. None pressed, or all five, is All. A chip
+ * that counts no mark is left out unless it is pressed. The counts are of
+ * the page the list is filtered by.
  */
 function statusBlock(
 	c: Case,
-	filter: MarkGroup | undefined,
+	filter: MarkFilter,
 	actions: Actions,
 	/** The page the list is filtered by: the counts are its marks'. */
 	page?: CasePage,
 ): HTMLElement | null {
 	if (c.marks.length === 0) return null;
-	const n = caseCounts(c);
+	const n = statusCounts(c);
+	const flagged = flaggedCount(c);
+	const on = isFilterOn(filter);
+	const set = (next: MarkFilter) => actions.filterMarks(c.id, next);
+	const statusChip = (status: MarkStatus) => {
+		const pressed = filter.statuses.includes(status);
+		const word = statusWord(status);
+		const chip = filterChip(
+			status,
+			pressed,
+			pressed
+				? `Stop showing the marks that are ${word}`
+				: filter.statuses.length > 0
+					? `Show the marks that are ${word} too`
+					: `Show only the marks that are ${word}`,
+			() => set(toggleStatus(filter, status)),
+			h("span", { class: "sign", "aria-hidden": "true" }, STATUS_SIGN[status]),
+			` ${STATUS_LABEL[status]} `,
+			h("span", { class: "count" }, String(n[status])),
+		);
+		chip.dataset["status"] = status;
+		return chip;
+	};
+	const attentionChip =
+		flagged === 0 && !filter.attention
+			? null
+			: filterChip(
+					"attention",
+					filter.attention,
+					filter.attention
+						? "Show the marks whether or not they are flagged"
+						: "Show only the marks flagged as needing attention",
+					() => set({ ...filter, attention: !filter.attention }),
+					attentionSign(13),
+					" Needs attention ",
+					h("span", { class: "count" }, String(flagged)),
+				);
+	attentionChip?.classList.add("flag-chip");
 	return h(
 		"div",
 		{ class: "status-block", id: "case-status" },
@@ -2784,36 +2918,27 @@ function statusBlock(
 		h(
 			"div",
 			{ class: "chips", role: "group", "aria-label": "Show marks by status" },
-			...STATUS_GROUPS.filter((g) => n[g] > 0).map((g) =>
-				h(
-					"button",
-					{
-						type: "button",
-						class: "chip",
-						"data-group": g,
-						"aria-pressed": String(filter === g),
-						title:
-							filter === g
-								? "Show all marks again"
-								: `Show only the marks that are ${GROUP_LABEL[g].toLowerCase()}`,
-						onclick: () =>
-							actions.filterMarks(c.id, filter === g ? undefined : g),
-					},
-					h("span", { class: "sign", "aria-hidden": "true" }, CHIP_SIGN[g]),
-					` ${GROUP_LABEL[g]} `,
-					h("span", { class: "count" }, String(n[g])),
-				),
+			filterChip(
+				"all",
+				!on,
+				"Show all marks",
+				() => set(NO_FILTER),
+				"All ",
+				h("span", { class: "count" }, String(c.marks.length)),
 			),
-			attentionChip(c, filter, actions),
+			...MARK_STATUSES.filter(
+				(status) => n[status] > 0 || filter.statuses.includes(status),
+			).map(statusChip),
+			attentionChip,
 		),
-		n.open + n.toVerify === 0
+		n.open + n.fixed === 0
 			? h(
 					"p",
 					{ class: "meta all-done" },
 					h("span", { class: "sign", "aria-hidden": "true" }, "✓"),
 					page === undefined
-						? " All marks are verified or dismissed."
-						: ` All marks on ${pageLabel(page)} are verified or dismissed.`,
+						? " Every mark is verified, won't fix or can't reproduce."
+						: ` Every mark on ${pageLabel(page)} is verified, won't fix or can't reproduce.`,
 				)
 			: null,
 	);
@@ -2844,12 +2969,12 @@ interface HistoryLine {
 	imported: boolean;
 }
 
-/** A resolution as history: how it was settled, then its verification. */
+/** A status record as history, as the web app says it: "Set to fixed", then its verification. */
 function resolutionHistory(r: Resolution): HistoryLine[] {
 	return [
 		{
 			kind: r.kind,
-			label: RESOLUTION_LABEL[r.kind],
+			label: `Set to ${KIND_LABEL[r.kind].toLowerCase()}`,
 			at: r.at,
 			app: r.app,
 			user: r.user,
@@ -2886,7 +3011,7 @@ export function byWhom(
 	return user ? ` by ${user.name}` : "";
 }
 
-/** What became of the mark, oldest first: each reopen, then how it is settled now. */
+/** What became of the mark, oldest first: each reopen, then who set its status now. */
 function historyList(a: Mark): HTMLElement | null {
 	const lines: HistoryLine[] = [];
 	for (const r of a.reopens ?? [])
@@ -2908,8 +3033,9 @@ function historyList(a: Mark): HTMLElement | null {
 			h(
 				"li",
 				{ "data-kind": l.kind },
+				// "Set to fixed by Dana · 13 Nov, 11:00", as the web app writes it.
 				h("span", { class: "kind" }, l.label),
-				` ${historyTime(l.at)}${byWhom(l.app, l.user)}${l.imported ? ", as the file says" : ""}`,
+				`${byWhom(l.app, l.user)} · ${historyTime(l.at)}${l.imported ? ", as the file says" : ""}`,
 				l.note ? h("span", { class: "note" }, ` · ${l.note}`) : null,
 			),
 		),
@@ -2939,9 +3065,9 @@ function markButton(
 	);
 }
 
-const VERIFIED_TITLE = "The fix holds on the page you checked";
+const VERIFIED_TITLE = "You verified the fix on the page: it holds";
 const REOPEN_TITLE =
-	"Open the mark again, with a note on what is still wrong; how it was settled stays in its history";
+	"Set the mark back to open, with a note on what is still wrong; its status so far stays in its history";
 
 /**
  * A mark just verified (DEC-061): its row closes, and once it is drawn as
@@ -2964,14 +3090,14 @@ export const VERIFIED_WAIT_MS = 5000;
 
 /**
  * Verify, and the same press as "Verify anyway" on a mark of another page
- * (DEC-079): quiet, for a mark checked somewhere the panel cannot tell.
+ * (DEC-079): quiet, for a mark verified somewhere the panel cannot tell.
  */
 const verifyButton = (c: Case, a: Mark, actions: Actions, anyway = false) =>
 	markButton(
 		anyway ? "Verify anyway" : "Verify",
 		anyway ? "verify-anyway" : "verify",
 		anyway
-			? `You checked it somewhere else: set mark ${a.number} verified`
+			? `You verified it somewhere else: set mark ${a.number} verified`
 			: VERIFIED_TITLE,
 		() => {
 			const undo = verifying(c.id, a.id);
@@ -2999,7 +3125,7 @@ const verifyButton = (c: Case, a: Mark, actions: Actions, anyway = false) =>
 
 /** What a mark to verify of another page offers, said in its open row (DEC-079). */
 export const AWAY_HINT =
-	"Open its page to verify it there, or verify anyway if you checked it elsewhere.";
+	"Open its page to verify it there, or verify anyway if you verified it elsewhere.";
 
 /**
  * In place of Verify on a mark of another page (DEC-079): its page, opened
@@ -3372,7 +3498,7 @@ function scrollToOpened(row: HTMLElement): void {
 /**
  * Where the focus goes after a Verify: the next mark to verify, else the
  * row's head. One that can be verified on the page in front comes first (the
- * page being checked is done before another is opened, DEC-079); then one
+ * page being verified is done before another is opened, DEC-079); then one
  * of another page (`away`), whose row offers to open its page.
  */
 export function afterVerify(
@@ -3429,6 +3555,18 @@ const imagesNote = (a: Mark) => {
 	return n === 0 ? "" : ` and its ${n} added image${n === 1 ? "" : "s"}`;
 };
 
+/** Set status… (DEC-090): the strong button on an open mark, a quiet one on the others. */
+const setStatusButton = (c: Case, a: Mark, actions: Actions, strong: boolean) =>
+	markButton(
+		"Set status…",
+		"set-status",
+		strong
+			? "Set it fixed, verified, won't fix or can't reproduce, with a note if you like"
+			: "Set another status, or change its note",
+		() => actions.editMark(c, a, "status"),
+		strong,
+	);
+
 /** The buttons a mark's status calls for, the strong one first (DEC-023). */
 function markActions(
 	c: Case,
@@ -3445,8 +3583,16 @@ function markActions(
 	} | null = null,
 	/** Whether the flag's commands are offered (DEC-087); none: as on a case of this browser. */
 	flags: FlagOffer = { offered: true },
+	/**
+	 * The copy for an AI app: offered (`may`), and what the last one did
+	 * (`said`), while that is said.
+	 */
+	copy: { may: boolean; said?: { ok: boolean; text: string } | undefined } = {
+		may: false,
+	},
 ): HTMLElement {
 	const status = markStatus(a);
+	const copied = copy.said?.ok === true;
 	// Needs attention…: on a mark that may be flagged and is not, where the
 	// flag is offered; left out elsewhere, no dead button on every mark
 	// (DEC-087). A flagged mark is cleared where its flag is shown.
@@ -3460,18 +3606,10 @@ function markActions(
 					false,
 				)
 			: null;
-	return h(
+	const row = h(
 		"div",
 		{ class: "mark-actions" },
-		status === "open"
-			? markButton(
-					"Resolve…",
-					"resolve",
-					"Mark it fixed, verified, won't fix or can't reproduce, with a note if you like",
-					() => actions.editMark(c, a, "resolve"),
-					true,
-				)
-			: null,
+		status === "open" ? setStatusButton(c, a, actions, true) : null,
 		status !== "fixed"
 			? null
 			: away === null
@@ -3483,14 +3621,7 @@ function markActions(
 			? verifyButton(c, a, actions, true)
 			: null,
 		status === "open" ? null : reopenButton(c, a, actions),
-		status === "open"
-			? null
-			: markButton(
-					"Change…",
-					"change",
-					"Change how it was settled, or its note",
-					() => actions.editMark(c, a, "resolve"),
-				),
+		status === "open" ? null : setStatusButton(c, a, actions, false),
 		markButton(
 			"Edit comment",
 			"comment",
@@ -3513,6 +3644,41 @@ function markActions(
 				onclick: () => actions.deleteMark(c, a),
 			},
 			...withIcon("delete", armed ? "Really delete?" : "Delete mark"),
+		),
+	);
+	if (!copy.may) return row;
+	// The web app's "Copy mark N for your AI app": after the status change,
+	// before the comment's edit and Delete. Its words stay, so the row does
+	// not move: the icon turns to a tick and the line under the row says it.
+	row.querySelector('[data-mark-action="comment"]')?.before(
+		h(
+			"button",
+			{
+				type: "button",
+				class: "small",
+				"data-mark-action": "copy-ai",
+				"aria-label": `Copy mark ${a.number} for your AI app`,
+				title:
+					"Instructions for your AI app to fix this mark: the tools it needs and what to do",
+				...(copied ? { "data-copied": true } : {}),
+				onclick: () => actions.copyMarkForAiApp(c, a),
+			},
+			...withIcon(copied ? "check" : "copy", "Copy for your AI app"),
+		),
+	);
+	// Always there while the copy is: a status line that is filled is said.
+	return h(
+		"div",
+		{ class: "mark-actions-box" },
+		row,
+		h(
+			"p",
+			{
+				class: `meta mark-copied${copy.said ? "" : " visually-hidden"}`,
+				role: "status",
+				"data-mark-copied": "",
+			},
+			copy.said?.text ?? "",
 		),
 	);
 }
@@ -3547,23 +3713,16 @@ function focusOnOpen(form: string, field: HTMLElement): void {
 	});
 }
 
-/** The four ways Resolve… and Change… settle a mark. */
-const CHOICE_LABEL: Record<ResolveChoice, string> = {
-	fixed: "Fixed, to verify",
-	verified: "Fixed and verified",
-	wontfix: RESOLUTION_LABEL.wontfix,
-	cantreproduce: RESOLUTION_LABEL.cantreproduce,
-};
-
-function resolveForm(
+function statusForm(
 	c: Case,
 	a: Mark,
-	kind: ResolveChoice,
+	kind: StatusChoice,
 	note: string,
 	actions: Actions,
 ): HTMLElement {
-	const name = `resolution-${a.id}`;
-	const noteId = `resolution-note-${a.id}`;
+	const name = `status-${a.id}`;
+	const noteId = `status-note-${a.id}`;
+	const headId = `status-head-${a.id}`;
 	const noteField: HTMLInputElement = h("input", {
 		type: "text",
 		class: "note",
@@ -3579,16 +3738,26 @@ function resolveForm(
 	});
 	const chosen = () =>
 		(form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)
-			?.value ?? kind) as ResolveChoice;
-	const submit = () => actions.resolveMark(c, a, chosen(), noteField.value);
+			?.value ?? kind) as StatusChoice;
+	const submit = () => actions.setMarkStatus(c, a, chosen(), noteField.value);
 	const form = h(
 		"div",
-		{ class: "mark-form", "data-form": "resolve" },
+		{
+			class: "mark-form",
+			"data-form": "set-status",
+			role: "group",
+			"aria-labelledby": headId,
+		},
+		h(
+			"p",
+			{ class: "form-head", id: headId },
+			`Set the status of mark ${a.number}`,
+		),
 		h(
 			"fieldset",
 			{},
-			h("legend", {}, `Mark ${a.number} is`),
-			...RESOLVE_CHOICES.map((k) =>
+			h("legend", {}, "Status"),
+			...STATUS_CHOICES.map((k) =>
 				h(
 					"label",
 					{ class: "choice" },
@@ -3597,9 +3766,19 @@ function resolveForm(
 						name,
 						value: k,
 						checked: k === kind,
+						"aria-describedby": `${name}-${k}-help`,
 						onchange: () => actions.typeMark({ kind: k }),
 					}),
-					CHOICE_LABEL[k],
+					h(
+						"span",
+						{ class: "choice-text" },
+						STATUS_LABEL[k],
+						h(
+							"span",
+							{ class: "choice-help", id: `${name}-${k}-help` },
+							STATUS_CHOICE_HELP[k],
+						),
+					),
 				),
 			),
 		),
@@ -3618,7 +3797,7 @@ function resolveForm(
 				{
 					type: "button",
 					class: "strong small",
-					"data-mark-action": "resolve-done",
+					"data-mark-action": "set-status-done",
 					onclick: submit,
 				},
 				"Save",
@@ -3634,7 +3813,7 @@ function resolveForm(
 			),
 		),
 	);
-	focusOnOpen(`${a.id}:resolve`, noteField);
+	focusOnOpen(`${a.id}:status`, noteField);
 	return form;
 }
 
@@ -3846,7 +4025,7 @@ function attentionForm(
 			h(
 				"p",
 				{ class: "meta field-help", id: `attention-help-${a.id}` },
-				"Ask the question itself in a comment on the mark. Resolving the mark or closing the case clears the flag.",
+				"Ask the question itself in a comment on the mark. Setting the mark's status or closing the case clears the flag.",
 			),
 		),
 		h(
@@ -4054,9 +4233,9 @@ function renderPages(
 	// A count pressed is drawn anew: the keyboard's focus stays on it (or on
 	// the title it was on), in the same row.
 	const at = document.activeElement as HTMLElement | null;
-	const list = [...p.groups.map((g) => g.list), p.currentRow].find(
-		(ul) => at !== null && ul.contains(at),
-	);
+	const list = p.groups
+		.map((g) => g.list)
+		.find((ul) => at !== null && ul.contains(at));
 	const focused =
 		at !== null && list !== undefined
 			? {
@@ -4093,13 +4272,8 @@ function renderPages(
 			return undefined;
 		return shown.map((o) => hostOf(o)).join(", ");
 	};
-	// `current`: the row above the heading, which its label names; `group`:
-	// the heading a row is under.
-	const row = (
-		page: (typeof pages)[number],
-		current = false,
-		group?: string,
-	) => {
+	// `group`: the heading a row is under.
+	const row = (page: (typeof pages)[number], group?: string) => {
 		const marks = marksOn(page.url);
 		const front = here !== undefined && here.url === page.url;
 		const title = page.title.trim();
@@ -4118,7 +4292,7 @@ function renderPages(
 			: whole;
 		const nameClass = `page-name${title ? "" : " cut-start"}`;
 		const filtered = byPage.page?.url === page.url;
-		const sayCurrent = front && !current && !said;
+		const sayCurrent = front && !said;
 		if (sayCurrent) said = true;
 		const marked = hostLine(hosts, group);
 		return h(
@@ -4164,26 +4338,25 @@ function renderPages(
 	groups.forEach((g, i) => {
 		const parts = p.groups[i];
 		if (parts === undefined) return;
-		parts.count.textContent = String(g.pages.length);
-		parts.list.replaceChildren(
-			...g.pages.map((page) => row(page, false, g.name)),
-		);
+		const n = g.pages.length;
+		parts.count.textContent = `${n} page${n === 1 ? "" : "s"}`;
+		// The page in front, on its site's heading: there while the list is
+		// closed (the style sheet takes it off an open one, whose row says it).
+		const front = g.pages.find((page) => page.url === here?.url);
+		parts.here.hidden = front === undefined;
+		parts.here.textContent =
+			front === undefined ? "" : `This tab: ${pageLabel(front)}`;
+		parts.list.replaceChildren(...g.pages.map((page) => row(page, g.name)));
 	});
-	// The page in front, said above the heading: there while the list is closed.
-	const current = pages.find((page) => page.url === here?.url);
-	p.currentPage.hidden = current === undefined;
-	p.currentRow.replaceChildren(...(current ? [row(current, true)] : []));
 	// Moved or made again, a focused element loses the focus: it goes back to
 	// the same heading, or to the same row, in its list or, where that list
 	// is gone (its site left the case), in the first that has the page.
 	if (at !== null && at.isConnected && document.activeElement !== at)
 		at.focus();
 	if (focused?.page !== undefined) {
-		const lists = [
-			focused.list,
-			...p.groups.map((g) => g.list),
-			p.currentRow,
-		].filter((ul) => ul.isConnected);
+		const lists = [focused.list, ...p.groups.map((g) => g.list)].filter(
+			(ul) => ul.isConnected,
+		);
 		for (const ul of lists) {
 			const li = [...ul.children].find(
 				(x) => (x as HTMLElement).dataset["page"] === focused.page,
@@ -4217,6 +4390,10 @@ function renderCase(state: PanelState, actions: Actions): void {
 		state.verdictStatus ?? (draft === undefined ? "" : "Not saved yet");
 	// Only while the text differs from what is stored.
 	p.saveVerdict.hidden = draft === undefined;
+	// The field once the case has a summary or one is being typed; it then
+	// stays, also when emptied.
+	if (verdict !== "") p.summaryOpen = true;
+	showSummary(p);
 	const summaryWho = c.summaryBy
 		? byline(c.summaryBy.user, c.summaryBy.app)
 		: undefined;
@@ -4258,12 +4435,6 @@ function renderCase(state: PanelState, actions: Actions): void {
 	p.siteRow.hidden = sites.length === 0;
 	p.siteLabel.textContent = sites.length > 1 ? "Sites" : "Site";
 	p.siteText.textContent = sites.join(", ");
-	// The status counts under the title, as the bar and chips count them.
-	const n = c.marks.length;
-	p.counts.textContent =
-		n === 0
-			? "No marks yet"
-			: `${n} mark${n === 1 ? "" : "s"}: ${marksText(c)}`;
 	p.linkMenu.textContent =
 		c.link === undefined ? "Add a link…" : "Change link…";
 	// The window the marks of the page in front were made in (DEC-038).
@@ -4275,7 +4446,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 	p.size.hidden =
 		size === undefined || sameSize(size, madeAt) || !sizeMatters(size, madeAt);
 	p.sizeText.textContent = size
-		? `This tab is ${sizeOf(size)}; the marks were made at ${sizeOf(madeAt)}. `
+		? `This tab: ${sizeOf(size)}. Marks made at ${sizeOf(madeAt)}. `
 		: "";
 	setHint(
 		p.origin,
@@ -4360,15 +4531,12 @@ function renderCase(state: PanelState, actions: Actions): void {
 	// With a team (DEC-039): whether the case is the team's, and what a
 	// delete then means.
 	const sync = caseSync(state.cloud, c.id);
-	p.team.hidden = sync.kind === "off";
+	// Said only of a case the team does not have: which team the cases sync
+	// with is the account's, in the top bar (`account-menu.ts`).
+	p.team.hidden = sync.kind !== "local";
 	p.teamRow.hidden = p.team.hidden;
 	p.team.dataset["sync"] = sync.kind;
-	p.teamText.textContent =
-		sync.kind === "synced"
-			? `Synced with “${sync.team}”`
-			: sync.kind === "local"
-				? "On this device only. "
-				: "";
+	p.teamText.textContent = sync.kind === "local" ? "On this device only. " : "";
 	p.share.hidden = !sync.mayShare;
 	// Closed: filed away, not frozen (DEC-046). Whoever may change the case
 	// may close it; in a team, the role says.
@@ -4470,12 +4638,15 @@ function renderCase(state: PanelState, actions: Actions): void {
 	const byPage = pageFilter(c, state.markPage, state.tab?.url);
 	const onPage: Case = { ...c, marks: c.marks.filter(byPage.shows) };
 	const f = state.markFilter;
-	const filter =
+	const held =
 		f?.caseId === c.id &&
-		groupCount(onPage, f.group) > 0 &&
-		c.marks.every((a) => a.number <= f.upTo)
-			? f.group
-			: undefined;
+		filterCount(onPage, f) > 0 &&
+		c.marks.every((a) => a.number <= f.upTo);
+	const filter: MarkFilter = held
+		? { statuses: f.statuses, attention: f.attention }
+		: NO_FILTER;
+	// The mark changed last under the filter, which stays in the list (the web app's rule).
+	const keptMark = held ? f.kept : undefined;
 	const pageKeyNow = JSON.stringify([
 		byPage.choice ?? null,
 		byPage.page?.url ?? null,
@@ -4487,9 +4658,9 @@ function renderCase(state: PanelState, actions: Actions): void {
 	// survives a save or a sync.
 	const pageCounts = marksByPage(c);
 	const statusKey = JSON.stringify([
-		filter ?? null,
-		caseCounts(onPage),
-		groupCount(onPage, "attention"),
+		filter,
+		statusCounts(onPage),
+		flaggedCount(onPage),
 		pageKeyNow,
 		front?.url ?? null,
 		byPage.unread ?? false,
@@ -4506,8 +4677,8 @@ function renderCase(state: PanelState, actions: Actions): void {
 		const inside = at !== null && p.status.contains(at);
 		const refocus = !inside
 			? undefined
-			: at.dataset["group"] !== undefined
-				? `[data-group="${at.dataset["group"]}"]`
+			: at.dataset["chip"] !== undefined
+				? `[data-chip="${at.dataset["chip"]}"]`
 				: at.dataset["pageFilter"] !== undefined
 					? `[data-page-filter="${at.dataset["pageFilter"]}"]`
 					: at.id === "marks-page"
@@ -4530,6 +4701,8 @@ function renderCase(state: PanelState, actions: Actions): void {
 	if (edit === undefined) focusedForm = undefined;
 	const markArmed = state.markDeleteArmed?.markId;
 	const imageArmed = state.imageDeleteArmed;
+	// A mark's copy for an AI app, where the case's is offered: the server has it.
+	const mayCopy = mayCopyMark(c, whereIs(state.cloud, c));
 	// Images added here the team does not have, and why (DEC-058).
 	const notSent = state.cloud.status?.notSent?.[c.id];
 	// A mark's pin was clicked on the page (DEC-027): its row opens, once.
@@ -4541,7 +4714,8 @@ function renderCase(state: PanelState, actions: Actions): void {
 	const flags = flagOffer(state.cloud, c.id);
 	const marksKey = JSON.stringify([
 		picked?.at ?? null,
-		filter ?? null,
+		filter,
+		keptMark ?? null,
 		pageKeyNow,
 		state.tab?.url ? (pageInFront(c, state.tab.url)?.url ?? null) : null,
 		c.updatedAt,
@@ -4564,12 +4738,16 @@ function renderCase(state: PanelState, actions: Actions): void {
 		// A mark's comments: one in edit, a Delete asked once, earlier ones shown.
 		threadStateKey(c.id),
 		threadContext,
+		mayCopy,
+		state.markCopied?.caseId === c.id ? state.markCopied : null,
 	]);
 	if (marksKey !== p.marksKey) {
 		const sorted = [...onPage.marks]
 			.sort((x, y) => x.number - y.number)
-			.filter((a) => filter === undefined || inGroup(a, filter));
-		const narrowed = filter !== undefined || byPage.choice !== undefined;
+			.filter((a) => a.id === keptMark || passesFilter(a, filter));
+		const matching = sorted.filter((a) => passesFilter(a, filter)).length;
+		const changed = sorted.find((a) => !passesFilter(a, filter))?.number;
+		const narrowed = isFilterOn(filter) || byPage.choice !== undefined;
 		const showAll = () => {
 			actions.filterMarks(c.id, undefined);
 			actions.filterPage(c.id, undefined);
@@ -4614,6 +4792,11 @@ function renderCase(state: PanelState, actions: Actions): void {
 					mayLoadAndShow(c, a, state.tab?.url, true) &&
 					!(a.shape.kind === "unknown" && a.element === null),
 				changed: () => syncToggleAll(),
+				mayCopy,
+				copied:
+					state.markCopied?.caseId === c.id && state.markCopied.markId === a.id
+						? { ok: state.markCopied.ok, text: state.markCopied.text }
+						: undefined,
 			});
 		});
 		const toggleAll: HTMLButtonElement = h("button", {
@@ -4664,7 +4847,18 @@ function renderCase(state: PanelState, actions: Actions): void {
 				: h(
 						"p",
 						{ class: "meta filtered", id: "marks-filtered" },
-						`Showing ${items.length} of ${c.marks.length} marks. `,
+						`${filterLine({
+							filter,
+							page:
+								byPage.choice === undefined
+									? undefined
+									: byPage.page === undefined
+										? "on the page in front"
+										: `on ${pageLabel(byPage.page)}`,
+							matching,
+							shown: items.length,
+							changed,
+						})}. `,
 						h(
 							"button",
 							{
@@ -5047,6 +5241,10 @@ interface MarkContext {
 	busy: boolean;
 	/** A mark opened or closed by its own head. */
 	changed: () => void;
+	/** Its instructions for an AI app can be copied: the server has the case. */
+	mayCopy: boolean;
+	/** What this mark's last copy did, while that is said. */
+	copied: { ok: boolean; text: string } | undefined;
 	/** Who may write a mark's comments (DEC-061). */
 	thread: ThreadContext;
 	/** Whether the flag's commands are offered on this case, and why not (DEC-087). */
@@ -5070,7 +5268,7 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 		"data-status": status,
 		...(away ? { "data-away": "" } : {}),
 		...(m ? { "data-colour": colourOf(m) } : {}),
-		// Verified and dismissed step back; a mark to verify is to be looked at.
+		// Verified, won't fix and can't reproduce step back; a fixed mark is to be looked at.
 		...(a.resolution && status !== "fixed"
 			? { "data-resolved": a.resolution.kind }
 			: {}),
@@ -5099,14 +5297,14 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 		),
 		a.author === "ai" ? h("span", { class: "tag" }, "AI") : null,
 	);
-	// A mark of an unknown kind with no element is nowhere this version can
-	// show (DEC-066). On a tab without access none: the tool bar says why
+	// A mark of an unknown kind with no element, or none found, is nowhere
+	// this version can show (DEC-066). On a tab without access none: the tool bar says why
 	// (DEC-076; "Show marks" is not there either, so `loadFirst` is false).
 	const here =
 		!x.loadFirst &&
 		canShow(m) &&
 		x.canReach &&
-		!(a.shape.kind === "unknown" && m.status === "no-element")
+		!(a.shape.kind === "unknown" && m.candidates.length === 0)
 			? () => actions.showMatch(c.id, a, m.current)
 			: undefined;
 	if (here) showsHere.set(li, here);
@@ -5132,8 +5330,16 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 						type: "button",
 						class: "show icon-only",
 						"data-action": "show",
-						"aria-label": `Show mark ${a.number} on the page`,
-						title: `Show mark ${a.number} on the page: scroll to it and outline it`,
+						...(m !== undefined && shownWhereItWas(m)
+							? {
+									"data-where-it-was": "",
+									"aria-label": `Show where mark ${a.number} was on the page`,
+									title: `Mark ${a.number} was not found on this page. Show scrolls to where it was when it was marked.`,
+								}
+							: {
+									"aria-label": `Show mark ${a.number} on the page`,
+									title: `Show mark ${a.number} on the page: scroll to it and outline it`,
+								}),
 						onclick: here,
 					},
 					icon("show-mark"),
@@ -5164,14 +5370,14 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 				)
 			: null,
 		a.element ? h("p", { class: "meta" }, summarize(a.element)) : null,
-		m ? matchView(c.id, a, m, actions) : null,
+		m ? matchView(c.id, a, m, actions, here !== undefined) : null,
 		// What a mark to verify of another page offers, and why no Verify.
 		away && edit === undefined
 			? h("p", { class: "meta away-hint" }, x.unread ?? AWAY_HINT)
 			: null,
 		edit
-			? edit.mode === "resolve"
-				? resolveForm(c, a, edit.kind, edit.text, actions)
+			? edit.mode === "status"
+				? statusForm(c, a, edit.kind, edit.text, actions)
 				: edit.mode === "reopen"
 					? reopenForm(c, a, edit.text, actions)
 					: edit.mode === "attention"
@@ -5184,6 +5390,9 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 					actions,
 					away ? { linkTab: x.linkTab, unread: x.unread } : null,
 					x.flags,
+					// On an open mark, the one there is work to do on (where the
+					// web app has it as a button).
+					{ may: x.mayCopy && status === "open", said: x.copied },
 				),
 		// Its comments, at the mark, after what can be done with it (DEC-061).
 		markThreadView(c, a, x.thread, actions),
@@ -5463,6 +5672,12 @@ export function aiPill(ai: PanelState["ai"]): {
 	label: string;
 	dot: "off" | "problem" | "waiting" | "connected";
 	title: string;
+	/**
+	 * An app's "Allow all changes" is on (DEC-084): what that means, in a
+	 * sentence, for the pill's tooltip and its name. The switch is in the
+	 * card behind the pill.
+	 */
+	allowAll?: string;
 } {
 	if (ai.problem !== undefined) {
 		const retrying = ai.problem === "connection" && ai.active;
@@ -5475,12 +5690,30 @@ export function aiPill(ai: PanelState["ai"]): {
 					: sentence(ai.status),
 		};
 	}
-	if (ai.connected && ai.apps > 0)
+	if (ai.connected && ai.apps > 0) {
+		const manage = `Click to manage ${ai.apps === 1 ? "it" : "them"}.`;
+		if (ai.allowAll > 0) {
+			// Short: it has to fit a 345 px panel beside the way back.
+			const whose =
+				ai.apps === 1
+					? "it asks for"
+					: ai.allowAll === ai.apps
+						? "they ask for"
+						: `${ai.allowAll} of them ask${ai.allowAll === 1 ? "s" : ""} for`;
+			const allowAll = `Allow all changes is on: every change ${whose} runs without asking you, deleting a case too.`;
+			return {
+				label: "AI · all allowed",
+				dot: "connected",
+				title: `${sentence(ai.status)} ${allowAll} ${manage}`,
+				allowAll,
+			};
+		}
 		return {
 			label: `AI on · ${ai.apps} app${ai.apps === 1 ? "" : "s"}`,
 			dot: "connected",
-			title: `${sentence(ai.status)} Click to manage ${ai.apps === 1 ? "it" : "them"}.`,
+			title: `${sentence(ai.status)} ${manage}`,
 		};
+	}
 	if (ai.connected)
 		return {
 			label: "AI on, no app yet",
@@ -5516,9 +5749,14 @@ function renderPaired(state: PanelState, actions: Actions): void {
 function renderAi({ ai }: PanelState): void {
 	const pill = aiPill(ai);
 	aiLabel.textContent = pill.label;
-	// The whole status in the pill's name, for a screen reader; the pill shows the label.
-	aiStatus.textContent = ai.status;
+	// The whole status in the pill's name, for a screen reader; the pill shows
+	// the label. With it, that changes run without asking, while they do.
+	aiStatus.textContent =
+		pill.allowAll === undefined
+			? ai.status
+			: `${sentence(ai.status)} ${pill.allowAll}`;
 	aiButton.title = pill.title;
+	aiButton.toggleAttribute("data-allow-all", pill.allowAll !== undefined);
 	// Waiting for an app to pair: nothing to do but wait (a click shows how).
 	aiAction.hidden = (ai.active && !ai.connected) || ai.problem !== undefined;
 	aiAction.textContent = ai.connected ? "Manage" : "Turn on";
@@ -5704,6 +5942,8 @@ function renderViews(state: PanelState, actions: Actions): void {
 	renderSyncBanner(state, actions);
 	renderCloudBanner(state, actions);
 	renderAi(state);
+	renderAccount(state, actions);
+	renderServerPointer(state);
 	renderPaired(state, actions);
 	renderBack(state, actions);
 	allSites.checked = state.allSites;

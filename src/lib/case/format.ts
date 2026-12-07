@@ -497,11 +497,11 @@ export interface Mark {
 	/** `crops/<id>.webp` */
 	crop: string;
 	element: ElementDetails | null;
-	/** How the mark was settled; none: still open. */
+	/** The record behind its status (who set it, when, the note); none: open. */
 	resolution?: Resolution;
 	/**
-	 * The times it was opened again after it was settled, oldest first, each
-	 * with the resolution it ended; none: never reopened (DEC-023).
+	 * The times it was set back to open, oldest first, each with the record
+	 * of the status it ended; none: never reopened (DEC-023).
 	 */
 	reopens?: Reopen[];
 	/**
@@ -692,11 +692,11 @@ export function appLabel(app: FindingApp): string {
 	return app.name ? `${app.name} (${app.host})` : app.host;
 }
 
-/** What became of a mark: fixed, or left as it is and why. */
+/** The status a record sets: fixed, or left as it is and why (verified is a fixed one, verified). */
 export const RESOLUTION_KINDS = ["fixed", "wontfix", "cantreproduce"] as const;
 export type ResolutionKind = (typeof RESOLUTION_KINDS)[number];
 
-export const RESOLUTION_LABEL: Record<ResolutionKind, string> = {
+export const KIND_LABEL: Record<ResolutionKind, string> = {
 	fixed: "Fixed",
 	wontfix: "Won't fix",
 	cantreproduce: "Can't reproduce",
@@ -731,14 +731,14 @@ export interface Verification {
 	user?: UserRef;
 }
 
-/** A settled mark opened again, and the resolution that ended (DEC-023). */
+/** A mark set back to open, and the record of the status that ended (DEC-023). */
 export interface Reopen {
 	/** What is still wrong; none when nothing was said (an AI app's call). */
 	note?: string;
 	at: string;
 	/** The AI app that reopened it through a tool; none: in the panel. */
 	app?: FindingApp;
-	/** The resolution it ended, whole: the claimed fix and its note stay. */
+	/** The status record it ended, whole: the claimed fix and its note stay. */
 	was: Resolution;
 	/** Came in from a file. */
 	imported?: true;
@@ -755,7 +755,10 @@ export const MAX_REOPEN_NOTE = 2000;
 /** The longest note of a mark's "needs attention" flag, in characters (the server's `LIMITS.attentionNote`). */
 export const MAX_ATTENTION_NOTE = 2000;
 
-/** A mark's status: derived from its resolution, never stored as such. */
+/**
+ * A mark's status (DEC-090): one of five, no groups of them in any text.
+ * Derived from its resolution, never stored as such.
+ */
 export const MARK_STATUSES = [
 	"open",
 	"fixed",
@@ -767,13 +770,26 @@ export type MarkStatus = (typeof MARK_STATUSES)[number];
 
 export const STATUS_LABEL: Record<MarkStatus, string> = {
 	open: "Open",
-	fixed: "Fixed, to verify",
+	fixed: "Fixed",
 	verified: "Verified",
 	wontfix: "Won't fix",
 	cantreproduce: "Can't reproduce",
 };
 
-/** The status of a mark settled as `r`; none: open. */
+/** A status in a count or a sentence: "fixed", "won't fix". */
+export const statusWord = (status: MarkStatus): string =>
+	STATUS_LABEL[status].toLowerCase();
+
+/** A status after "Mark 3 is …", a sentence for each of the five: "Mark 3 is marked won't fix." */
+export const STATUS_PHRASE: Record<MarkStatus, string> = {
+	open: "open",
+	fixed: "fixed",
+	verified: "verified",
+	wontfix: "marked won't fix",
+	cantreproduce: "marked can't reproduce",
+};
+
+/** The status a record sets; none: open. */
 export function resolutionStatus(r: Resolution | undefined): MarkStatus {
 	if (r === undefined) return "open";
 	if (r.kind === "fixed") return r.verified ? "verified" : "fixed";
@@ -783,25 +799,37 @@ export function resolutionStatus(r: Resolution | undefined): MarkStatus {
 export const markStatus = (a: Mark): MarkStatus =>
 	resolutionStatus(a.resolution);
 
-/** What Resolve… and Change… can set: every status but open. */
-export type ResolveChoice = Exclude<MarkStatus, "open">;
+/** What Set status… can set: every status but open, which Reopen… sets. */
+export type StatusChoice = Exclude<MarkStatus, "open">;
 
-export const RESOLVE_CHOICES: readonly ResolveChoice[] = [
+export const STATUS_CHOICES: readonly StatusChoice[] = [
 	"fixed",
 	"verified",
 	"wontfix",
 	"cantreproduce",
 ];
 
-/** The resolution a choice stands for: verified is a fix, verified at once. */
+/** What each of Set status…'s choices means (DEC-090, the web app's words): under it in the panel, its tooltip on the page. */
+export const STATUS_CHOICE_HELP: Record<StatusChoice, string> = {
+	fixed: "The change is in; someone verifies it on the page.",
+	verified: "Fixed, and verified by you on the page that has the fix.",
+	wontfix: "It stays as it is, on purpose.",
+	cantreproduce: "It could not be seen.",
+};
+
+/** The record a choice stands for: verified is a fix, verified at once. */
 export const resolutionFor = (
-	choice: ResolveChoice,
+	choice: StatusChoice,
 ): { kind: ResolutionKind; verified: boolean } =>
 	choice === "verified"
 		? { kind: "fixed", verified: true }
 		: { kind: choice, verified: false };
 
-/** The four groups the case's summary counts and filters by. */
+/**
+ * The groups a status falls in, for the case's state (the server's rule
+ * counts by them) and the colours: `toVerify` is fixed, `dismissed` won't
+ * fix and can't reproduce. No text names a group: it names the statuses.
+ */
 export const STATUS_GROUPS = [
 	"open",
 	"toVerify",
@@ -818,25 +846,44 @@ export const GROUP_OF: Record<MarkStatus, StatusGroup> = {
 	cantreproduce: "dismissed",
 };
 
-export const GROUP_LABEL: Record<StatusGroup, string> = {
-	open: "Open",
-	toVerify: "To verify",
-	verified: "Verified",
-	dismissed: "Dismissed",
-};
+/** A case's marks by status. */
+export type StatusCounts = Record<MarkStatus, number>;
 
-export type CaseCounts = Record<StatusGroup, number>;
-
-/** How many marks are open, to verify, verified and dismissed. */
-export function caseCounts(c: Case): CaseCounts {
-	const counts: CaseCounts = {
+/** How many marks of `c` have each status. */
+export function statusCounts(c: Pick<Case, "marks">): StatusCounts {
+	const counts: StatusCounts = {
 		open: 0,
-		toVerify: 0,
+		fixed: 0,
 		verified: 0,
-		dismissed: 0,
+		wontfix: 0,
+		cantreproduce: 0,
 	};
-	for (const a of c.marks) counts[GROUP_OF[markStatus(a)]]++;
+	for (const a of c.marks) counts[markStatus(a)]++;
 	return counts;
+}
+
+/** A case's marks by group: what the case's state is worked out from. */
+export type GroupCounts = Record<StatusGroup, number>;
+
+/** The counts by group, from the counts by status. */
+export function groupCountsOf(n: StatusCounts): GroupCounts {
+	return {
+		open: n.open,
+		toVerify: n.fixed,
+		verified: n.verified,
+		dismissed: n.wontfix + n.cantreproduce,
+	};
+}
+
+/** How many marks of `c` are in each group. */
+export const groupCounts = (c: Pick<Case, "marks">): GroupCounts =>
+	groupCountsOf(statusCounts(c));
+
+/** "2 open · 1 fixed · 3 verified · 1 won't fix": the statuses that have marks, in their order. */
+export function countsText(n: StatusCounts, separator = " · "): string {
+	return MARK_STATUSES.filter((status) => n[status] > 0)
+		.map((status) => `${n[status]} ${statusWord(status)}`)
+		.join(separator);
 }
 
 export interface PageInfo {

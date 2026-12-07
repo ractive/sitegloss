@@ -1,16 +1,16 @@
 {
 	"about": "The SHA-256 of each copy of a file of sitegloss.dev's packages/api (its vectors/manifest.json): the shared test vectors and the OpenAPI document. Written by bun scripts/sync-vectors.ts; test/vectors.test.ts fails on a copy whose bytes are not these.",
-	"commit": "23500df8561571b7e43409181b020673b8900e72",
+	"commit": "5ccf21b1aa31fac3af345fd408855f5d9b467add",
 	"files": {
-		"test/agent-instructions.json": "102d7f9f5e3d9756e5eab3240b53b5b3ca7d1be648c58d831740278d54f2dcfc",
+		"test/agent-instructions.json": "0b7afa3df65fa810780e55f2542ab59d806b73a4e5e0a4f21263b0b277614914",
 		"test/case-file.json": "e98a8ae5a1e7c349aee1feb713d103e3d7eabe2a53ed24b05e78eb9c4225b586",
-		"test/case-md.json": "61c4196fbb0345a1e0bd3e05120d5da6af0ad49a441ba0d6f28e628dfcce397a",
+		"test/case-md.json": "aeadff2a52f11c66bd708de642b3020d9c89a66f568d93792a33735798b70856",
 		"test/case-state.json": "ec9b16fd08b23479104163e91b795d1edc647d82d14bb65385d49f08ceaffc7e",
 		"test/finding-comment-id.json": "f68b4c6f71666eed6269baee15e11160bee596a18c3c755425694e2ac21548f4",
 		"test/kept-query.json": "bcd21d69b140a0401ffe7a97f1a3b8e943514443dbf14f12c7c61464081de265",
-		"test/mark-overview.json": "448a2f74594a6a55d1be3a231739aeb9d774539b6a6d7f2bce80d75df31be987",
+		"test/mark-overview.json": "e5159a524c32e56aa47066bb42ec18a24f8bb8e0671f18ab082d2df63f2a6e03",
 		"test/page-key.json": "6ab2e4a715bf128bc13de21e234a330f031e0837ea367638fd4592943f49419d",
 		"test/site.json": "a73de2adbceafb5da468d5b9a0d16a81dfcba72c2a1b89db6b0a49a3839eab5c",
-		"src/lib/cloud/openapi-v1.json": "e1336aece5cbb8b7684d2654ed046af9d8ba68d44389672ee9f2744b1680a162"
+		"src/lib/cloud/openapi-v1.json": "5c44799795d0590d33f13136df1573e791874692cc4c57a4bc13cc6b9ce4685c"
 	}
 }

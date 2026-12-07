@@ -211,7 +211,7 @@ export interface components {
 			/** @constant */
 			toVerify?: true;
 		};
-		/** @description A mark flagged as needing a person's attention (DEC-058): someone, or an AI app for them, could not settle it (it is unclear, cannot be reproduced, needs a decision) and asks. at, user and app: who flagged it and when, a Stamp set by the server from the caller. note: why, in a few words; absent when none was given. Set with mark.attention on an open or fixed mark of an open case, and cleared with it; settling the mark (fixed, verified, wontfix, cantreproduce) clears it, and so does closing its case (case.close); reopening the mark or the case does not set it again. */
+		/** @description A mark flagged as needing a person's attention (DEC-058): someone, or an AI app for them, cannot set its status (it is unclear, cannot be reproduced, needs a decision) and asks. at, user and app: who flagged it and when, a Stamp set by the server from the caller. note: why, in a few words; absent when none was given. Set with mark.attention on an open or fixed mark of an open case, and cleared with it; setting the mark's status to fixed, verified, wontfix or cantreproduce clears it, and so does closing its case (case.close); reopening the mark or the case does not set it again. */
 		Attention: {
 			at: components["schemas"]["Timestamp"];
 			user?: components["schemas"]["UserRef"];
@@ -266,13 +266,20 @@ export interface components {
 			edited?: components["schemas"]["Stamp"];
 			rev: number;
 		};
-		/** @description A case's marks by status group. */
+		/** @description A case's marks by status. */
 		CaseCounts: {
 			open: number;
+			/** @description The fixed marks. The field keeps its first name; fixed has the same number. */
 			toVerify: number;
 			verified: number;
-			/** @description The dismissed marks: won't fix or can't reproduce. The field keeps its first name; it says nothing about whether the case is closed (that is the case's `closed`). */
+			/** @description The wontfix and cantreproduce marks together. The field keeps its first name; it says nothing about whether the case is closed (that is the case's `closed`). wontfix and cantreproduce count them apart. */
 			closed: number;
+			/** @description The fixed marks, the same number as toVerify. Sent by a server that knows it (DEC-060); absent from one from before. */
+			fixed?: number;
+			/** @description The wontfix marks. Sent by a server that knows it (DEC-060); absent from one from before. */
+			wontfix?: number;
+			/** @description The cantreproduce marks. Sent by a server that knows it (DEC-060); absent from one from before. */
+			cantreproduce?: number;
 		};
 		CaseDetail: {
 			id: components["schemas"]["Id"];
@@ -304,7 +311,7 @@ export interface components {
 			cases: components["schemas"]["CaseSummary"][];
 		};
 		/**
-		 * @description Where a case stands, worked out from its marks and whether it is closed, never stored (DEC-042; the rule is caseState in the API package, its cases vectors/case-state.json). empty: no marks, not closed. new: marks, at least one open, none fixed, verified or dismissed yet. in progress: at least one open mark and at least one fixed, verified or dismissed. to verify: no open mark, at least one fixed and waiting to be verified. settled: every mark verified or dismissed, not closed. closed: the case is closed. A client that meets a value it does not know works it out from the marks itself.
+		 * @description Where a case stands, worked out from its marks and whether it is closed, never stored (DEC-042; the rule is caseState in the API package, its cases vectors/case-state.json). empty: no marks, not closed. new: marks, at least one open, none fixed, verified, wontfix or cantreproduce yet. in progress: at least one open mark and at least one fixed, verified, wontfix or cantreproduce. to verify: no open mark, at least one fixed. settled: every mark verified, wontfix or cantreproduce, not closed. closed: the case is closed. A client that meets a value it does not know works it out from the marks itself.
 		 * @enum {string}
 		 */
 		CaseState:
@@ -720,7 +727,7 @@ export interface components {
 			caseId?: components["schemas"]["Id"];
 			rev: number;
 		};
-		/** @description One time a settled mark was opened again, with the resolution it ended. */
+		/** @description One time a mark was set back to open, with the status record it ended (was). */
 		Reopen: {
 			note?: string;
 			at: components["schemas"]["Timestamp"];
@@ -730,7 +737,7 @@ export interface components {
 			imported?: true;
 			user?: components["schemas"]["UserRef"];
 		};
-		/** @description How a mark was settled. verified only with kind fixed. */
+		/** @description The record behind a mark's status while it is not open: kind fixed, wontfix or cantreproduce, who set it and when, its note; verified, only with kind fixed, when someone verified the fix (the status is then verified). */
 		Resolution: {
 			kind: components["schemas"]["ResolutionKind"];
 			note?: string;

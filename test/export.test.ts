@@ -207,7 +207,7 @@ describe("statuses in case.md (DEC-023)", () => {
 		return md.slice(start, md.indexOf("- Element:", start)).trimEnd();
 	};
 
-	test("the marks line counts each group", async () => {
+	test("the marks line counts each status (DEC-090)", async () => {
 		const { c } = await stored();
 		const [a, b] = c.marks as [Mark, Mark];
 		const md = caseMarkdown({
@@ -234,7 +234,7 @@ describe("statuses in case.md (DEC-023)", () => {
 			],
 		});
 		expect(md).toContain(
-			"- Created: 2026-11-04T10:00:00Z, updated: 2026-11-04T10:00:00Z\n- Marks: 1 open, 1 fixed (to verify), 1 verified, 1 dismissed\n",
+			"- Created: 2026-11-04T10:00:00Z, updated: 2026-11-04T10:00:00Z\n- Marks: 1 open, 1 fixed, 1 verified, 1 won't fix\n",
 		);
 		expect(caseMarkdown({ ...c, marks: [] })).toContain("- Marks: none");
 	});
@@ -254,7 +254,7 @@ describe("statuses in case.md (DEC-023)", () => {
 				},
 			}),
 		).toBe(
-			"- Status: Fixed, to verify (2026-11-14T09:00:00Z, by Claude (claude.ai))\n- Note: Hover state too",
+			"- Status: Fixed (2026-11-14T09:00:00Z, by Claude (claude.ai))\n- Note: Hover state too",
 		);
 		expect(
 			status({

@@ -18,11 +18,15 @@
  * `apps/app/src/lib/next-step.ts`), kept in step by hand.
  */
 
-import { caseInstructions } from "../lib/agent-instructions.ts";
+import {
+	caseInstructions,
+	markInstructions,
+	markRef,
+} from "../lib/agent-instructions.ts";
 import {
 	assigneeOf,
 	type Case,
-	caseCounts,
+	groupCounts,
 	isSafeId,
 	type Mark,
 	markStatus,
@@ -310,7 +314,7 @@ export function nextStep(
 			text: "Draw on the page and say what is wrong.",
 			actions: adding ? [] : ["add-marks"],
 		};
-	const n = caseCounts(c);
+	const n = groupCounts(c);
 	const assignee = assigneeOf(c);
 	if (where.kind !== "team" || me === undefined || assignee === undefined)
 		return untold(c, where, mayClose);
@@ -341,10 +345,10 @@ export function nextStep(
 			: forAssignee(where, assignee, me, n.open, mayAssign);
 	const step = ((): NextStep => {
 		if (open !== undefined)
-			// Fixed marks wait too: whoever checks them reads that first.
+			// Fixed marks wait too: whoever verifies them reads that first.
 			return n.toVerify > 0 && (mine || (reporter === undefined && mayVerify))
 				? {
-						text: `Check the fixed marks on the page that has the fix. ${open.text}`,
+						text: `Verify the fixed marks on the page that has the fix. ${open.text}`,
 						actions: ["verify", ...open.actions],
 					}
 				: open;
@@ -352,33 +356,33 @@ export function nextStep(
 			return reporter === undefined
 				? mayVerify
 					? {
-							text: `Every open mark is fixed, ${GONE}: check them and verify.`,
+							text: `Every open mark is fixed, ${GONE}: verify them.`,
 							actions: ["verify"],
 						}
 					: { text: `Every open mark is fixed, ${GONE}.`, actions: [] }
 				: mine
 					? {
-							text: "Every open mark is fixed: check them and verify.",
+							text: "Every open mark is fixed: verify them.",
 							actions: ["verify"],
 						}
 					: {
-							text: `Every open mark is fixed: ${reporter.name} checks them and verifies.`,
+							text: `Every open mark is fixed: ${reporter.name} verifies them.`,
 							actions: [],
 						};
 		return reporter === undefined
 			? mayClose
 				? {
-						text: `Every mark is settled, ${GONE}: close the case.`,
+						text: `The case is settled, ${GONE}: close it.`,
 						actions: ["close"],
 					}
-				: { text: `Every mark is settled, ${GONE}.`, actions: [] }
+				: { text: `The case is settled, ${GONE}.`, actions: [] }
 			: mine
 				? {
-						text: "Every mark is settled: close the case.",
+						text: "The case is settled: close it.",
 						actions: mayClose ? ["close"] : [],
 					}
 				: {
-						text: `Every mark is settled: ${reporter.name} closes the case.`,
+						text: `The case is settled: ${reporter.name} closes it.`,
 						actions: [],
 					};
 	})();
@@ -409,7 +413,7 @@ function handedBack(
 	},
 ): NextStep {
 	const { me, mayAssign, mayVerify, mayClose } = o;
-	const n = caseCounts(c);
+	const n = groupCounts(c);
 	const assignee = handOverNow(c).assignee ?? null;
 	const reporter = o.reporterHere ? (c.createdBy ?? null) : null;
 	const reporterIsViewer = reporter !== null && reporter.id === me;
@@ -478,12 +482,12 @@ function handedBack(
 	};
 	if (n.open > 0) {
 		const step = askedOr([], forOpen);
-		// Fixed marks wait too: whoever checks them reads that first (DEC-071).
+		// Fixed marks wait too: whoever verifies them reads that first (DEC-071).
 		return n.toVerify > 0 &&
 			(reporterIsViewer || (reporter === null && mayVerify))
 			? {
 					...step,
-					text: `Check the fixed marks on the page that has the fix. ${step.text}`,
+					text: `Verify the fixed marks on the page that has the fix. ${step.text}`,
 					actions: [
 						...(mayVerify ? (["verify"] as const) : []),
 						...step.actions,
@@ -496,38 +500,45 @@ function handedBack(
 			if (holder === null)
 				return mayVerify
 					? {
-							text: `Every open mark is fixed, ${GONE}: check them and verify.`,
+							text: `Every open mark is fixed, ${GONE}: verify them.`,
 							actions: ["verify", ...menu],
 						}
 					: { text: `Every open mark is fixed, ${GONE}.`, actions: menu };
 			return holderIsViewer
 				? {
-						text: "Every open mark is fixed: check them and verify.",
+						text: "Every open mark is fixed: verify them.",
 						actions: [...(mayVerify ? (["verify"] as const) : []), ...menu],
 					}
 				: {
-						text: `Every open mark is fixed: ${holder.name} checks them and verifies.`,
+						text: `Every open mark is fixed: ${holder.name} verifies them.`,
 						actions: menu,
 					};
 		});
-	return askedOr(reporterIsViewer && mayClose ? ["close"] : [], () => {
-		if (holder === null)
-			return mayClose
+	// Close case where the case is the viewer's to close: its reporter's, or,
+	// whoever started it having left, anyone's who may close it.
+	return askedOr(
+		(reporterIsViewer || question?.kind === "reporter gone") && mayClose
+			? ["close"]
+			: [],
+		() => {
+			if (holder === null)
+				return mayClose
+					? {
+							text: `The case is settled, ${GONE}: close it.`,
+							actions: ["close", ...menu],
+						}
+					: { text: `The case is settled, ${GONE}.`, actions: menu };
+			return holderIsViewer
 				? {
-						text: `Every mark is settled, ${GONE}: close the case.`,
-						actions: ["close", ...menu],
+						text: "The case is settled: close it.",
+						actions: [...(mayClose ? (["close"] as const) : []), ...menu],
 					}
-				: { text: `Every mark is settled, ${GONE}.`, actions: menu };
-		return holderIsViewer
-			? {
-					text: "Every mark is settled: close the case.",
-					actions: [...(mayClose ? (["close"] as const) : []), ...menu],
-				}
-			: {
-					text: `Every mark is settled: ${holder.name} closes the case.`,
-					actions: menu,
-				};
-	});
+				: {
+						text: `The case is settled: ${holder.name} closes it.`,
+						actions: menu,
+					};
+		},
+	);
 }
 
 /**
@@ -536,15 +547,15 @@ function handedBack(
  * told no assignee.
  */
 function untold(c: Case, where: Where, mayClose: boolean): NextStep {
-	const n = caseCounts(c);
+	const n = groupCounts(c);
 	if (n.open === 0 && n.toVerify === 0)
 		return {
-			text: "Every mark is settled.",
+			text: "The case is settled.",
 			actions: mayClose ? ["close"] : [],
 		};
 	const open = n.open > 0 ? forOpen(where) : undefined;
 	if (n.toVerify === 0 && open !== undefined) return open;
-	const check = "Check the fixed marks on the page that has the fix.";
+	const check = "Verify the fixed marks on the page that has the fix.";
 	return {
 		text: open === undefined ? check : `${check} ${open.text}`,
 		actions: ["verify", ...(open?.actions ?? [])],
@@ -641,4 +652,37 @@ export async function copyStep(
 		what,
 		text: what === "copy-link" ? linkCopied(where.team) : AI_COPIED,
 	};
+}
+
+/** What a mark's "Copy for your AI app" says it did: the web app's words. */
+export const markCopied = (number: number): string =>
+	`Instructions for mark ${number} copied. Paste them into your AI app.`;
+
+/**
+ * Whether a mark's instructions for an AI app can be copied: where the
+ * case's can (`copyStep`), since they name the same case at the same server.
+ */
+export function mayCopyMark(c: Case, where: Where): boolean {
+	return where.kind === "team" && where.link !== undefined && isSafeId(c.id);
+}
+
+/**
+ * A mark's copy (the web app's "Copy mark N for your AI app"): the
+ * instructions for an AI app to work on this one mark, given to `write`.
+ * `undefined`: nothing to copy (`mayCopyMark`).
+ */
+export async function copyMark(
+	c: Case,
+	where: Where,
+	mark: Pick<Mark, "number" | "resolution" | "reopens">,
+	write: (text: string) => Promise<void>,
+): Promise<{ ok: boolean; text: string } | undefined> {
+	if (where.kind !== "team" || where.link === undefined || !isSafeId(c.id))
+		return undefined;
+	try {
+		await write(markInstructions({ id: c.id, url: where.link }, markRef(mark)));
+	} catch {
+		return { ok: false, text: COPY_FAILED };
+	}
+	return { ok: true, text: markCopied(mark.number) };
 }
