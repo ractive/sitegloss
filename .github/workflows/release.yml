@@ -209,7 +209,7 @@ jobs:
       notes: >-
         Open any web page and click the Sitegloss icon (under the puzzle piece until
         pinned) or press Alt+Shift+O: the side panel opens. "New case for this page" shows
-        a toolbar on the page (Element, Box, Arrow, Pen, Highlight, Note); each mark takes
+        a toolbar on the page (Element, Box, Arrow, Pen, Point, Highlight); each mark takes
         a comment and is saved to the case with a screenshot. Opening the case on the same
         page later draws the marks on it again. Access to all sites is optional: the panel
         offers it and the browser asks in the click; without it Sitegloss runs on a tab
@@ -217,10 +217,10 @@ jobs:
         signing in to a team ("Sign in" in the panel's Team section; it needs a free
         account at app.sitegloss.dev/sign-up with a confirmed e-mail address), and
         connecting an AI app through the hosted tab-mcp relay (an address and a pairing
-        code in the panel's AI section; every change the app wants is asked first, unless
-        the user chose Always allow or Allow all changes). Bundled: tab-mcp-client 0.24.0 with
-        its WebMCP mirror off, tldts 7.5.5 with the public suffix list as data, and two
-        font files (SIL OFL); licences in LICENSES.txt. No remote code, no analytics.
+        code in the panel's AI app section; every change the app wants is asked first, unless
+        the user chose Always allow or Allow all changes). Bundled: tab-mcp-client 0.25.0 with
+        its WebMCP mirror off, tldts 7.6.1 with the public suffix list as data, two font
+        files (SIL OFL) and icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no analytics.
         Source: https://github.com/ractive/sitegloss; the package is the release zip of
         tag ${{ github.ref_name }}, with GitHub build provenance
         (gh attestation verify <zip> -R ractive/sitegloss).
@@ -249,11 +249,13 @@ jobs:
         source: Bun 1.4.4 (https://bun.sh), then in the unpacked archive
         `bun install --frozen-lockfile` and `bun scripts/build.ts --firefox --store --zip`,
         which makes sitegloss-firefox-<version>-store.zip (the version is package.json's; the
-        build is reproducible, the zip has the same SHA-256). Generated:
+        build is reproducible, the zip has the same SHA-256). Generated, and committed:
         src/lib/cloud/api.gen.ts, by bun scripts/api-types.ts from
-        src/lib/cloud/openapi-v1.json. Bundled: tab-mcp-client 0.24.0 with its WebMCP mirror
-        off (webmcp: false), tldts 7.5.5 with the public suffix list as data (no network),
-        two font files in fonts/ (SIL OFL 1.1); licences in LICENSES.txt. No remote code, no
+        src/lib/cloud/openapi-v1.json; the icons in assets/icons/ and the logo's SVGs in
+        assets/brand/, by bun scripts/icons.ts from src/lib/logo.ts. Bundled:
+        tab-mcp-client 0.25.0 with its WebMCP mirror off (webmcp: false), tldts 7.6.1 with
+        the public suffix list as data (no network), two font files in fonts/ (SIL OFL
+        1.1), icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no
         analytics. On the validator's warnings: the package shares its code with the Chrome
         and Edge build, so it contains calls to chrome.sidePanel, chrome.offscreen,
         chrome.windows.onBoundsChanged and chrome.dom.openOrClosedShadowRoot; none of them
