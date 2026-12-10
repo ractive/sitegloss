@@ -12,6 +12,7 @@ import {
 	type Mark,
 	markAddress,
 	onPageInFront,
+	pageKey,
 	plainUrl,
 } from "../lib/case.ts";
 import type { MarkMatch } from "../lib/messages.ts";
@@ -78,6 +79,33 @@ export function showOpens(
 	const url = targets.here ?? targets.made;
 	if (keptAddress(tabUrl) === keptAddress(url)) return undefined;
 	return targets.here === undefined ? "made" : "here";
+}
+
+/**
+ * Whether a mark's link or Show goes to `url` by the page's own routing first
+ * (DEC-094: a `pushState` in the page's world, then the full load only if the
+ * mark did not come): only to the same page of the same origin as the tab
+ * shows (another query, a plain fragment), and only for a mark the case drawn
+ * there did not find, so that its being found tells that the page followed.
+ * Another path goes by a full load: an app may take a foreign `pushState` to
+ * another path without rendering that path (Next.js keeps the current tree),
+ * and a mark found there could be a part every page has.
+ */
+export function softFirst(
+	tabUrl: string | undefined,
+	url: string,
+	match: MarkMatch | undefined,
+): boolean {
+	if (tabUrl === undefined || !isWebPage(tabUrl) || !isWebPage(url))
+		return false;
+	if (match?.status !== "lost") return false;
+	const from = new URL(tabUrl);
+	const to = new URL(url);
+	return (
+		from.origin === to.origin &&
+		from.href !== to.href &&
+		pageKey(from.href) === pageKey(to.href)
+	);
 }
 
 /**

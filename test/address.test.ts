@@ -41,6 +41,7 @@ import {
 	pendingAfterDraw,
 	shortAddress,
 	showOpens,
+	softFirst,
 	tryShow,
 	verifiesHere,
 } from "../src/sidepanel/mark-link.ts";
@@ -450,6 +451,29 @@ describe("a mark's link", () => {
 		).toBeUndefined();
 		// No web page in front: nothing to compare.
 		expect(showOpens(c, search, undefined)).toBeUndefined();
+	});
+
+	test("the page's own routing first only to the same page of the same origin, for a mark not found there", () => {
+		const lost: MarkMatch = {
+			markId: "m2",
+			number: 2,
+			status: "lost",
+			score: 0,
+			current: 0,
+			candidates: [],
+		};
+		const to = `${SEARCH}?q=shoes&sort=price`;
+		expect(softFirst(SEARCH, to, lost)).toBe(true);
+		expect(softFirst(`${SEARCH}?q=boots`, to, lost)).toBe(true);
+		// Found, or not drawn there: its being found would tell nothing.
+		expect(softFirst(SEARCH, to, { ...lost, status: "found" })).toBe(false);
+		expect(softFirst(SEARCH, to, undefined)).toBe(false);
+		// Another path, another origin, the very address, no web page: a load.
+		expect(softFirst(`${HOME}cart`, to, lost)).toBe(false);
+		expect(softFirst("http://localhost:3000/search", to, lost)).toBe(false);
+		expect(softFirst(to, to, lost)).toBe(false);
+		expect(softFirst("chrome://newtab/", to, lost)).toBe(false);
+		expect(softFirst(undefined, to, lost)).toBe(false);
 	});
 
 	test("its address as the panel shows it keeps the query", () => {

@@ -71,7 +71,13 @@ import {
 	type OverlayState,
 } from "../lib/messages.ts";
 import { IdbStore, type StoredImage } from "../lib/store.ts";
-import { askTab, inject, NoAccessError, sendToTab } from "../lib/tabs.ts";
+import {
+	askTab,
+	inject,
+	NoAccessError,
+	routeInPage,
+	sendToTab,
+} from "../lib/tabs.ts";
 import { testWait } from "../lib/test-waits.ts";
 import { markPictures } from "../viewer/pictures.ts";
 import {
@@ -123,6 +129,7 @@ import {
 	mayLoadAndShow,
 	type PendingShow,
 	pendingAfterDraw,
+	softFirst,
 	tryShow,
 	verifiesHere,
 } from "./mark-link.ts";
@@ -422,6 +429,38 @@ let showLoading = false;
 
 /** How long a mark's link waits for its page and the marks on it. */
 const SHOW_WAIT_MS = 120_000;
+
+/**
+ * How long a mark's link or Show waits for the mark after the page's own
+ * routing went to its address (DEC-094), before it loads that address: the
+ * page looks at each tick (500 ms) its content changed and tells the panel,
+ * so an app that renders the mark's element within about 2.5 s of the
+ * address (a fetch included) is caught without a load.
+ */
+const SOFT_ROUTE_MS = 3000;
+
+/**
+ * The page's own routing did not bring the mark (`p` still waits): the tab,
+ * still at that address, loads it. A reload, not a navigation: the routing
+ * already made the entry, and Back is as after one click. Nothing where the
+ * mark was shown, another link was clicked, or the tab went elsewhere.
+ */
+async function loadIfNotShown(
+	p: PendingShow | undefined,
+	tabId: number,
+	url: string,
+	hint: (text: CaseHint | undefined) => void,
+): Promise<void> {
+	if (p === undefined || pendingShow !== p) return;
+	const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+	if (tab?.url === undefined || pendingShow !== p) return;
+	if (new URL(tab.url).href !== new URL(url).href) return;
+	await chrome.tabs
+		.reload(tabId)
+		.catch((error: unknown) =>
+			hint(`Could not open the page: ${message(error)}`),
+		);
+}
 
 /**
  * The marks are drawn on a tab: the mark a link was clicked for, if it is
@@ -2220,6 +2259,22 @@ const actions: Actions = {
 			}
 			if (step === "draw") {
 				void follow();
+				return;
+			}
+			// The same page at another address, the mark not found here: the
+			// page's own routing first (DEC-094). Found there, the mark is
+			// shown (`showPending`); not found in `SOFT_ROUTE_MS`, the address
+			// is loaded after all.
+			const before =
+				state.loaded?.tabId === tabId && state.loaded.caseId === c.id
+					? state.loaded.matches.get(a.id)
+					: undefined;
+			if (softFirst(tab.url, url, before) && (await routeInPage(tabId, url))) {
+				const p = pendingShow;
+				setTimeout(
+					() => void loadIfNotShown(p, tabId, url, hint),
+					SOFT_ROUTE_MS,
+				);
 				return;
 			}
 			// The case stays open; its marks follow the tab once it has loaded

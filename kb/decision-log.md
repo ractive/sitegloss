@@ -5990,7 +5990,7 @@ was never looked for. The content script never told the panel what it found by i
   say): Show opens the mark's address in this tab, as its link does (`showOpens`: the
   link's address, on the tab's host where that is another; compared as a mark keeps an
   address, so a secret or a plain fragment left out of it is no other address), and once
-  the page has loaded shows the mark there as for a found one. Not found there either once
+  the page is there (by its own routing or a load, below) shows the mark as for a found one. Not found there either once
   the 10 s are over, it is drawn where it was, dashed (DEC-086). At the mark's address
   already, Show does what DEC-086 says. A mark's link waits for those 10 s the same way; a
   Show that only draws the marks on the page in front does not. The button: "Show mark N:
@@ -5998,10 +5998,39 @@ was never looked for. The content script never told the panel what it found by i
   page. Show opens the address it was marked on in this tab and shows the mark there."; the
   open row "Show opens the address it was marked on and shows it there; not found there
   either, it is drawn where it was, dashed." A Verify's show never leaves the page.
+- **The page's own routing first** (owner, after trying the draft: "the full page is
+  reloaded … Could it just do a 'router.push' and let the page decide?"). Where a mark's
+  link or that Show goes to the same page of the same origin as the tab shows (another
+  query, a plain fragment) and the case drawn there did not find the mark, the panel runs
+  two statements in the page's own world (`scripting.executeScript`, `world: "MAIN"`; the
+  access the tab already gives for drawing the marks, nothing asked anew):
+  `history.pushState(null, "", <address>)` and a `popstate` with no state. A router that
+  wraps `history.pushState` in the page hears the first (Next.js's app router, TanStack
+  Router; one from the content script's own world would change the address unheard), one
+  that reads `location` on `popstate` the second (React Router, Vue Router); Next.js
+  returns early on a `popstate` without state. Only the address, which the link's own
+  mapping made, goes in; nothing is read from the page's world and no script element is
+  added (its CSP). That it worked is told by the mark alone: found within 3 s
+  (`SOFT_ROUTE_MS`; the page looks at each tick its content changed and tells the panel,
+  so an element rendered within about 2.5 s, a fetch included, is caught), it is shown as a
+  found mark is. Not found by then, the tab, if still at that address, is reloaded: the
+  routing made the history entry, so Back is as after one click; from there as above
+  (10 s, then where it was, dashed). A truly lost mark so waits 3 s more. Another path,
+  another origin (the "Open on …" mapping), a mark found already or a case not drawn there,
+  a page where no script may run, or the script failing: the full load at once, as before.
+  Another path is left out on purpose: Next.js takes a foreign `pushState` to another path
+  without rendering that path (it keeps the current tree), and a mark found there could be
+  a part every page has, which would leave the tab at the new address with the old
+  content. Clicking a link the page itself has for that address was not taken: an app
+  seldom has one for the exact query, and a click on the page's own controls does more
+  than route.
 - **The price.** On a page whose content keeps changing, a mark not found costs at most one
   look of 25 ms a tick for 10 s after each load and each change of the address; a page that
   changes its address all the time keeps paying that while a mark is not found.
 - Tests: `test/review.test.ts` (content after a load, an element gone, the query changed and
-  the content a moment later, the panel told), `test/address.test.ts` (`showOpens`, the
-  wait), `test/view.test.ts` (the button and its words), `test/e2e/panel.test.ts` (the
-  address changed without a load, the element a moment later: the row follows, and back).
+  the content a moment later, the panel told), `test/address.test.ts` (`showOpens`,
+  `softFirst`, the wait), `test/view.test.ts` (the button and its words),
+  `test/e2e/panel.test.ts` (the address changed without a load, the element a moment later:
+  the row follows, and back; Show on `drawer.html` with a router that wraps `pushState`,
+  one that follows `popstate`, without a load, and a page that follows neither, loaded with
+  one history entry).

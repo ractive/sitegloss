@@ -541,6 +541,75 @@ inBothSets("the side panel's page", () => {
 		},
 	);
 
+	/**
+	 * A mark made in a drawer the query opens (`drawer.html`, by `app` the
+	 * way it follows its address), the tab on the page without the drawer and
+	 * the case drawn there, its mark not found; then Show. Where the tab
+	 * ended: whether it loaded (`loadedAt` is the first load's), its address,
+	 * the row's status, and how many entries the history gained.
+	 */
+	async function showFromDrawerless(app: "push" | "pop" | "none") {
+		await fresh();
+		const title = `Drawer ${app}`;
+		const { page, tabId } = await h.open(`drawer?app=${app}&open=1`);
+		await showToolbar(h, page, tabId);
+		await markElement(page, "h4", "Larger");
+		await saveAs(page, title);
+		await afterSave(title);
+		const caseId = (await readDb()).cases.find((c) => c.title === title)
+			?.id as string;
+		await page.goto(`${h.base}/drawer?app=${app}`);
+		const first = await page.eval<number>("window.loadedAt");
+		const entries = await page.eval<number>("history.length");
+		await page.activate();
+		await openPanel();
+		await openCase(caseId);
+		const status = `document.querySelector(".match")?.dataset.status`;
+		await h.control.waitFor(`${status} === "lost"`);
+		await h.control.waitFor(
+			`${id("none-found")}.textContent === "None of this page's marks were found here."`,
+		);
+		await h.control.eval(
+			`document.querySelector(".mark-head [data-action=show][data-opens]").click()`,
+		);
+		await h.control.waitFor(`${status} === "found"`, 15_000);
+		await until(
+			async () =>
+				(await page.eval<string>("location.search")) !== `?app=${app}`,
+			"the drawer's address",
+		);
+		const result = {
+			loaded: (await page.eval<number>("window.loadedAt")) !== first,
+			search: await page.eval<string>("location.search"),
+			added: (await page.eval<number>("history.length")) - entries,
+		};
+		await page.send("Page.close");
+		return result;
+	}
+
+	slowTest(
+		"Show of a mark in a drawer the query opens: the page's own routing opens it without a load, a router that wraps pushState or one that follows popstate",
+		async () => {
+			for (const app of ["push", "pop"] as const)
+				expect(await showFromDrawerless(app)).toEqual({
+					loaded: false,
+					search: `?app=${app}&open=1`,
+					added: 1,
+				});
+		},
+	);
+
+	slowTest(
+		"Show of a mark in a drawer the query opens: a page that does not follow its address is loaded there, with one history entry",
+		async () => {
+			expect(await showFromDrawerless("none")).toEqual({
+				loaded: true,
+				search: "?app=none&open=1",
+				added: 1,
+			});
+		},
+	);
+
 	smokeTest(
 		"opening a case draws its marks on the tab in front, and they follow to the next tab",
 		async () => {

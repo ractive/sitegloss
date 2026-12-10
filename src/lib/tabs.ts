@@ -164,3 +164,37 @@ export async function sendToTab<R extends ContentRequest>(
 		return await askTab(tabId, request);
 	}
 }
+
+/**
+ * The page goes to `url` by its own routing (DEC-094): a `pushState` in the
+ * page's own world, where a router that wraps `history.pushState` hears it
+ * (Next.js, TanStack Router), and a `popstate` with no state, which routers
+ * that read `location` on it follow (React Router, Vue Router) and Next.js
+ * ignores. Nothing else runs there, and nothing is read from it; the caller
+ * gives an address of the tab's own origin. `false` where no script may run
+ * on the tab, or it failed: the caller loads the address instead.
+ */
+export async function routeInPage(
+	tabId: number,
+	url: string,
+): Promise<boolean> {
+	try {
+		const results = await chrome.scripting.executeScript({
+			target: { tabId },
+			world: "MAIN",
+			func: (to: string) => {
+				history.pushState(null, "", to);
+				dispatchEvent(new PopStateEvent("popstate", { state: null }));
+			},
+			args: [url],
+		});
+		// Firefox reports a script that did not run in the result.
+		return (
+			results.length > 0 &&
+			!(results as { error?: unknown }[]).some((r) => r.error !== undefined)
+		);
+	} catch {
+		// No access to the tab, or a page no extension may run on.
+		return false;
+	}
+}
