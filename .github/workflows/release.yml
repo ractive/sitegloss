@@ -25,14 +25,14 @@ name: Release
 #
 #   gh attestation verify sitegloss-X.Y.Z.zip --repo ractive/sitegloss
 #
-# The jobs publish, publish-edge and publish-firefox verify it before anything
+# The jobs publish-chrome, publish-edge and publish-firefox verify it before anything
 # goes to a store, so it is not optional: GitHub offers attestations in private repositories only on
 # Enterprise Cloud, and in a private repository this step fails before any
 # release is made.
 #
 # Then three jobs publish, each in its own environment (required reviewer,
 # tags v* only), only a zip whose attestation verifies for this tag:
-# publish uploads it to the Chrome Web Store as a CRX signed with the item's
+# publish-chrome uploads it to the Chrome Web Store as a CRX signed with the item's
 # verified-upload key and submits it for review (ractive/release-workflows
 # chrome-extension-publish.yml, DEC-032, environment chrome-web-store);
 # publish-edge uploads it to Microsoft Edge Add-ons and submits it for
@@ -167,7 +167,7 @@ jobs:
           gh release create "$TAG" sitegloss-*.zip --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Sitegloss ${TAG#v}" --generate-notes
 
-  publish:
+  publish-chrome:
     needs: release
     uses: ractive/release-workflows/.github/workflows/chrome-extension-publish.yml@e481d39debc964c304c97327982d28431bc9604a # v0.8.2
     # The job runs in the environment chrome-web-store, whose secrets a

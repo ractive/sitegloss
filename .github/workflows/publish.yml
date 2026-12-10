@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  publish-chrome:
     if: inputs.store == 'chrome' || inputs.store == 'all'
     uses: ractive/release-workflows/.github/workflows/chrome-extension-publish.yml@e481d39debc964c304c97327982d28431bc9604a # v0.8.2
     # The job runs in the environment chrome-web-store, whose secrets a
