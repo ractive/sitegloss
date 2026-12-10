@@ -121,8 +121,8 @@ describe("publishing to the Chrome Web Store", () => {
 	// release.yml's job after the release, and publish.yml's by hand: the same
 	// call of release-workflows' job (DEC-032).
 	const callers = async () => [
-		(await workflow("release.yml")).jobs["publish"],
-		(await workflow("publish.yml")).jobs["publish"],
+		(await workflow("release.yml")).jobs["publish-chrome"],
+		(await workflow("publish.yml")).jobs["publish-chrome"],
 	];
 
 	test("both run release-workflows' job on the run's own tag", async () => {
@@ -260,7 +260,7 @@ describe("publishing to addons.mozilla.org", () => {
 	});
 
 	test("the Chrome and Edge assets stay the Chrome store zip", async () => {
-		for (const name of ["publish", "publish-edge"]) {
+		for (const name of ["publish-chrome", "publish-edge"]) {
 			for (const file of ["release.yml", "publish.yml"]) {
 				expect((await workflow(file)).jobs[name]?.with?.["asset"]).toBe(
 					"sitegloss-{version}-store.zip",
@@ -361,7 +361,7 @@ describe("release.yml", () => {
 			names.indexOf("Create the release with the zips"),
 		);
 		const step = stepOf(w, "release", attest);
-		// The job publish verifies the attestation, so the step is never skipped.
+		// The job publish-chrome verifies the attestation, so the step is never skipped.
 		expect(step.if).toBeUndefined();
 		// Pinned to a commit, as every action that gets a token is.
 		expect(step.uses).toMatch(/^actions\/attest@[0-9a-f]{40}$/);

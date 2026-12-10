@@ -53,7 +53,7 @@ timestamp: 2026-12-07T12:00:00+01:00
 - **Attestations:** the release workflow attests both zips before it creates the
   release (build provenance, signed through Sigstore): that this workflow built a file
   with that digest from that commit. Check a downloaded zip with
-  `gh attestation verify sitegloss-X.Y.Z.zip --repo ractive/sitegloss`. The publish job
+  `gh attestation verify sitegloss-X.Y.Z.zip --repo ractive/sitegloss`. The publish-chrome job
   verifies it, so the step always runs; GitHub has attestations for private
   repositories only on Enterprise Cloud, so a private repository could not release.
 
@@ -65,7 +65,7 @@ the build (`LICENCES` in `scripts/build.ts`).
 
 The API only updates an item that exists, so the first version went in by hand (steps
 above). Since then a release publishes itself (DEC-032): after the release workflow has
-created the release, its job `publish` runs
+created the release, its job `publish-chrome` runs
 [chrome-extension-publish.yml](https://github.com/ractive/release-workflows/blob/v0.6.0/.github/workflows/chrome-extension-publish.yml)
 of ractive/release-workflows (pinned to a commit) in the environment `chrome-web-store`,
 which waits for the owner's approval. That job:
@@ -136,7 +136,7 @@ openssl pkey -in sitegloss-crx-key.pem -pubout -outform DER | shasum -a 256 | he
 ## Microsoft Edge Add-ons
 
 The same release goes to its Edge Add-ons item (DEC-033): `release.yml`'s job
-`publish-edge` runs beside `publish`, after the release, and calls
+`publish-edge` runs beside `publish-chrome`, after the release, and calls
 [edge-extension-publish.yml](https://github.com/ractive/release-workflows/blob/v0.8.2/.github/workflows/edge-extension-publish.yml)
 of ractive/release-workflows (pinned to a commit) in the environment `edge-add-ons`
 (required reviewer, tags `v*` only). It runs the same checks of the tag, the manifest and
