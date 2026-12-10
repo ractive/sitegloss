@@ -2618,6 +2618,41 @@ ul.cases [data-case]:not(:has(> .progress.band)) {
 	margin: 0;
 }
 
+/* After the count, the same size whether a spinner is in it or not: the
+   marks looked for on the tab move nothing (owner, 10 December 2026). */
+.marks-bar .looking {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	margin-inline-start: calc(var(--s2) - var(--s3));
+}
+
+.marks-bar .spinner {
+	box-sizing: border-box;
+	width: 14px;
+	height: 14px;
+	border: 2px solid var(--rule);
+	border-top-color: var(--edge);
+	border-radius: 50%;
+	animation: looking 0.9s linear infinite;
+}
+
+@keyframes looking {
+	to {
+		transform: rotate(1turn);
+	}
+}
+
+/* Without motion: the ring stands still, its one darker quarter says it. */
+@media (prefers-reduced-motion: reduce) {
+	.marks-bar .spinner {
+		animation: none;
+	}
+}
+
 /* Expand all, then Show marks: what is done with the whole list. */
 .marks-tools {
 	display: flex;

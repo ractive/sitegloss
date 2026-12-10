@@ -1010,7 +1010,7 @@ inBothSets("the side panel's page", () => {
 				const button = id("load-case");
 				// The draw is over, either way: its button is back.
 				await h.control.waitFor(
-					`globalThis.answered && !${button}.hidden && ${button}.textContent === "Show marks"`,
+					`globalThis.answered && !${button}.hidden && !${button}.disabled && ${button}.textContent === "Show marks"`,
 				);
 				expect(await pageCase(tabId)).toBeNull();
 				expect(await h.control.eval<string>(hint)).not.toContain(REPLACED);

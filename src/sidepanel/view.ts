@@ -1781,6 +1781,15 @@ interface CaseParts {
 	noneFound: HTMLElement;
 	/** What the tab in front shows of the case, in one line. */
 	tabLine: HTMLElement;
+	/**
+	 * The slot after the marks' count, there and empty while the case is
+	 * open: the spinner while the marks are looked for on the tab
+	 * (`setLooking`); a polite live region, so it is said once as it comes.
+	 */
+	looking: HTMLElement;
+	/** The spinner's timers and when it came (`setLooking`). */
+	lookingTimer: ReturnType<typeof setTimeout> | undefined;
+	lookingSince: number;
 	/** Show, or Hide where the case is loaded on the tab in front. */
 	loadButton: HTMLButtonElement;
 	loadedHere: boolean;
@@ -2342,6 +2351,13 @@ function createParts(c: Case, actions: Actions): CaseParts {
 			hidden: true,
 		}),
 		tabLine: h("p", { class: "tab-line", id: "tab-line", hidden: true }),
+		looking: h("span", {
+			class: "looking",
+			id: "marks-looking",
+			role: "status",
+		}),
+		lookingTimer: undefined,
+		lookingSince: 0,
 		// A button with an edge, not a link: it was overlooked (the owner). It
 		// sits in the marks' bar: the marks are what it shows.
 		loadButton: h("button", {
@@ -2661,12 +2677,62 @@ function tabLineText(
 		return state.overlay?.hiddenCase === c.id
 			? "Marks are hidden on this tab."
 			: "Marks are not shown on this tab.";
-	if (
+	return undefined;
+}
+
+/**
+ * The panel is drawing the case's marks on the tab in front and has no
+ * result there yet: the spinner after the marks' count says so (`setLooking`).
+ */
+function looksForMarks(state: PanelState, c: Case): boolean {
+	const tabId = state.tab?.id;
+	return (
+		tabId !== undefined &&
+		!state.hiddenOn.has(tabId) &&
 		state.drawing === tabId &&
 		!(state.loaded?.caseId === c.id && state.loaded.tabId === tabId)
-	)
-		return "Looking for the marks on this tab…";
-	return undefined;
+	);
+}
+
+/** The spinner's name and tooltip. */
+const LOOKING = "Looking for the marks on this tab";
+/** A look shorter than this shows no spinner: nothing flashes. */
+export const LOOKING_DELAY_MS = 400;
+/** Once shown, the spinner stays at least this long. */
+export const LOOKING_MIN_MS = 800;
+
+/**
+ * The spinner in its slot of fixed size after the marks' count, which is
+ * there, empty, the whole time: nothing in the panel moves as it comes and
+ * goes. It comes only after `LOOKING_DELAY_MS` of looking and stays at least
+ * `LOOKING_MIN_MS`; coming, the live region says its name once.
+ */
+function setLooking(p: CaseParts, on: boolean): void {
+	const shown = p.looking.firstChild !== null;
+	if (on === shown) {
+		// What was coming or going is not now.
+		clearTimeout(p.lookingTimer);
+		p.lookingTimer = undefined;
+		return;
+	}
+	if (p.lookingTimer !== undefined) return;
+	const wait = on
+		? LOOKING_DELAY_MS
+		: Math.max(0, p.lookingSince + LOOKING_MIN_MS - Date.now());
+	p.lookingTimer = setTimeout(() => {
+		p.lookingTimer = undefined;
+		if (on) {
+			p.lookingSince = Date.now();
+			p.looking.replaceChildren(
+				h("span", {
+					class: "spinner",
+					role: "img",
+					"aria-label": LOOKING,
+					title: LOOKING,
+				}),
+			);
+		} else p.looking.replaceChildren();
+	}, wait);
 }
 
 /** Under the action row while "← All cases" waits for the toolbar (DEC-023). */
@@ -4513,6 +4579,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 	// is the view's one button that starts drawing (DEC-024).
 	setHint(p.leaving, leavingText(state.leaving));
 	setHint(p.tabLine, ok ? tabLineText(state, c, p.adding) : undefined);
+	setLooking(p, ok && !p.adding && looksForMarks(state, c));
 	// The case has no mark of this page (DEC-057), or the search is over and
 	// found none of those it has.
 	const none =
@@ -4523,8 +4590,11 @@ function renderCase(state: PanelState, actions: Actions): void {
 		state.drawing !== undefined &&
 		state.drawing === state.tab?.id &&
 		here === undefined;
-	// A case without marks has nothing to show or hide.
-	p.loadButton.hidden = !ok || none || looking || c.marks.length === 0;
+	// A case without marks has nothing to show or hide. While the marks are
+	// looked for it stays in its place, off: Add marks beside it would grow
+	// into its room and back.
+	p.loadButton.hidden = !ok || none || c.marks.length === 0;
+	p.loadButton.disabled = looking;
 	setLabel(
 		p.loadButton,
 		p.loadedHere ? "hide-marks" : "show-marks",
@@ -4740,6 +4810,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 		// Whether a mark's Show must draw the marks first.
 		p.loadedHere,
 		p.loadButton.hidden,
+		p.loadButton.disabled,
 		state.showingMark ?? null,
 		imageArmed ? [imageArmed.markId, imageArmed.imageId] : null,
 		notSent ?? null,
@@ -4800,6 +4871,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 				loadFirst:
 					!p.loadedHere &&
 					!p.loadButton.hidden &&
+					!p.loadButton.disabled &&
 					mayLoadAndShow(c, a, state.tab?.url, true) &&
 					!(a.shape.kind === "unknown" && a.element === null),
 				changed: () => syncToggleAll(),
@@ -4849,6 +4921,8 @@ function renderCase(state: PanelState, actions: Actions): void {
 					"Marks ",
 					h("span", { class: "count" }, String(c.marks.length)),
 				),
+				// Kept across redraws: its timers, and what the live region said.
+				p.looking,
 				// Kept across redraws, like the status block under the bar.
 				h("div", { class: "marks-tools" }, toggleAll),
 			),

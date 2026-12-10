@@ -6621,6 +6621,52 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 		expect(line()).toBeUndefined();
 	});
 
+	test("while the marks are looked for, a spinner in the fixed slot after the marks' count; nothing flashes", async () => {
+		const c: Case = { ...sampleCase("c_spinner"), marks: [] };
+		const at = (drawing: boolean) =>
+			render(
+				caseState(c, (s) => {
+					s.tab = tab;
+					if (drawing) s.drawing = tab.id;
+				}),
+				noActions,
+			);
+		const slot = () => el("marks-looking");
+		const spinner = () => slot().querySelector(".spinner");
+		at(false);
+		// There, empty, beside the count: the same slot whatever it holds.
+		expect(slot().className).toBe("looking");
+		expect(slot().getAttribute("role")).toBe("status");
+		expect(slot().closest(".marks-bar")).not.toBeNull();
+		expect(slot().childElementCount).toBe(0);
+		// A look that ends at once shows nothing.
+		at(true);
+		at(false);
+		await Bun.sleep(450);
+		expect(spinner()).toBeNull();
+		// A longer one: the spinner, named, and no line that pushes the list.
+		at(true);
+		expect(spinner()).toBeNull();
+		await Bun.sleep(450);
+		expect(spinner()?.getAttribute("aria-label")).toBe(
+			"Looking for the marks on this tab",
+		);
+		expect(spinner()?.getAttribute("title")).toBe(
+			"Looking for the marks on this tab",
+		);
+		expect(line()).toBeUndefined();
+		// Redrawn while looking: the same spinner, not said again.
+		const shown = spinner();
+		at(true);
+		expect(spinner()).toBe(shown);
+		// Over: it stays its least time, then the slot is empty again.
+		at(false);
+		expect(spinner()).not.toBeNull();
+		await Bun.sleep(850);
+		expect(spinner()).toBeNull();
+		expect(slot().className).toBe("looking");
+	});
+
 	test("drawing, hidden, found: each says so, Hide or Show where it applies", () => {
 		// With a mark: a case without one has nothing to show or hide.
 		const c: Case = {
@@ -6645,8 +6691,11 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 			}),
 			noActions,
 		);
-		expect(line()).toBe("Looking for the marks on this tab…");
-		expect(el("load-case").hidden).toBe(true);
+		// Said by the spinner after the marks' count (below), not a line; the
+		// button keeps its place, off, so the tool bar does not move.
+		expect(line()).toBeUndefined();
+		expect(el("load-case").hidden).toBe(false);
+		expect(el<HTMLButtonElement>("load-case").disabled).toBe(true);
 		render(
 			caseState(c, (s) => {
 				s.tab = tab;
@@ -6664,6 +6713,7 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 		);
 		expect(line()).toBe("Marks are hidden on this tab.");
 		expect(el("load-case").hidden).toBe(false);
+		expect(el<HTMLButtonElement>("load-case").disabled).toBe(false);
 		expect(el("load-case").textContent).toBe("Show marks");
 		// Taken off by the bar's ×, or the page loaded since: no pill (DEC-088).
 		render(

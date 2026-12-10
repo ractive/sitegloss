@@ -6024,6 +6024,16 @@ was never looked for. The content script never told the panel what it found by i
   content. Clicking a link the page itself has for that address was not taken: an app
   seldom has one for the exact query, and a click on the page's own controls does more
   than route.
+- **Looking moves nothing** (owner, after trying it: the line "Looking for the marks on this
+  tab…" above Match size made the panel jump as it came and went, now more often). The
+  line goes; a spinner says it in a slot of fixed size right after the marks' count, there
+  and empty the whole time a case is open (the marks' bar is always there and sticky; the
+  slot above Match size holds lasting sentences). It comes only after 400 ms of looking and
+  stays at least 800 ms, so a short look shows nothing and none flashes. Its name and
+  tooltip "Looking for the marks on this tab"; the slot is a polite live region, which says
+  it once as it comes and nothing while it stays or goes. Without motion, a still ring.
+  Show marks keeps its place in the tool bar while the marks are looked for, off, instead
+  of going (Add marks grew into its room and back).
 - **The price.** On a page whose content keeps changing, a mark not found costs at most one
   look of 25 ms a tick for 10 s after each load and each change of the address; a page that
   changes its address all the time keeps paying that while a mark is not found.
