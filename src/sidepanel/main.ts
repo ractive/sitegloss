@@ -529,6 +529,7 @@ async function loadInto(
 				matches: new Map(result.matches.map((m) => [m.markId, m])),
 				url: result.url,
 				settling,
+				looking: result.looking === true,
 			};
 		});
 		// What it found, worded from `loaded` as it is now (`foundLine`).
@@ -599,6 +600,7 @@ async function readMatches(
 			matches: new Map(result.matches.map((m) => [m.markId, m])),
 			url: result.url,
 			settling: again,
+			looking: result.looking === true,
 		};
 	});
 	hint({ kind: "found" });
@@ -638,6 +640,7 @@ async function readLoaded(c: Case, tabId: number): Promise<void> {
 			tabId,
 			matches: new Map(result.matches.map((m) => [m.markId, m])),
 			url: result.url,
+			looking: result.looking === true,
 		};
 	});
 	hint({ kind: "found" });
@@ -3050,6 +3053,7 @@ async function redrawLoaded(c: Case): Promise<void> {
 					...s.loaded,
 					matches: new Map(result.matches.map((m) => [m.markId, m])),
 					url: result.url,
+					looking: result.looking === true,
 				};
 		});
 	}
@@ -3651,6 +3655,23 @@ function hear(news: Broadcast, sender: chrome.runtime.MessageSender): false {
 			// address Chrome hid lets Sitegloss in now: the icon was clicked.
 			if (refreshing > 0 || state.tab.url === "") void refreshTab();
 		}
+	} else if (news?.type === "case:matches-changed") {
+		// What the page found changed by itself (a late look after an address
+		// change, an element gone): the open case's rows follow.
+		const from = sender.tab?.id;
+		const c = state.current;
+		if (
+			from !== undefined &&
+			from === state.tab?.id &&
+			c?.id === news.caseId &&
+			showing(c.id) &&
+			// A draw under way reads them itself, and says when it is settled.
+			drawing?.tabId !== from &&
+			loadsUnderWay === 0 &&
+			(state.loaded === undefined ||
+				(state.loaded.tabId === from && state.loaded.caseId === c.id))
+		)
+			void readMatches(c, from, followHint(), false);
 	} else if (news?.type === "cases:changed") {
 		caseChanged(news.caseId);
 		void refreshTab();

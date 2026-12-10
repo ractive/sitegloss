@@ -40,6 +40,7 @@ import {
 	type PendingShow,
 	pendingAfterDraw,
 	shortAddress,
+	showOpens,
 	tryShow,
 	verifiesHere,
 } from "../src/sidepanel/mark-link.ts";
@@ -428,6 +429,29 @@ describe("a mark's link", () => {
 		expect(markTargets(odd, home, "http://localhost:3000/")).toBeUndefined();
 	});
 
+	test("a mark not found: its Show opens its address first where the tab is at another, as the link maps it", () => {
+		const c = shopCase();
+		const search = c.marks[1] as Mark;
+		// The mark's page without its query (a drawer the query opens, say).
+		expect(showOpens(c, search, SEARCH)).toBe("made");
+		expect(showOpens(c, search, `${SEARCH}?q=boots`)).toBe("made");
+		// At its address already: drawn where it was, as before (DEC-086); what
+		// a mark does not keep of an address (a secret, a plain hash) is no other.
+		expect(
+			showOpens(c, search, `${SEARCH}?q=shoes&sort=price`),
+		).toBeUndefined();
+		expect(
+			showOpens(c, search, `${SEARCH}?q=shoes&sort=price&token=x#top`),
+		).toBeUndefined();
+		// Another host: the same path and query there, as "Open on …".
+		expect(showOpens(c, search, "http://localhost:3000/search")).toBe("here");
+		expect(
+			showOpens(c, search, "http://localhost:3000/search?q=shoes&sort=price"),
+		).toBeUndefined();
+		// No web page in front: nothing to compare.
+		expect(showOpens(c, search, undefined)).toBeUndefined();
+	});
+
 	test("its address as the panel shows it keeps the query", () => {
 		expect(shortAddress(`${SEARCH}?q=shoes`)).toBe(
 			"shop.example/search?q=shoes",
@@ -590,10 +614,23 @@ describe("a mark's link waits for its page (DEC-050)", () => {
 		expect(
 			await tryShow(p, { ...drawn("found"), url: CART_ELSEWHERE }, 10, never),
 		).toEqual({ keep: true });
-		// Not found yet while the draw looks again.
+		// Not found yet while the draw looks again, or the page itself does.
 		expect(await tryShow(p, drawn("lost", true), 10, never)).toEqual({
 			keep: true,
 		});
+		expect(
+			await tryShow(p, { ...drawn("lost"), looking: true }, 10, never),
+		).toEqual({ keep: true });
+		// A Show that only drew the marks on the page in front does not wait
+		// for the page's own looks (DEC-086).
+		expect(
+			await tryShow(
+				{ ...p, fromShow: true },
+				{ ...drawn("lost"), looking: true },
+				10,
+				async () => match("lost"),
+			),
+		).toEqual({ keep: false, shown: match("lost") });
 		expect(await tryShow(p, drawn("found"), 1001, never)).toEqual({
 			keep: false,
 		});

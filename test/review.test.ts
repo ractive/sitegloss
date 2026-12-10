@@ -1724,3 +1724,48 @@ describe("a highlight's text found around its element (DEC-083)", () => {
 		});
 	});
 });
+
+describe("content that comes after a load or an address change", () => {
+	// A drawer the page's query opens; the heading in it is marked.
+	const PAGE = `<main><h1>Plan</h1></main>`;
+	const DRAWER = `<aside class="Drawer_panel"><h4 class="Drawer_title">Details</h4></aside>`;
+	const win = () => doc.defaultView as unknown as Window;
+	const status = async (caseId: string) =>
+		(await reviewer.matches(caseId))?.matches[0]?.status;
+
+	test("the page's marks not found are looked for again when the content changes, after a load and after the query changes; the panel is told", async () => {
+		doc.body.innerHTML = `${PAGE}${DRAWER}`;
+		const c = caseOf($("h4"));
+		doc.body.innerHTML = PAGE;
+		const told: string[] = [];
+		reviewer.onMatches = (id) => told.push(id);
+		const first = await reviewer.load(c);
+		expect(first.matches[0]?.status).toBe("lost");
+		expect(first.looking).toBe(true);
+		// Drawn by the page's script after the load.
+		doc.body.insertAdjacentHTML("beforeend", DRAWER);
+		await until(() => overlay.items[0]?.found === true);
+		expect(told).toEqual([c.id]);
+		// The drawer closes: not found again, and the panel is told.
+		$("aside").remove();
+		await until(() => told.length === 2);
+		expect(overlay.items).toHaveLength(0);
+		expect(await status(c.id)).toBe("lost");
+		// The late looks are over (20 ticks), and nothing is looked for on
+		// the page's changes any more.
+		await Bun.sleep(TICK_MS * 21);
+		expect(await status(c.id)).toBe("lost");
+		expect((await reviewer.matches(c.id))?.looking).toBeUndefined();
+		// The app opens the drawer by its query, without a load: the address
+		// first, its content a moment later.
+		win().history.pushState({}, "", "/kk?open=1");
+		await Bun.sleep(TICK_MS * 3);
+		expect(overlay.items).toHaveLength(0);
+		doc.body.insertAdjacentHTML("beforeend", DRAWER);
+		await until(() => overlay.items[0]?.found === true);
+		const now = await reviewer.matches(c.id);
+		expect(now?.url).toBe("https://www.example.com/kk?open=1");
+		expect(now?.matches[0]?.status).toBe("found");
+		expect(told.length).toBeGreaterThan(2);
+	});
+});

@@ -503,6 +503,44 @@ inBothSets("the side panel's page", () => {
 		},
 	);
 
+	slowTest(
+		"the address changes without a load and the marked element comes a moment later: the row and the page follow by themselves",
+		async () => {
+			await fresh();
+			const a = await markedCase("Late element");
+			// The marked heading is not there yet (a drawer the query opens).
+			await a.page.eval(
+				`globalThis.held = document.querySelector("h1"); globalThis.held.remove()`,
+			);
+			await a.page.activate();
+			await openPanel();
+			await openCase(a.caseId);
+			const status = `document.querySelector(".match")?.dataset.status`;
+			await h.control.waitFor(`${status} === "lost"`);
+			// The panel's searches again after the draw are over.
+			await h.control.waitFor(
+				`${id("none-found")}.textContent === "None of this page's marks were found here."`,
+			);
+			// The app opens it: the query first, the element a moment after.
+			await a.page.eval(
+				`history.pushState({}, "", location.pathname + "?open=1"); setTimeout(() => document.body.prepend(globalThis.held), 600)`,
+			);
+			await h.control.waitFor(`${status} === "found"`, 5000);
+			expect(await pageCase(a.tabId)).toBe(a.caseId);
+			// And closes it: the address back, the element gone.
+			await a.page.eval(
+				`history.pushState({}, "", location.pathname); globalThis.held.remove()`,
+			);
+			await h.control.waitFor(`${status} === "lost"`, 5000);
+			expect(
+				await h.control.eval(
+					`document.querySelector(".match .status")?.textContent`,
+				),
+			).toBe("Not found on this page");
+			await a.page.send("Page.close");
+		},
+	);
+
 	smokeTest(
 		"opening a case draws its marks on the tab in front, and they follow to the next tab",
 		async () => {

@@ -115,6 +115,7 @@ import {
 	markTargets,
 	mayLoadAndShow,
 	shortAddress,
+	showOpens,
 	verifiesHere,
 } from "./mark-link.ts";
 import {
@@ -1643,6 +1644,7 @@ function matchView(
 	m: MarkMatch,
 	actions: Actions,
 	shows = false,
+	opens = false,
 ): HTMLElement {
 	const shown = m.candidates[m.current];
 	const buttons = h("div", { class: "row" });
@@ -1676,7 +1678,11 @@ function matchView(
 		),
 		said ? h("p", { class: "meta" }, said) : null,
 		shows && shownWhereItWas(m)
-			? h("p", { class: "meta where-it-was" }, WHERE_IT_WAS)
+			? h(
+					"p",
+					{ class: "meta where-it-was" },
+					opens ? OPENS_FIRST : WHERE_IT_WAS,
+				)
 			: null,
 	);
 }
@@ -1684,6 +1690,10 @@ function matchView(
 /** What Show does for a mark not found (DEC-086). */
 const WHERE_IT_WAS =
 	"Show scrolls to where it was when it was marked and draws it there, dashed.";
+
+/** What Show does for a mark not found with the tab at another address than the mark's (`showOpens`). */
+const OPENS_FIRST =
+	"Show opens the address it was marked on and shows it there; not found there either, it is drawn where it was, dashed.";
 
 /** The parts of the open case's view, kept between renders. */
 interface CaseParts {
@@ -4723,8 +4733,9 @@ function renderCase(state: PanelState, actions: Actions): void {
 		loaded ? [loaded.url, ...loaded.matches.values()] : null,
 		// What is typed stays out: a key press redraws nothing.
 		edit ? [edit.markId, edit.mode] : null,
-		// A mark's link offers the host in front too (DEC-050).
-		tabOrigin(state.tab?.url),
+		// A mark's link offers the host in front too (DEC-050); a mark not
+		// found has its Show open its address where the tab is at another.
+		state.tab?.url ?? null,
 		markArmed ?? null,
 		// Whether a mark's Show must draw the marks first.
 		p.loadedHere,
@@ -5308,6 +5319,13 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 			? () => actions.showMatch(c.id, a, m.current)
 			: undefined;
 	if (here) showsHere.set(li, here);
+	// Not found, and the tab at another address than the mark's: its Show
+	// goes there first, as its link does (only the button: a Verify's show
+	// never leaves the page).
+	const opens =
+		here && m !== undefined && shownWhereItWas(m)
+			? showOpens(c, a, x.tabUrl)
+			: undefined;
 	const show = x.loadFirst
 		? h(
 				"button",
@@ -5330,17 +5348,26 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 						type: "button",
 						class: "show icon-only",
 						"data-action": "show",
-						...(m !== undefined && shownWhereItWas(m)
+						...(opens !== undefined
 							? {
-									"data-where-it-was": "",
-									"aria-label": `Show where mark ${a.number} was on the page`,
-									title: `Mark ${a.number} was not found on this page. Show scrolls to where it was when it was marked.`,
+									"data-opens": opens,
+									"aria-label": `Show mark ${a.number}: open the address it was marked on in this tab`,
+									title: `Mark ${a.number} was not found on this page. Show opens the address it was marked on in this tab and shows the mark there.`,
 								}
-							: {
-									"aria-label": `Show mark ${a.number} on the page`,
-									title: `Show mark ${a.number} on the page: scroll to it and outline it`,
-								}),
-						onclick: here,
+							: m !== undefined && shownWhereItWas(m)
+								? {
+										"data-where-it-was": "",
+										"aria-label": `Show where mark ${a.number} was on the page`,
+										title: `Mark ${a.number} was not found on this page. Show scrolls to where it was when it was marked.`,
+									}
+								: {
+										"aria-label": `Show mark ${a.number} on the page`,
+										title: `Show mark ${a.number} on the page: scroll to it and outline it`,
+									}),
+						onclick:
+							opens === undefined
+								? here
+								: () => actions.openMarkPage(c, a, opens),
 					},
 					icon("show-mark"),
 				)
@@ -5370,7 +5397,9 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 				)
 			: null,
 		a.element ? h("p", { class: "meta" }, summarize(a.element)) : null,
-		m ? matchView(c.id, a, m, actions, here !== undefined) : null,
+		m
+			? matchView(c.id, a, m, actions, here !== undefined, opens !== undefined)
+			: null,
 		// What a mark to verify of another page offers, and why no Verify.
 		away && edit === undefined
 			? h("p", { class: "meta away-hint" }, x.unread ?? AWAY_HINT)

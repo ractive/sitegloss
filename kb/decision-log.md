@@ -5956,3 +5956,52 @@ app reads it.
   assignee, and a case kept in this browser has none. "This page" says "2 marks are fixed,
   for you to verify on this page."
 - Nothing stored or sent changes: no migration.
+
+## DEC-094: A mark not found is looked for again when the address or the content changes; its Show opens its address first (owner's report, 10 December 2026; draft)
+
+The owner, on a single-page app, Firefox: a mark made on an address whose query opens a
+drawer, its element in the drawer. On the page without the query the row said "Not found on
+this page", rightly. After the mark's "Marked on" link opened its address and the drawer
+with the element was there, the row still said "Not found on this page" and Show drew the
+mark dashed where it was. And Show, the owner expected, should take the tab to the mark's
+address and show it there.
+
+**The cause.** The marks not found were looked for again only when the page (`pageKey`:
+path and hash route) changed within the page (DEC-038's review), at two fixed looks 1.5 s
+and 3 s after it, and by the panel's draw at 0, 1 and 2 s after a load. A change of the
+query alone looked for nothing, and content an app renders later than that (after a fetch)
+was never looked for. The content script never told the panel what it found by itself
+(an element gone, a late look): the panel only asked, after a load or a new page.
+
+- **Looked for again.** After a load of the case and after any change of the address
+  within the page (`pushState`, `replaceState`, back and forward, the hash, the query; the
+  content script's tick compares `location.href`), the marks of the page in front not found
+  are looked for at once, and again at each tick (500 ms) at which the page's content
+  changed (`MutationObserver`), for 10 s (`LATE_TICKS`), with the time a tick already had
+  (25 ms). Nothing when every mark is found. A change of the page (`pageKey`) does what it
+  did, its marks of the previous route off (DEC-057). This replaces the two fixed looks.
+- **The panel is told.** When what the page found changed by itself (a mark found, an
+  element gone, the address, the 10 s over with a mark still not found), the content script
+  says so (`case:matches-changed`) and the panel reads the matches again (`case:matches`),
+  except while its own draw is under way. The row, the mark on the page and the page's bar
+  follow without a click; a drawer that closes sends its mark back to "Not found on this
+  page" the same way. Chrome and Firefox alike.
+- **Show of a mark not found, with the tab at another address of its page** (another query,
+  say): Show opens the mark's address in this tab, as its link does (`showOpens`: the
+  link's address, on the tab's host where that is another; compared as a mark keeps an
+  address, so a secret or a plain fragment left out of it is no other address), and once
+  the page has loaded shows the mark there as for a found one. Not found there either once
+  the 10 s are over, it is drawn where it was, dashed (DEC-086). At the mark's address
+  already, Show does what DEC-086 says. A mark's link waits for those 10 s the same way; a
+  Show that only draws the marks on the page in front does not. The button: "Show mark N:
+  open the address it was marked on in this tab", its tooltip "Mark N was not found on this
+  page. Show opens the address it was marked on in this tab and shows the mark there."; the
+  open row "Show opens the address it was marked on and shows it there; not found there
+  either, it is drawn where it was, dashed." A Verify's show never leaves the page.
+- **The price.** On a page whose content keeps changing, a mark not found costs at most one
+  look of 25 ms a tick for 10 s after each load and each change of the address; a page that
+  changes its address all the time keeps paying that while a mark is not found.
+- Tests: `test/review.test.ts` (content after a load, an element gone, the query changed and
+  the content a moment later, the panel told), `test/address.test.ts` (`showOpens`, the
+  wait), `test/view.test.ts` (the button and its words), `test/e2e/panel.test.ts` (the
+  address changed without a load, the element a moment later: the row follows, and back).

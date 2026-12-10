@@ -59,6 +59,11 @@ export interface Loaded {
 	url: string;
 	/** The marks not found are looked for again in a moment. */
 	settling?: boolean;
+	/**
+	 * The page still looks by itself for a mark of its own not found, for
+	 * content that comes after a load or an address change (`looking`).
+	 */
+	looking?: boolean;
 }
 
 /**

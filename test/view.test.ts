@@ -507,8 +507,10 @@ describe("a mark's status and actions", () => {
 	test("Show sits in a mark's head, where the page can show the mark", () => {
 		const c = twoMarks();
 		const shown: [string, number][] = [];
+		const opened: string[] = [];
 		const actions = actionsWith({
 			showMatch: (_caseId, a, candidate) => shown.push([a.id, candidate]),
+			openMarkPage: (_c, a, where) => opened.push(`${a.id} ${where}`),
 		});
 		const found: MarkMatch = {
 			markId: "m1",
@@ -604,6 +606,37 @@ describe("a mark's status and actions", () => {
 		);
 		expect(row("m1").querySelector(".where-it-was")).toBeNull();
 		show("m2")?.click();
+		expect(shown.at(-1)).toEqual(["m2", 0]);
+		// The tab at another address of the mark's page (another query): Show
+		// opens the mark's address first, as its link does.
+		const elsewhere = withImages(
+			true,
+			new Map([
+				["m1", found],
+				["m2", lost],
+			]),
+		);
+		elsewhere.tab = {
+			id: 1,
+			url: "https://www.example.com/kk?view=list",
+			title: "",
+			size: undefined,
+		};
+		render(elsewhere, actions);
+		expect(show("m2")?.getAttribute("aria-label")).toBe(
+			"Show mark 2: open the address it was marked on in this tab",
+		);
+		expect(show("m2")?.title).toBe(
+			"Mark 2 was not found on this page. Show opens the address it was marked on in this tab and shows the mark there.",
+		);
+		expect(row("m2").querySelector(".match .status")?.textContent).toBe(
+			"Not found on this page",
+		);
+		expect(row("m2").querySelector(".match .where-it-was")?.textContent).toBe(
+			"Show opens the address it was marked on and shows it there; not found there either, it is drawn where it was, dashed.",
+		);
+		show("m2")?.click();
+		expect(opened).toEqual(["m2 made"]);
 		expect(shown.at(-1)).toEqual(["m2", 0]);
 		// A picture's tile opens it larger in a tab of its own (DEC-061).
 		const crop = row("m1").querySelector(

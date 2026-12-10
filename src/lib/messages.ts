@@ -287,6 +287,11 @@ export interface LoadResult {
 	 * panel's own draw) and this is its result: the marks are that load's.
 	 */
 	adopted?: true;
+	/**
+	 * The page still looks for a mark of its own not found, in the late looks
+	 * after a load or an address change: one shown from the panel waits.
+	 */
+	looking?: true;
 }
 
 /** The content script's answer to the `overlay:*` and `case:clear` requests. */
@@ -602,7 +607,13 @@ export type Broadcast =
 	 * From a page: its bar's × took the case off this tab (DEC-088); the
 	 * panel no longer draws it there by itself.
 	 */
-	| { type: "case:taken-off"; caseId: string };
+	| { type: "case:taken-off"; caseId: string }
+	/**
+	 * From a page: what it found of the case's marks changed by itself (a
+	 * late look after an address change, an element gone); the panel reads
+	 * the matches again (`case:matches`).
+	 */
+	| { type: "case:matches-changed"; caseId: string };
 
 /**
  * What the side panel asks of the worker about the account and the sync

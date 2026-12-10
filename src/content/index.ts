@@ -297,6 +297,12 @@ function start(): void {
 			if (place !== undefined) overlay.setBarPlace(place);
 		})
 		.catch((error: unknown) => debugLog("bar place read", error));
+	// What the page found changed by itself: the panel's rows follow.
+	reviewer.onMatches = (caseId) => {
+		const message: Broadcast = { type: "case:matches-changed", caseId };
+		// Nobody may be listening (side panel closed): that is fine.
+		chrome.runtime.sendMessage(message).catch(() => {});
+	};
 	overlay.onChange = () => {
 		const message: Broadcast = { type: "overlay:changed", state: state() };
 		// Nobody may be listening (side panel closed): that is fine.

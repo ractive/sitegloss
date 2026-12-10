@@ -12,8 +12,10 @@ import {
 	type Mark,
 	markAddress,
 	onPageInFront,
+	plainUrl,
 } from "../lib/case.ts";
 import type { MarkMatch } from "../lib/messages.ts";
+import { queryOf, withQuery } from "../lib/query.ts";
 
 export interface MarkTargets {
 	/** Where the mark was made: its screenshot's address with its query. */
@@ -51,6 +53,31 @@ export function markTargets(
 		host:
 			front.host === at.host ? `${front.protocol}//${front.host}` : front.host,
 	};
+}
+
+/** An address as a mark keeps it: no user, the query kept, the hash route alone. */
+const keptAddress = (url: string): string =>
+	withQuery(plainUrl(url), queryOf(url));
+
+/**
+ * Where the Show of a mark of the page in front that was not found there
+ * goes first: the address its link opens (`markTargets`: on the tab's host
+ * where that is another), when the tab is at another address than that (its
+ * query differs, say, which opened a drawer the element is in). Once the
+ * page there has loaded, the mark is shown as the link shows it. None where
+ * the tab is at that address already: Show draws it where it was (DEC-086).
+ */
+export function showOpens(
+	c: Case,
+	a: Mark,
+	tabUrl: string | undefined,
+): "made" | "here" | undefined {
+	const targets = markTargets(c, a, tabUrl);
+	if (targets === undefined || tabUrl === undefined || !isWebPage(tabUrl))
+		return undefined;
+	const url = targets.here ?? targets.made;
+	if (keptAddress(tabUrl) === keptAddress(url)) return undefined;
+	return targets.here === undefined ? "made" : "here";
 }
 
 /**
@@ -144,12 +171,14 @@ export interface DrawnOn {
 	url: string;
 	matches: ReadonlyMap<string, MarkMatch>;
 	settling?: boolean;
+	looking?: boolean;
 }
 
 /**
  * Try to show the mark a link waits for, after a draw (`loaded`): `keep`
  * while it may still come (not that tab or page yet, the mark not found
- * while the draw looks again, the page busy or not answering `case:show`);
+ * while the draw or the page itself looks again, the page busy or not
+ * answering `case:show`);
  * given up once `until` has passed; done once the page showed it (`shown`,
  * the page's word for the mark now). `show` asks the page.
  */
@@ -170,7 +199,15 @@ export async function tryShow(
 	const m = loaded.matches.get(p.markId);
 	if (m === undefined) return { keep: true };
 	const found = m.status !== "lost" && m.status !== "no-element";
-	if (!found && m.status !== "no-element" && loaded.settling)
+	// The page's own late looks are waited for after the page was opened
+	// (the link, a Show that opened the mark's address); a Show that only
+	// drew the marks on the page in front shows it where it was once the
+	// draw's searches again are over, as before (DEC-086).
+	if (
+		!found &&
+		m.status !== "no-element" &&
+		(loaded.settling || (loaded.looking && !p.fromShow))
+	)
 		return { keep: true };
 	const shown = await show(p).catch(() => null);
 	// Busy with a mark, or no answer: the next draw tries again.
