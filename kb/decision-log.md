@@ -5977,8 +5977,11 @@ was never looked for. The content script never told the panel what it found by i
   within the page (`pushState`, `replaceState`, back and forward, the hash, the query; the
   content script's tick compares `location.href`), the marks of the page in front not found
   are looked for at once, and again at each tick (500 ms) at which the page's content
-  changed (`MutationObserver`), for 10 s (`LATE_TICKS`), with the time a tick already had
-  (25 ms). Nothing when every mark is found. A change of the page (`pageKey`) does what it
+  changed (`MutationObserver`), for 10 s (`LATE_TICKS`). Nothing when every mark is found.
+  Such a look is one run over every mark not found, with one search (the page's elements
+  described once), in chunks of 25 ms with the page let run between them, each mark drawn
+  and the panel told as it is found; after a run the page rests four times as long as the
+  run took before the next one (`REST_FACTOR`), unless the address changed. A change of the page (`pageKey`) does what it
   did, its marks of the previous route off (DEC-057). This replaces the two fixed looks.
 - **The panel is told.** When what the page found changed by itself (a mark found, an
   element gone, the address, the 10 s over with a mark still not found), the content script
@@ -6034,9 +6037,15 @@ was never looked for. The content script never told the panel what it found by i
   it once as it comes and nothing while it stays or goes. Without motion, a still ring.
   Show marks keeps its place in the tool bar while the marks are looked for, off, instead
   of going (Add marks grew into its room and back).
-- **The price.** On a page whose content keeps changing, a mark not found costs at most one
-  look of 25 ms a tick for 10 s after each load and each change of the address; a page that
-  changes its address all the time keeps paying that while a mark is not found.
+- **The price, measured** (Chromium, a generated page of 24,000 elements, ten marks, three
+  in a drawer rendered late; one look for one mark there takes 4 to 73 ms, the first after
+  a change of the page also its layout, so a 25 ms budget a tick found one mark a tick).
+  On a page whose content changes every 100 ms with three marks never there, the looks
+  take at most a fifth of its time for 10 s after each load and each change of the address
+  (1.9 s of 12 s, the longest task 134 ms, as long as a draw's); a page that changes its
+  address all the time keeps paying that while a mark is not found. The drawer's marks
+  after a full load: 1.2 s after the load began (1.9 s on main), about 0.5 s after the
+  drawer.
 - Tests: `test/review.test.ts` (content after a load, an element gone, the query changed and
   the content a moment later, the panel told), `test/address.test.ts` (`showOpens`,
   `softFirst`, the wait), `test/view.test.ts` (the button and its words),

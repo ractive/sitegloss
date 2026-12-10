@@ -217,6 +217,14 @@ const STALE_BUDGET_MS = 25;
 const LATE_TICKS = 20;
 
 /**
+ * After a run of the looks again (`#lookAll`), the page rests this many
+ * times as long before the next: on a big page whose content keeps changing
+ * (a clock, a live list) and a mark that is not there, the looks take at
+ * most a fifth of its time.
+ */
+const REST_FACTOR = 4;
+
+/**
  * The popover of a loaded mark, open on the page (DEC-027): its comment with
  * the mark's commands, or the form of one of them.
  */
@@ -334,6 +342,10 @@ export class Reviewer {
 	#late = { ticks: 0, changes: 0 };
 	/** What the side panel was last told or asked of the matches (`#said`). */
 	#told = "";
+	/** A run of the looks again is under way (`#lookAll`). */
+	#lookingAll = false;
+	/** No run of the looks again before this moment (`REST_FACTOR`). */
+	#restUntil = 0;
 	/** The case a load is finding marks for now, and a newer version of it. */
 	#loading: { caseId: string } | undefined;
 	#newer: Case | undefined;
@@ -495,8 +507,9 @@ export class Reviewer {
 				// Now and then one highlight whose text was gone (DEC-066).
 				(++this.#ticks % GONE_TICKS === 0 ? this.#textBack() : undefined);
 			if (replaced !== undefined) this.#findAgain(replaced);
-			// The marks the last route did not have, a few a tick.
-			else this.#lookAgain(STALE_BUDGET_MS);
+			// The marks the last route did not have, or that the content may
+			// have brought: all of them now, a chunk a task.
+			else void this.#lookAll();
 			this.#schedule();
 			this.#tell();
 		}, this.#tickMs);
@@ -726,20 +739,70 @@ export class Reviewer {
 		this.#render();
 	}
 
-	/** Look for stale marks again, for `budget` ms at most; whether any is left. */
-	#lookAgain(budget: number): boolean {
+	/**
+	 * Look again for every mark due (`#lookAgain`), a chunk of
+	 * `STALE_BUDGET_MS` a task with the page let run in between, and tell the
+	 * panel after each: a mark the content brought is found and drawn now,
+	 * not one a tick. On a big page one look alone may take longer than the
+	 * chunk (the first after a change also pays the page's own layout): it
+	 * is then one look a task, never a pass over all of them in one.
+	 */
+	async #lookAll(): Promise<void> {
+		// Resting, unless the address changed: its marks are looked for now.
+		if (
+			this.#lookingAll ||
+			(this.#stale.size === 0 && performance.now() < this.#restUntil)
+		)
+			return;
+		this.#lookingAll = true;
+		const generation = this.#generation;
+		// One search for the run: the page's elements are described once,
+		// not again for each mark.
+		const run: { search?: PageSearch; filled?: boolean } = {};
+		let spent = 0;
+		try {
+			for (;;) {
+				const start = performance.now();
+				const more = this.#lookAgain(STALE_BUDGET_MS, run);
+				spent += performance.now() - start;
+				this.#tell();
+				if (!more) return;
+				await yieldToPage();
+				if (generation !== this.#generation || this.#hidden) return;
+			}
+		} finally {
+			this.#lookingAll = false;
+			this.#restUntil = performance.now() + REST_FACTOR * spent;
+		}
+	}
+
+	/**
+	 * Look for stale marks again, for `budget` ms at most; whether any is
+	 * left. `run`: what a run of looks shares (`#lookAll`): its search, and
+	 * that it took the marks not found once already.
+	 */
+	#lookAgain(
+		budget: number,
+		run?: { search?: PageSearch; filled?: boolean },
+	): boolean {
 		if (this.#stale.size === 0) {
 			// Once more for this page's marks still not there, after the page's
-			// content changed, while the late looks run.
-			if (this.#late.ticks === 0 || this.#late.changes === this.#changes)
+			// content changed, while the late looks run; once a run.
+			if (
+				run?.filled ||
+				this.#late.ticks === 0 ||
+				this.#late.changes === this.#changes
+			)
 				return false;
+			if (run !== undefined) run.filled = true;
 			this.#late.changes = this.#changes;
 			for (const entry of this.#entries)
 				if (this.#lostHere(entry)) this.#stale.add(entry);
 			if (this.#stale.size === 0) return false;
 		}
 		const until = performance.now() + budget;
-		const search = this.#search();
+		const search = run?.search ?? this.#search();
+		if (run !== undefined) run.search = search;
 		for (const entry of [...this.#stale]) {
 			this.#stale.delete(entry);
 			if (this.#entries.includes(entry))

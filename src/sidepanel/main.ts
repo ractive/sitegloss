@@ -619,6 +619,8 @@ async function readMatches(
 	tabId: number,
 	hint: ReturnType<typeof followHint>,
 	again: boolean,
+	/** A draw's searches again still to come: it stays settling. */
+	keepSettling = false,
 ): Promise<void> {
 	const result = await askTab(tabId, {
 		type: "case:matches",
@@ -638,7 +640,12 @@ async function readMatches(
 			tabId,
 			matches: new Map(result.matches.map((m) => [m.markId, m])),
 			url: result.url,
-			settling: again,
+			settling:
+				again ||
+				(keepSettling &&
+					s.loaded?.tabId === tabId &&
+					s.loaded.caseId === c.id &&
+					s.loaded.settling === true),
 			looking: result.looking === true,
 		};
 	});
@@ -3720,13 +3727,13 @@ function hear(news: Broadcast, sender: chrome.runtime.MessageSender): false {
 			from === state.tab?.id &&
 			c?.id === news.caseId &&
 			showing(c.id) &&
-			// A draw under way reads them itself, and says when it is settled.
-			drawing?.tabId !== from &&
+			// A load's own answer says it; between a draw's searches again the
+			// rows follow the page, and the draw still says when it is settled.
 			loadsUnderWay === 0 &&
 			(state.loaded === undefined ||
 				(state.loaded.tabId === from && state.loaded.caseId === c.id))
 		)
-			void readMatches(c, from, followHint(), false);
+			void readMatches(c, from, followHint(), false, drawing?.tabId === from);
 	} else if (news?.type === "cases:changed") {
 		caseChanged(news.caseId);
 		void refreshTab();
