@@ -219,7 +219,7 @@ jobs:
         connecting an AI app through the hosted tab-mcp relay (an address and a pairing
         code in the panel's AI app section; every change the app wants is asked first, unless
         the user chose Always allow or Allow all changes). Bundled: tab-mcp-client 0.25.0 with
-        its WebMCP mirror off, tldts 7.6.1 with the public suffix list as data, two font
+        its WebMCP mirror off, tldts 7.6.6 with the public suffix list as data, two font
         files (SIL OFL) and icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no analytics.
         Source: https://github.com/ractive/sitegloss; the package is the release zip of
         tag ${{ github.ref_name }}, with GitHub build provenance
@@ -254,7 +254,7 @@ jobs:
         src/lib/cloud/openapi-v1.json; the icons in assets/icons/, the store's icon in
         assets/store/ and the logo's SVGs in assets/brand/, by bun scripts/icons.ts from
         src/lib/logo.ts. Bundled:
-        tab-mcp-client 0.25.0 with its WebMCP mirror off (webmcp: false), tldts 7.6.1 with
+        tab-mcp-client 0.25.0 with its WebMCP mirror off (webmcp: false), tldts 7.6.6 with
         the public suffix list as data (no network), two font files in fonts/ (SIL OFL
         1.1), icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no
         analytics. Besides the toolbar and outlines, scripting runs one fixed function in the
