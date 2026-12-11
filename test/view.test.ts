@@ -29,6 +29,8 @@ let afterVerify: typeof import("../src/sidepanel/view.ts")["afterVerify"];
 let opensAfterVerify: typeof import("../src/sidepanel/view.ts")["opensAfterVerify"];
 let ago: (iso: string, now?: number) => string;
 let TALKING_AFTER_MS: number;
+let LOOKING_DELAY_MS: number;
+let LOOKING_MIN_MS: number;
 let holdTalkingFor: (ms: number) => void;
 let pagePath: (url: string) => string;
 let noneFoundText: (
@@ -66,6 +68,8 @@ beforeAll(async () => {
 		EXPORT_ALL_BUSY,
 		noneFoundText,
 		TALKING_AFTER_MS,
+		LOOKING_DELAY_MS,
+		LOOKING_MIN_MS,
 		holdTalkingFor,
 		pagePath,
 	} = await import("../src/sidepanel/view.ts"));
@@ -507,8 +511,10 @@ describe("a mark's status and actions", () => {
 	test("Show sits in a mark's head, where the page can show the mark", () => {
 		const c = twoMarks();
 		const shown: [string, number][] = [];
+		const opened: string[] = [];
 		const actions = actionsWith({
 			showMatch: (_caseId, a, candidate) => shown.push([a.id, candidate]),
+			openMarkPage: (_c, a, where) => opened.push(`${a.id} ${where}`),
 		});
 		const found: MarkMatch = {
 			markId: "m1",
@@ -604,6 +610,37 @@ describe("a mark's status and actions", () => {
 		);
 		expect(row("m1").querySelector(".where-it-was")).toBeNull();
 		show("m2")?.click();
+		expect(shown.at(-1)).toEqual(["m2", 0]);
+		// The tab at another address of the mark's page (another query): Show
+		// opens the mark's address first, as its link does.
+		const elsewhere = withImages(
+			true,
+			new Map([
+				["m1", found],
+				["m2", lost],
+			]),
+		);
+		elsewhere.tab = {
+			id: 1,
+			url: "https://www.example.com/kk?view=list",
+			title: "",
+			size: undefined,
+		};
+		render(elsewhere, actions);
+		expect(show("m2")?.getAttribute("aria-label")).toBe(
+			"Show mark 2: open the address it was marked on in this tab",
+		);
+		expect(show("m2")?.title).toBe(
+			"Mark 2 was not found on this page. Show opens the address it was marked on in this tab and shows the mark there.",
+		);
+		expect(row("m2").querySelector(".match .status")?.textContent).toBe(
+			"Not found on this page",
+		);
+		expect(row("m2").querySelector(".match .where-it-was")?.textContent).toBe(
+			"Show opens the address it was marked on and shows it there; not found there either, it is drawn where it was, dashed.",
+		);
+		show("m2")?.click();
+		expect(opened).toEqual(["m2 made"]);
 		expect(shown.at(-1)).toEqual(["m2", 0]);
 		// A picture's tile opens it larger in a tab of its own (DEC-061).
 		const crop = row("m1").querySelector(
@@ -6588,6 +6625,69 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 		expect(line()).toBeUndefined();
 	});
 
+	test("while the marks are looked for, a spinner in the fixed slot after the marks' count; nothing flashes", () => {
+		jest.useFakeTimers();
+		let now = Date.parse("2026-12-11T10:00:00Z");
+		setSystemTime(now);
+		// The clock and the timers go on together (`setLooking` reads both).
+		const wait = (ms: number) => {
+			now += ms;
+			setSystemTime(now);
+			jest.advanceTimersByTime(ms);
+		};
+		try {
+			const c: Case = { ...sampleCase("c_spinner"), marks: [] };
+			const at = (drawing: boolean) =>
+				render(
+					caseState(c, (s) => {
+						s.tab = tab;
+						if (drawing) s.drawing = tab.id;
+					}),
+					noActions,
+				);
+			const slot = () => el("marks-looking");
+			const spinner = () => slot().querySelector(".spinner");
+			at(false);
+			// There, empty, beside the count: the same slot whatever it holds.
+			expect(slot().className).toBe("looking");
+			expect(slot().getAttribute("role")).toBe("status");
+			expect(slot().closest(".marks-bar")).not.toBeNull();
+			expect(slot().childElementCount).toBe(0);
+			// A look that ends before the delay shows nothing.
+			at(true);
+			wait(LOOKING_DELAY_MS - 1);
+			at(false);
+			wait(LOOKING_DELAY_MS);
+			expect(spinner()).toBeNull();
+			// A longer one: the spinner, named, and no line that pushes the list.
+			at(true);
+			wait(LOOKING_DELAY_MS - 1);
+			expect(spinner()).toBeNull();
+			wait(1);
+			expect(spinner()?.getAttribute("aria-label")).toBe(
+				"Looking for the marks on this tab",
+			);
+			expect(spinner()?.getAttribute("title")).toBe(
+				"Looking for the marks on this tab",
+			);
+			expect(line()).toBeUndefined();
+			// Redrawn while looking: the same spinner, not said again.
+			const shown = spinner();
+			at(true);
+			expect(spinner()).toBe(shown);
+			// Over at once: it stays its least time, then the slot is empty again.
+			at(false);
+			wait(LOOKING_MIN_MS - 1);
+			expect(spinner()).not.toBeNull();
+			wait(1);
+			expect(spinner()).toBeNull();
+			expect(slot().className).toBe("looking");
+		} finally {
+			jest.useRealTimers();
+			setSystemTime();
+		}
+	});
+
 	test("drawing, hidden, found: each says so, Hide or Show where it applies", () => {
 		// With a mark: a case without one has nothing to show or hide.
 		const c: Case = {
@@ -6612,8 +6712,11 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 			}),
 			noActions,
 		);
-		expect(line()).toBe("Looking for the marks on this tab…");
-		expect(el("load-case").hidden).toBe(true);
+		// Said by the spinner after the marks' count (below), not a line; the
+		// button keeps its place, off, so the tool bar does not move.
+		expect(line()).toBeUndefined();
+		expect(el("load-case").hidden).toBe(false);
+		expect(el<HTMLButtonElement>("load-case").disabled).toBe(true);
 		render(
 			caseState(c, (s) => {
 				s.tab = tab;
@@ -6631,6 +6734,7 @@ describe("the case view's actions and this tab (DEC-023)", () => {
 		);
 		expect(line()).toBe("Marks are hidden on this tab.");
 		expect(el("load-case").hidden).toBe(false);
+		expect(el<HTMLButtonElement>("load-case").disabled).toBe(false);
 		expect(el("load-case").textContent).toBe("Show marks");
 		// Taken off by the bar's ×, or the page loaded since: no pill (DEC-088).
 		render(

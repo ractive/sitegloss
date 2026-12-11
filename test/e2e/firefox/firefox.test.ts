@@ -562,6 +562,36 @@ describe.skipIf(!firefoxReady || !E2E_FULL)("Firefox: the test build", () => {
 		);
 	}, 60_000);
 
+	test("Show of a mark in a drawer the query opens: the page's own routing in its own world, and the row follows without a load (DEC-094)", async () => {
+		const go = async (url: string) => {
+			await h.rdp.run(["--tab", h.page, "navigate", url]);
+			await h.rdp.waitFor(h.page, "document.readyState === 'complete'", url);
+		};
+		try {
+			await go(`${h.base}/drawer.html?app=both&open=1`);
+			await newCase(h);
+			await draw(h, { tool: "element", selector: "h4", comment: "Drawer" });
+			await marksInPanel(h, 1);
+			// The page without the drawer: the case follows it, its mark not found.
+			await go(`${h.base}/drawer.html?app=both`);
+			const first = await h.rdp.eval<number>(h.page, "window.loadedAt");
+			const status = `document.querySelector(".match")?.dataset.status`;
+			await h.rdp.waitFor(h.panel, `${status} === "lost"`, "not found", 20_000);
+			await h.rdp.eval(
+				h.panel,
+				`document.querySelector(".mark-head [data-action=show][data-opens]").click()`,
+			);
+			// Firefox says no "loading" for a pushState: the page tells the panel.
+			await h.rdp.waitFor(h.panel, `${status} === "found"`, "found", 20_000);
+			expect(await h.rdp.eval<number>(h.page, "window.loadedAt")).toBe(first);
+			expect(await h.rdp.eval<string>(h.page, "location.search")).toBe(
+				"?app=both&open=1",
+			);
+		} finally {
+			await go(`${h.base}/v1.html`);
+		}
+	}, 90_000);
+
 	test("the event page logged no error all along", async () => {
 		expect(await backgroundLog(h)).toEqual([]);
 	});

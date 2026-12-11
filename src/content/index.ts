@@ -256,7 +256,10 @@ function start(): void {
 	reviewer.onPanel = (caseId, number, what) =>
 		adder.onAddImages?.(caseId, number, what);
 	const state = () => {
-		const s = adder.state();
+		const own = adder.state();
+		// Marking, saving or an AI app's screenshot holds the page (DEC-010).
+		const s =
+			activity.busy === undefined ? own : { ...own, busy: true as const };
 		const loaded = reviewer.caseId;
 		if (loaded === undefined) return s;
 		// Hidden marks are no marks drawn; the panel learns which case waits.
@@ -297,6 +300,12 @@ function start(): void {
 			if (place !== undefined) overlay.setBarPlace(place);
 		})
 		.catch((error: unknown) => debugLog("bar place read", error));
+	// What the page found changed by itself: the panel's rows follow.
+	reviewer.onMatches = (caseId) => {
+		const message: Broadcast = { type: "case:matches-changed", caseId };
+		// Nobody may be listening (side panel closed): that is fine.
+		chrome.runtime.sendMessage(message).catch(() => {});
+	};
 	overlay.onChange = () => {
 		const message: Broadcast = { type: "overlay:changed", state: state() };
 		// Nobody may be listening (side panel closed): that is fine.
