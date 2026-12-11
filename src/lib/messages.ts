@@ -305,6 +305,11 @@ export interface OverlayState {
 	 */
 	drafts: number;
 	saving: boolean;
+	/**
+	 * The page is held: a mark's screenshot or save, or an AI app's
+	 * screenshot (DEC-010). Nothing loads the page under it (DEC-094).
+	 */
+	busy?: true;
 	target?: MarkTarget;
 	/** The case whose marks are drawn. */
 	loadedCase?: string;

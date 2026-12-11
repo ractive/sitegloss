@@ -191,11 +191,12 @@ creditworthiness.
 
 - **activeTab:** to run on the tab where you click the Sitegloss icon, until that tab
   navigates elsewhere.
-- **scripting:** to add its toolbar and outlines to that tab; and, when you click a
-  mark's "Marked on" link or its Show and the mark was made at another address of the
-  same site, to run two statements in the page's own context that change the page's
-  address to the mark's and announce it, so the page's own routing shows it. Nothing is
-  read from the page.
+- **scripting:** to add its toolbar and outlines to that tab. When the user clicks a
+  mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the
+  tab, and the mark's address on the tab's own origin differs from the tab's only in its
+  query or fragment, two statements run in the page's own context that change the page's
+  address to that address and announce the change, so the page's own routing can show the
+  mark; nothing is read from the page.
 - **sidePanel:** for its side panel (Chrome and Edge; Firefox has a sidebar instead).
 - **storage:** session storage, forgotten when the browser closes: what Undo can take
   back, which cases each tab was given (their ids, so that a page can change only those),

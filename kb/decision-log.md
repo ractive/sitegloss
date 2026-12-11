@@ -5972,18 +5972,22 @@ after it, and by the panel's draw at 0, 1 and 2 s after a load. A change of the 
 looked for nothing, content an app renders later (after a fetch) was never looked for, and
 the content script never told the panel what it found by itself: the panel only asked.
 
-- **Looked for again.** After a load of the case and after any change of the address within
-  the page (`pushState`, `replaceState`, back and forward, the hash, the query; the content
-  script's tick compares `location.href`), the marks of the page in front not found are
-  looked for at once, and again at each tick (500 ms) at which the page's content changed
-  (`MutationObserver`), for 10 s (`LATE_TICKS`); nothing once every mark is found. Such a
-  look is one run over every mark not found with one search (the page's elements described
-  once), in chunks of 25 ms with the page let run between them, each mark drawn as it is
-  found; after a run the page rests four times as long as the run took (`REST_FACTOR`),
-  unless the address changed. A change of the page (`pageKey`) also takes the previous
-  route's marks off, as before (DEC-057). This replaces the two fixed looks.
+- **Looked for again.** After a load of the case and after a change of the address within
+  the page (`pushState`, `replaceState`, back and forward, a hash route, the query; the
+  content script's tick compares the address without a plain fragment, which changes
+  nothing), the marks of the page in front not found are looked for, and again at each tick
+  (500 ms) at which the page's content changed (`MutationObserver`), for 10 s
+  (`LATE_TICKS`); nothing once every mark is found. Such a look is one run over every mark
+  not found with one search (the page's elements described once; made again when the page
+  changed meanwhile), in chunks of 25 ms with the page let run between them, each mark drawn
+  as it is found; after a run the page rests four times as long as the run took
+  (`REST_FACTOR`), also after a change of the address on the same page, so a page that
+  writes its address all the time pays no more than one whose content keeps changing. Only
+  a change of the page (`pageKey`) is looked at at once; it also takes the previous route's
+  marks off, as before (DEC-057). This replaces the two fixed looks.
 - **The panel is told.** When what the page found changed by itself (a mark found, an
-  element gone, the address, the 10 s over with a mark still not found), the content script
+  element gone, the page, the 10 s over with a mark still not found; not an address of the
+  same page), the content script
   says so (`case:matches-changed`) and the panel reads the matches again (`case:matches`),
   except while a load it asked for is under way; between its own searches after a load it
   stays settling. The row, the mark on the page and the page's bar follow without a click; a
@@ -6007,15 +6011,23 @@ the content script never told the panel what it found by itself: the panel only 
   did not find the mark, the panel runs two statements in the page's own world
   (`scripting.executeScript` with `world: "MAIN"`, `routeInPage`; the access the tab already
   gives for drawing the marks): `history.pushState(null, "", <address>)` and a `popstate`
-  with no state. A router that wraps `history.pushState` in the page hears the first
-  (Next.js's app router, TanStack Router), one that reads `location` on `popstate` the
-  second (React Router, Vue Router); Next.js returns early on a `popstate` without state.
-  Only the address goes in, nothing is read from the page and no script element is added.
-  That it worked is told by the mark alone: found within 3 s (`SOFT_ROUTE_MS`), it is shown;
-  not found by then, the tab, if still at that address, is reloaded (the routing made the
-  history entry, so Back is as after one click), and from there as above. Another path,
-  another origin, a mark found already, a case not drawn there, a page where no script may
-  run, or the script failing: the full load at once. Another path is left out because
+  with no state, only where the document is still of the tab's origin (`location.origin`,
+  given in; a tab that went elsewhere meanwhile gets nothing). A router that wraps
+  `history.pushState` in the page hears the first (Next.js's app router, TanStack Router),
+  one that reads `location` on `popstate` the second (React Router, Vue Router). Next.js's
+  app router returns early on a `popstate` without state, its pages router puts its own
+  address back (both read in their code, neither run). Only the address goes in, nothing is
+  read from the page but whether it ran, and no script element is added. That it worked is
+  told by the mark alone: found within 3 s (`SOFT_ROUTE_MS`), it is shown, and nothing
+  loads (`afterSoftRoute`). Not found by then and the tab still on that page: its address
+  is loaded, a reload where the tab is at it (the routing made the history entry, so Back
+  is as after one click), in place of the entry where the router put another address there
+  (`location.replace`); from there as above. While the page is held (a mark's screenshot or
+  save, an AI app's screenshot, marks not in the case yet) the load waits, a second at a
+  time, 20 s at most, and is then given up: the address stays as the routing left it and
+  the row says "Not found on this page". A tab on another page by then: the user went
+  elsewhere, nothing. Another path, another origin, a mark found already, a case not drawn
+  there, a page where no script may run, or the script failing: the full load at once. Another path is left out because
   Next.js takes a foreign `pushState` to another path without rendering it (it keeps the
   current tree), and a part every page has could then pass for the mark. Clicking a link of
   the page's own was not taken: an app seldom has one for the exact query, and a click on
@@ -6033,10 +6045,11 @@ the content script never told the panel what it found by itself: the panel only 
   content changes every 100 ms with three marks never there, the looks take 1.9 s of the
   12 s after an address change, the longest task 134 ms, as long as a draw's own.
 - Tests: `test/review.test.ts` (content after a load, an element gone, the query changed and
-  the content a moment later, the panel told), `test/address.test.ts` (`showOpens`,
-  `softFirst`, the wait), `test/view.test.ts` (the button and its words, the spinner),
+  the content a moment later, the panel told; a plain fragment starts nothing and a query
+  waits for the rest), `test/address.test.ts` (`showOpens`, `softFirst`, `afterSoftRoute`,
+  the wait), `test/view.test.ts` (the button and its words, the spinner),
   `test/e2e/panel.test.ts` (the address changed without a load and the element a moment
-  later; Show on `drawer.html` with a router that wraps `pushState` and one that follows
-  `popstate`, without a load, and a page that follows neither, loaded with one history
-  entry), `test/e2e/firefox/firefox.test.ts` (Show there: the page's own world, the row
-  following without a load).
+  later; Show on `drawer.html` with a router that hears both the wrapped `pushState` and the
+  `popstate`, without a load; a page that follows neither and one that puts its own address
+  back, each loaded with one history entry), `test/e2e/firefox/firefox.test.ts` (Show there:
+  the page's own world, the row following without a load).

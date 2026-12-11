@@ -568,12 +568,12 @@ describe.skipIf(!firefoxReady || !E2E_FULL)("Firefox: the test build", () => {
 			await h.rdp.waitFor(h.page, "document.readyState === 'complete'", url);
 		};
 		try {
-			await go(`${h.base}/drawer.html?app=push&open=1`);
+			await go(`${h.base}/drawer.html?app=both&open=1`);
 			await newCase(h);
 			await draw(h, { tool: "element", selector: "h4", comment: "Drawer" });
 			await marksInPanel(h, 1);
 			// The page without the drawer: the case follows it, its mark not found.
-			await go(`${h.base}/drawer.html?app=push`);
+			await go(`${h.base}/drawer.html?app=both`);
 			const first = await h.rdp.eval<number>(h.page, "window.loadedAt");
 			const status = `document.querySelector(".match")?.dataset.status`;
 			await h.rdp.waitFor(h.panel, `${status} === "lost"`, "not found", 20_000);
@@ -585,7 +585,7 @@ describe.skipIf(!firefoxReady || !E2E_FULL)("Firefox: the test build", () => {
 			await h.rdp.waitFor(h.panel, `${status} === "found"`, "found", 20_000);
 			expect(await h.rdp.eval<number>(h.page, "window.loadedAt")).toBe(first);
 			expect(await h.rdp.eval<string>(h.page, "location.search")).toBe(
-				"?app=push&open=1",
+				"?app=both&open=1",
 			);
 		} finally {
 			await go(`${h.base}/v1.html`);

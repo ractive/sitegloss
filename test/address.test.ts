@@ -34,6 +34,7 @@ import { keepsLoaded } from "../src/sidepanel/ai-open.ts";
 import { findsOn } from "../src/sidepanel/follow.ts";
 import { newCase } from "../src/sidepanel/fresh.ts";
 import {
+	afterSoftRoute,
 	linkStep,
 	markTargets,
 	mayLoadAndShow,
@@ -474,6 +475,39 @@ describe("a mark's link", () => {
 		expect(softFirst(to, to, lost)).toBe(false);
 		expect(softFirst("chrome://newtab/", to, lost)).toBe(false);
 		expect(softFirst(undefined, to, lost)).toBe(false);
+	});
+
+	test("after the page's own routing had its time: shown if found, loaded if not, never under a busy page or after the user went elsewhere", () => {
+		const lost: MarkMatch = {
+			markId: "m2",
+			number: 2,
+			status: "lost",
+			score: 0,
+			current: 0,
+			candidates: [],
+		};
+		const from = SEARCH;
+		const url = `${SEARCH}?q=shoes&sort=price`;
+		const at = (
+			tabUrl: string | undefined,
+			match: MarkMatch | undefined = lost,
+			busy = false,
+		) => afterSoftRoute({ tabUrl, from, url, match, busy });
+		// The router followed and the mark came: shown, no load.
+		expect(at(url, { ...lost, status: "found" })).toBe("none");
+		expect(at(url, { ...lost, status: "probable" })).toBe("none");
+		// At the address, the mark not there: loaded again.
+		expect(at(url)).toBe("reload");
+		// The router put its own address back, or another of the same page.
+		expect(at(SEARCH)).toBe("load");
+		expect(at(`${SEARCH}?q=shoes`)).toBe("load");
+		// Held (marking, saving, an AI app's screenshot): put off.
+		expect(at(url, lost, true)).toBe("wait");
+		expect(at(SEARCH, lost, true)).toBe("wait");
+		// Another page, another site, or none: the user went elsewhere.
+		expect(at(`${HOME}cart`)).toBe("none");
+		expect(at("http://localhost:3000/search")).toBe("none");
+		expect(at(undefined)).toBe("none");
 	});
 
 	test("its address as the panel shows it keeps the query", () => {

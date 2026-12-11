@@ -112,6 +112,7 @@ import {
 	toggleStatus,
 } from "./mark-filter.ts";
 import {
+	keptAddress,
 	markTargets,
 	mayLoadAndShow,
 	shortAddress,
@@ -4804,8 +4805,9 @@ function renderCase(state: PanelState, actions: Actions): void {
 		// What is typed stays out: a key press redraws nothing.
 		edit ? [edit.markId, edit.mode] : null,
 		// A mark's link offers the host in front too (DEC-050); a mark not
-		// found has its Show open its address where the tab is at another.
-		state.tab?.url ?? null,
+		// found has its Show open its address where the tab is at another
+		// (as a mark keeps an address: a plain fragment changes nothing).
+		state.tab?.url ? keptAddress(state.tab.url) : null,
 		markArmed ?? null,
 		// Whether a mark's Show must draw the marks first.
 		p.loadedHere,

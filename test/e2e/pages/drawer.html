@@ -12,8 +12,10 @@
 <main><h1>Plan</h1><p>A list of items; the query opens one in a drawer.</p></main>
 <script>
 	// How the page follows its address without a load, by `?app=`:
-	// `push` wraps history.pushState as some routers do, `pop` follows
-	// popstate as others do, `none` neither (a load renders the drawer).
+	// `both` renders once it has seen its wrapped history.pushState (as some
+	// routers wrap it) and a popstate (which others follow); `revert` puts
+	// its own address back on a popstate without state, as a router that
+	// keeps its own does; `none` does neither. A load renders the drawer.
 	window.loadedAt = Date.now();
 	const render = () => {
 		const open = new URLSearchParams(location.search).get("open") === "1";
@@ -30,14 +32,28 @@
 	// The app's content comes a moment after its address (a fetch).
 	const later = () => setTimeout(render, 400);
 	const app = new URLSearchParams(location.search).get("app");
-	if (app === "push") {
+	if (app === "both") {
+		const seen = new Set();
+		const both = (what) => {
+			seen.add(what);
+			if (seen.size === 2) {
+				seen.clear();
+				later();
+			}
+		};
 		const push = history.pushState.bind(history);
 		history.pushState = (state, unused, url) => {
 			push(state, unused, url);
-			later();
+			both("push");
 		};
+		addEventListener("popstate", () => both("pop"));
 	}
-	if (app === "pop") addEventListener("popstate", later);
+	if (app === "revert") {
+		const own = location.href;
+		addEventListener("popstate", (e) => {
+			if (e.state === null) history.replaceState(null, "", own);
+		});
+	}
 </script>
 </body>
 </html>

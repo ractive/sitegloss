@@ -57,7 +57,7 @@ export function markTargets(
 }
 
 /** An address as a mark keeps it: no user, the query kept, the hash route alone. */
-const keptAddress = (url: string): string =>
+export const keptAddress = (url: string): string =>
 	withQuery(plainUrl(url), queryOf(url));
 
 /**
@@ -106,6 +106,36 @@ export function softFirst(
 		from.href !== to.href &&
 		pageKey(from.href) === pageKey(to.href)
 	);
+}
+
+/**
+ * What a mark's link or Show does once the page's own routing had its time
+ * (`SOFT_ROUTE_MS`) and the mark still waits (DEC-094): `none` where the
+ * mark is found by now (it is shown as any found mark) or the tab is on
+ * another page than the one it routed from (the user went elsewhere);
+ * `wait` while the page is held (marking, saving, an AI app's screenshot:
+ * nothing loads under it); else the address is loaded: `reload` where the
+ * tab is at it, `load` where the page's router put another address of the
+ * same page in its place (Next.js's pages router puts its own back).
+ */
+export function afterSoftRoute(input: {
+	tabUrl: string | undefined;
+	from: string;
+	url: string;
+	match: MarkMatch | undefined;
+	busy: boolean;
+}): "none" | "wait" | "reload" | "load" {
+	const { tabUrl, from, url, match, busy } = input;
+	if (
+		match !== undefined &&
+		match.status !== "lost" &&
+		match.status !== "no-element"
+	)
+		return "none";
+	if (tabUrl === undefined || !isWebPage(tabUrl) || !exactPage(from, tabUrl))
+		return "none";
+	if (busy) return "wait";
+	return new URL(tabUrl).href === new URL(url).href ? "reload" : "load";
 }
 
 /**

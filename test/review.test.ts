@@ -1768,4 +1768,44 @@ describe("content that comes after a load or an address change", () => {
 		expect(now?.matches[0]?.status).toBe("found");
 		expect(told.length).toBeGreaterThan(2);
 	});
+
+	test("an address the page keeps writing costs no look of its own: a plain fragment starts nothing, a query waits for the rest, and the panel hears of neither", async () => {
+		// Past the load's late looks, then a page that writes its address.
+		doc.body.innerHTML = `${PAGE}${DRAWER}`;
+		const c = caseOf($("h4"));
+		doc.body.innerHTML = PAGE;
+		reviewer.clear();
+		// A rest so long that, once a run has been, no other comes in this test.
+		reviewer = new Reviewer(overlay as unknown as Overlay, async () => answer, {
+			tickMs: TICK_MS,
+			restFactor: 1e9,
+		});
+		const told: string[] = [];
+		reviewer.onMatches = (id) => told.push(id);
+		await reviewer.load(c);
+		await Bun.sleep(TICK_MS * 21);
+		told.length = 0;
+		// A scroll spy: the fragment alone. The drawer's element comes too,
+		// and nothing looks for it.
+		win().history.replaceState(null, "", "/kk#section-2");
+		doc.body.insertAdjacentHTML("beforeend", DRAWER);
+		await Bun.sleep(TICK_MS * 4);
+		expect(overlay.items).toHaveLength(0);
+		expect(told).toEqual([]);
+		// The query: looked for once (the run found it, the panel is told) …
+		win().history.replaceState(null, "", "/kk?page=2");
+		await until(() => overlay.items[0]?.found === true);
+		expect(told).toEqual([c.id]);
+		// … and after that run the page rests: the drawer goes and comes back
+		// with the query changing at every tick, and nothing looks again.
+		$("aside").remove();
+		await until(() => told.length === 2);
+		for (let page = 3; page < 8; page++) {
+			win().history.replaceState(null, "", `/kk?page=${page}`);
+			if (page === 4) doc.body.insertAdjacentHTML("beforeend", DRAWER);
+			await Bun.sleep(TICK_MS);
+		}
+		expect(overlay.items).toHaveLength(0);
+		expect(told).toHaveLength(2);
+	});
 });

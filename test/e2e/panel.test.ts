@@ -548,7 +548,7 @@ inBothSets("the side panel's page", () => {
 	 * ended: whether it loaded (`loadedAt` is the first load's), its address,
 	 * the row's status, and how many entries the history gained.
 	 */
-	async function showFromDrawerless(app: "push" | "pop" | "none") {
+	async function showFromDrawerless(app: "both" | "revert" | "none") {
 		await fresh();
 		const title = `Drawer ${app}`;
 		const { page, tabId } = await h.open(`drawer?app=${app}&open=1`);
@@ -588,25 +588,25 @@ inBothSets("the side panel's page", () => {
 	}
 
 	slowTest(
-		"Show of a mark in a drawer the query opens: the page's own routing opens it without a load, a router that wraps pushState or one that follows popstate",
+		"Show of a mark in a drawer the query opens: the page's own routing opens it without a load (its wrapped pushState and a popstate, one history entry)",
 		async () => {
-			for (const app of ["push", "pop"] as const)
-				expect(await showFromDrawerless(app)).toEqual({
-					loaded: false,
-					search: `?app=${app}&open=1`,
-					added: 1,
-				});
+			expect(await showFromDrawerless("both")).toEqual({
+				loaded: false,
+				search: "?app=both&open=1",
+				added: 1,
+			});
 		},
 	);
 
 	slowTest(
-		"Show of a mark in a drawer the query opens: a page that does not follow its address is loaded there, with one history entry",
+		"Show of a mark in a drawer the query opens: a page that does not follow its address, or puts its own back, is loaded there, with one history entry",
 		async () => {
-			expect(await showFromDrawerless("none")).toEqual({
-				loaded: true,
-				search: "?app=none&open=1",
-				added: 1,
-			});
+			for (const app of ["none", "revert"] as const)
+				expect(await showFromDrawerless(app)).toEqual({
+					loaded: true,
+					search: `?app=${app}&open=1`,
+					added: 1,
+				});
 		},
 	);
 

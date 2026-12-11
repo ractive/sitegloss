@@ -74,6 +74,7 @@ import { IdbStore, type StoredImage } from "../lib/store.ts";
 import {
 	askTab,
 	inject,
+	loadInPlace,
 	NoAccessError,
 	routeInPage,
 	sendToTab,
@@ -124,6 +125,7 @@ import { CaseHints } from "./hints.ts";
 import { flagRefusal, markChange } from "./mark-change.ts";
 import { isFilterOn, isOnlyFixed, ONLY_FIXED } from "./mark-filter.ts";
 import {
+	afterSoftRoute,
 	linkStep,
 	markTargets,
 	mayLoadAndShow,
@@ -439,27 +441,61 @@ const SHOW_WAIT_MS = 120_000;
  */
 const SOFT_ROUTE_MS = 3000;
 
+/** While the page is held, the load after its routing is put off this often, this long at most. */
+const SOFT_BUSY_WAIT_MS = 1000;
+const SOFT_BUSY_TRIES = 20;
+
 /**
- * The page's own routing did not bring the mark (`p` still waits): the tab,
- * still at that address, loads it. A reload, not a navigation: the routing
- * already made the entry, and Back is as after one click. Nothing where the
- * mark was shown, another link was clicked, or the tab went elsewhere.
+ * The page's own routing from `from` had its time (`p` still waits): what
+ * `afterSoftRoute` says. Found by now, the mark is shown; on the page still
+ * and the mark not there, its address is loaded: a reload where the tab is
+ * at it (the routing made the entry, so Back is as after one click), in
+ * place of the entry where the router put another address there. Put off
+ * while the page is held (marking, saving, an AI app's screenshot), and
+ * given up after `SOFT_BUSY_TRIES`; nothing where another link was clicked
+ * or the tab went to another page.
  */
 async function loadIfNotShown(
 	p: PendingShow | undefined,
 	tabId: number,
+	from: string,
 	url: string,
 	hint: (text: CaseHint | undefined) => void,
+	tries = 0,
 ): Promise<void> {
 	if (p === undefined || pendingShow !== p) return;
 	const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-	if (tab?.url === undefined || pendingShow !== p) return;
-	if (new URL(tab.url).href !== new URL(url).href) return;
-	await chrome.tabs
-		.reload(tabId)
-		.catch((error: unknown) =>
-			hint(`Could not open the page: ${message(error)}`),
-		);
+	const page = await overlayState(tabId);
+	if (pendingShow !== p) return;
+	const step = afterSoftRoute({
+		tabUrl: tab?.url,
+		from,
+		url,
+		match:
+			state.loaded?.tabId === tabId && state.loaded.caseId === p.caseId
+				? state.loaded.matches.get(p.markId)
+				: undefined,
+		busy: page?.busy === true || (page?.drafts ?? 0) > 0,
+	});
+	if (step === "none") {
+		// Found: shown, if the page did not refuse it before (`tryShow`).
+		void showPending();
+		return;
+	}
+	if (step === "wait") {
+		if (tries < SOFT_BUSY_TRIES)
+			setTimeout(
+				() => void loadIfNotShown(p, tabId, from, url, hint, tries + 1),
+				SOFT_BUSY_WAIT_MS,
+			);
+		return;
+	}
+	await (step === "reload"
+		? chrome.tabs.reload(tabId)
+		: loadInPlace(tabId, url)
+	).catch((error: unknown) =>
+		hint(`Could not open the page: ${message(error)}`),
+	);
 }
 
 /**
@@ -2276,10 +2312,15 @@ const actions: Actions = {
 				state.loaded?.tabId === tabId && state.loaded.caseId === c.id
 					? state.loaded.matches.get(a.id)
 					: undefined;
-			if (softFirst(tab.url, url, before) && (await routeInPage(tabId, url))) {
+			const from = tab.url;
+			if (
+				from !== undefined &&
+				softFirst(from, url, before) &&
+				(await routeInPage(tabId, url, new URL(from).origin))
+			) {
 				const p = pendingShow;
 				setTimeout(
-					() => void loadIfNotShown(p, tabId, url, hint),
+					() => void loadIfNotShown(p, tabId, from, url, hint),
 					SOFT_ROUTE_MS,
 				);
 				return;
