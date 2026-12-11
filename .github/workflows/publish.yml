@@ -112,7 +112,12 @@ jobs:
         tab-mcp-client 0.25.0 with its WebMCP mirror off (webmcp: false), tldts 7.6.1 with
         the public suffix list as data (no network), two font files in fonts/ (SIL OFL
         1.1), icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no
-        analytics. On the validator's warnings: the package shares its code with the Chrome
+        analytics. Besides the toolbar and outlines, scripting runs one fixed function in the
+        page's own context (world MAIN, routeInPage in src/lib/tabs.ts) when the user clicks
+        a mark's link or its Show and the mark was made at another address of the tab's own
+        site: history.pushState to that address and a popstate event, so the page's own
+        routing shows the mark; it is given only the address and reads nothing from the
+        page. On the validator's warnings: the package shares its code with the Chrome
         and Edge build, so it contains calls to chrome.sidePanel, chrome.offscreen,
         chrome.windows.onBoundsChanged and chrome.dom.openOrClosedShadowRoot; none of them
         runs in Firefox, each sits behind the build constant SITEGLOSS_FIREFOX

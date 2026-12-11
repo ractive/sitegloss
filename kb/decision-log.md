@@ -5957,99 +5957,86 @@ app reads it.
   for you to verify on this page."
 - Nothing stored or sent changes: no migration.
 
-## DEC-094: A mark not found is looked for again when the address or the content changes; its Show opens its address first (owner's report, 10 December 2026; draft)
+## DEC-094: A mark not found is looked for again when the address or the content changes; its Show and its link let the page route first (owner, 10 and 11 December 2026)
 
-The owner, on a single-page app, Firefox: a mark made on an address whose query opens a
-drawer, its element in the drawer. On the page without the query the row said "Not found on
-this page", rightly. After the mark's "Marked on" link opened its address and the drawer
-with the element was there, the row still said "Not found on this page" and Show drew the
-mark dashed where it was. And Show, the owner expected, should take the tab to the mark's
-address and show it there.
+The owner, on a single-page app in Firefox: a mark made on an address whose query opens a
+drawer, its element in the drawer. After the mark's "Marked on" link opened that address
+and the drawer was there, the row still said "Not found on this page" and Show drew the mark
+dashed where it was. Show, the owner expected, should take the tab to the mark's address and
+show it there; and, after trying it, without a full load where the app can route by itself,
+and without the panel jumping while it looks.
 
-**The cause.** The marks not found were looked for again only when the page (`pageKey`:
-path and hash route) changed within the page (DEC-038's review), at two fixed looks 1.5 s
-and 3 s after it, and by the panel's draw at 0, 1 and 2 s after a load. A change of the
-query alone looked for nothing, and content an app renders later than that (after a fetch)
-was never looked for. The content script never told the panel what it found by itself
-(an element gone, a late look): the panel only asked, after a load or a new page.
+**The cause.** The marks not found were looked for again only when the page (`pageKey`: path
+and hash route) changed within the page (DEC-038's review), at two fixed looks 1.5 s and 3 s
+after it, and by the panel's draw at 0, 1 and 2 s after a load. A change of the query alone
+looked for nothing, content an app renders later (after a fetch) was never looked for, and
+the content script never told the panel what it found by itself: the panel only asked.
 
-- **Looked for again.** After a load of the case and after any change of the address
-  within the page (`pushState`, `replaceState`, back and forward, the hash, the query; the
-  content script's tick compares `location.href`), the marks of the page in front not found
-  are looked for at once, and again at each tick (500 ms) at which the page's content
-  changed (`MutationObserver`), for 10 s (`LATE_TICKS`). Nothing when every mark is found.
-  Such a look is one run over every mark not found, with one search (the page's elements
-  described once), in chunks of 25 ms with the page let run between them, each mark drawn
-  and the panel told as it is found; after a run the page rests four times as long as the
-  run took before the next one (`REST_FACTOR`), unless the address changed. A change of the page (`pageKey`) does what it
-  did, its marks of the previous route off (DEC-057). This replaces the two fixed looks.
+- **Looked for again.** After a load of the case and after any change of the address within
+  the page (`pushState`, `replaceState`, back and forward, the hash, the query; the content
+  script's tick compares `location.href`), the marks of the page in front not found are
+  looked for at once, and again at each tick (500 ms) at which the page's content changed
+  (`MutationObserver`), for 10 s (`LATE_TICKS`); nothing once every mark is found. Such a
+  look is one run over every mark not found with one search (the page's elements described
+  once), in chunks of 25 ms with the page let run between them, each mark drawn as it is
+  found; after a run the page rests four times as long as the run took (`REST_FACTOR`),
+  unless the address changed. A change of the page (`pageKey`) also takes the previous
+  route's marks off, as before (DEC-057). This replaces the two fixed looks.
 - **The panel is told.** When what the page found changed by itself (a mark found, an
   element gone, the address, the 10 s over with a mark still not found), the content script
   says so (`case:matches-changed`) and the panel reads the matches again (`case:matches`),
-  except while its own draw is under way. The row, the mark on the page and the page's bar
-  follow without a click; a drawer that closes sends its mark back to "Not found on this
-  page" the same way. Chrome and Firefox alike.
+  except while a load it asked for is under way; between its own searches after a load it
+  stays settling. The row, the mark on the page and the page's bar follow without a click; a
+  drawer that closes sends its mark back to "Not found on this page" the same way. Chrome and
+  Firefox alike (Firefox reports no "loading" for a `pushState`: there the page's word is
+  what the panel goes by).
 - **Show of a mark not found, with the tab at another address of its page** (another query,
-  say): Show opens the mark's address in this tab, as its link does (`showOpens`: the
-  link's address, on the tab's host where that is another; compared as a mark keeps an
-  address, so a secret or a plain fragment left out of it is no other address), and once
-  the page is there (by its own routing or a load, below) shows the mark as for a found one. Not found there either once
-  the 10 s are over, it is drawn where it was, dashed (DEC-086). At the mark's address
-  already, Show does what DEC-086 says. A mark's link waits for those 10 s the same way; a
-  Show that only draws the marks on the page in front does not. The button: "Show mark N:
-  open the address it was marked on in this tab", its tooltip "Mark N was not found on this
-  page. Show opens the address it was marked on in this tab and shows the mark there."; the
-  open row "Show opens the address it was marked on and shows it there; not found there
-  either, it is drawn where it was, dashed." A Verify's show never leaves the page.
-- **The page's own routing first** (owner, after trying the draft: "the full page is
-  reloaded … Could it just do a 'router.push' and let the page decide?"). Where a mark's
-  link or that Show goes to the same page of the same origin as the tab shows (another
-  query, a plain fragment) and the case drawn there did not find the mark, the panel runs
-  two statements in the page's own world (`scripting.executeScript`, `world: "MAIN"`; the
-  access the tab already gives for drawing the marks, nothing asked anew):
-  `history.pushState(null, "", <address>)` and a `popstate` with no state. A router that
-  wraps `history.pushState` in the page hears the first (Next.js's app router, TanStack
-  Router; one from the content script's own world would change the address unheard), one
-  that reads `location` on `popstate` the second (React Router, Vue Router); Next.js
-  returns early on a `popstate` without state. Only the address, which the link's own
-  mapping made, goes in; nothing is read from the page's world and no script element is
-  added (its CSP). That it worked is told by the mark alone: found within 3 s
-  (`SOFT_ROUTE_MS`; the page looks at each tick its content changed and tells the panel,
-  so an element rendered within about 2.5 s, a fetch included, is caught), it is shown as a
-  found mark is. Not found by then, the tab, if still at that address, is reloaded: the
-  routing made the history entry, so Back is as after one click; from there as above
-  (10 s, then where it was, dashed). A truly lost mark so waits 3 s more. Another path,
-  another origin (the "Open on …" mapping), a mark found already or a case not drawn there,
-  a page where no script may run, or the script failing: the full load at once, as before.
-  Another path is left out on purpose: Next.js takes a foreign `pushState` to another path
-  without rendering that path (it keeps the current tree), and a mark found there could be
-  a part every page has, which would leave the tab at the new address with the old
-  content. Clicking a link the page itself has for that address was not taken: an app
-  seldom has one for the exact query, and a click on the page's own controls does more
-  than route.
-- **Looking moves nothing** (owner, after trying it: the line "Looking for the marks on this
-  tab…" above Match size made the panel jump as it came and went, now more often). The
-  line goes; a spinner says it in a slot of fixed size right after the marks' count, there
-  and empty the whole time a case is open (the marks' bar is always there and sticky; the
-  slot above Match size holds lasting sentences). It comes only after 400 ms of looking and
-  stays at least 800 ms, so a short look shows nothing and none flashes. Its name and
-  tooltip "Looking for the marks on this tab"; the slot is a polite live region, which says
-  it once as it comes and nothing while it stays or goes. Without motion, a still ring.
-  Show marks keeps its place in the tool bar while the marks are looked for, off, instead
-  of going (Add marks grew into its room and back).
-- **The price, measured** (Chromium, a generated page of 24,000 elements, ten marks, three
-  in a drawer rendered late; one look for one mark there takes 4 to 73 ms, the first after
-  a change of the page also its layout, so a 25 ms budget a tick found one mark a tick).
-  On a page whose content changes every 100 ms with three marks never there, the looks
-  take at most a fifth of its time for 10 s after each load and each change of the address
-  (1.9 s of 12 s, the longest task 134 ms, as long as a draw's); a page that changes its
-  address all the time keeps paying that while a mark is not found. The drawer's marks
-  after a full load: 1.2 s after the load began (1.9 s on main), about 0.5 s after the
-  drawer.
+  say) opens the mark's address in this tab as its link does (`showOpens`: the link's
+  address, on the tab's host where that is another; compared as a mark keeps an address, so
+  a secret or a plain fragment left out of it is no other one) and shows the mark there as
+  a found one. Not found there either once the looks are over, it is drawn where it was,
+  dashed (DEC-086). At the mark's address already, Show does what DEC-086 says; a Show that
+  only draws the marks on the page in front does not wait for the page's looks; a Verify's
+  show never leaves the page. The button: "Show mark N: open the address it was marked on in
+  this tab", its tooltip "Mark N was not found on this page. Show opens the address it was
+  marked on in this tab and shows the mark there."; the open row "Show opens the address it
+  was marked on and shows it there; not found there either, it is drawn where it was,
+  dashed."
+- **The page's own routing first.** Where the link or that Show goes to the same page of the
+  same origin as the tab shows (another query, a plain fragment) and the case drawn there
+  did not find the mark, the panel runs two statements in the page's own world
+  (`scripting.executeScript` with `world: "MAIN"`, `routeInPage`; the access the tab already
+  gives for drawing the marks): `history.pushState(null, "", <address>)` and a `popstate`
+  with no state. A router that wraps `history.pushState` in the page hears the first
+  (Next.js's app router, TanStack Router), one that reads `location` on `popstate` the
+  second (React Router, Vue Router); Next.js returns early on a `popstate` without state.
+  Only the address goes in, nothing is read from the page and no script element is added.
+  That it worked is told by the mark alone: found within 3 s (`SOFT_ROUTE_MS`), it is shown;
+  not found by then, the tab, if still at that address, is reloaded (the routing made the
+  history entry, so Back is as after one click), and from there as above. Another path,
+  another origin, a mark found already, a case not drawn there, a page where no script may
+  run, or the script failing: the full load at once. Another path is left out because
+  Next.js takes a foreign `pushState` to another path without rendering it (it keeps the
+  current tree), and a part every page has could then pass for the mark. Clicking a link of
+  the page's own was not taken: an app seldom has one for the exact query, and a click on
+  its controls does more than route. `PRIVACY.md`, the store's justification for
+  `scripting` and the notes to Firefox's reviewers say so.
+- **Looking moves nothing.** The line "Looking for the marks on this tab…" above Match size
+  made the panel jump as it came and went. A spinner says it instead, in a slot of fixed
+  size right after the marks' count, there and empty while a case is open: after 400 ms of
+  looking, for at least 800 ms, named and titled "Looking for the marks on this tab", in a
+  polite live region that says it once as it comes; without motion, a still ring. Show marks
+  keeps its place in the tool bar while the marks are looked for, off.
+- **The price, measured** (Chromium, a generated page of 24,000 elements and ten marks, three
+  in a drawer rendered late; one look for one mark there takes 4 to 73 ms). After a full
+  load the drawer's marks come 0.5 s after the drawer (1.2 s on main); on a page whose
+  content changes every 100 ms with three marks never there, the looks take 1.9 s of the
+  12 s after an address change, the longest task 134 ms, as long as a draw's own.
 - Tests: `test/review.test.ts` (content after a load, an element gone, the query changed and
   the content a moment later, the panel told), `test/address.test.ts` (`showOpens`,
-  `softFirst`, the wait), `test/view.test.ts` (the button and its words),
-  `test/e2e/panel.test.ts` (the address changed without a load, the element a moment later:
-  the row follows, and back; Show on `drawer.html` with a router that wraps `pushState`,
-  one that follows `popstate`, without a load, and a page that follows neither, loaded with
-  one history entry).
+  `softFirst`, the wait), `test/view.test.ts` (the button and its words, the spinner),
+  `test/e2e/panel.test.ts` (the address changed without a load and the element a moment
+  later; Show on `drawer.html` with a router that wraps `pushState` and one that follows
+  `popstate`, without a load, and a page that follows neither, loaded with one history
+  entry), `test/e2e/firefox/firefox.test.ts` (Show there: the page's own world, the row
+  following without a load).
