@@ -43,10 +43,14 @@ desktop Firefox only (153 or later).
 4. **The API key** at <https://addons.mozilla.org/developers/addon/api/key/>: "Generate new
    credentials" gives a JWT issuer and a JWT secret. The secret is shown once; keep both in
    the password manager.
-5. **The GitHub environment `firefox-add-ons`** (repository settings → Environments), as
-   for `chrome-web-store` and `edge-add-ons`: a required reviewer (the owner), deployment
-   tags `v*` only, and two environment secrets, `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`.
-   Nothing in the repository's own secrets.
+5. **The GitHub environment `firefox-add-ons`** (repository settings → Environments) with
+   two environment secrets, `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. Nothing in the
+   repository's own secrets. It is meant to have, as `chrome-web-store` and `edge-add-ons`
+   have, a required reviewer (the owner) and deployment rules for tags `v*` and the branch
+   `main` (for `amo-privacy.yml`). **It has neither today:** GitHub's API (13 December 2026)
+   shows no required reviewer and no branch or tag rule on `firefox-add-ons`, so a workflow
+   run from any ref can use its secrets and nothing waits for an approval. Adding them is
+   the owner's step in the repository settings.
 
 ## What a release does
 
@@ -54,8 +58,9 @@ desktop Firefox only (153 or later).
 (`e2e.yml`, DEC-053); a red run stops it. Then it builds the Firefox store zip
 (`bun scripts/build.ts --firefox --store --zip`)
 and `sitegloss-<version>-source.zip` (`git archive` of the built commit), attests every zip
-and attaches them to the release. The job `publish-firefox` then waits for the owner's
-approval and calls `firefox-extension-publish.yml` of ractive/release-workflows. It checks
+and attaches them to the release. The job `publish-firefox` then calls
+`firefox-extension-publish.yml` of ractive/release-workflows, without waiting for an
+approval as long as the environment has no required reviewer (step 5). It checks
 the zips' attestations, then uploads the zip as a new listed version of the add-on and
 attaches the source archive in the same request. AMO has no draft: the version goes to review
 at once. The job ends successfully when AMO already has that version number (a rerun after
@@ -75,22 +80,25 @@ apply to Firefox.
 
 AMO shows a privacy policy as text of its own on the listing (the add-on's "Privacy
 policy" page), not as a link. The workflow `amo-privacy.yml` ("Privacy policy on
-addons.mozilla.org", DEC-095) sets it to `PRIVACY.md` at the ref it runs from. Run it from
-main **after every change of `PRIVACY.md` that is merged**:
+addons.mozilla.org", DEC-095) sets it to `PRIVACY.md` of main. Run it **after every
+change of `PRIVACY.md` that is merged**:
 
-1. **Rehearsal** (the default, `dry-run` ticked): it calls nothing and shows the text it
-   would send, in the log and the run's summary. Read it.
+1. **Rehearsal** (the default, `dry-run` ticked): the job `rehearsal`, without the
+   environment and its secrets, calls nothing and shows the text it would send, in the log
+   and the run's summary. Read it. What the script cannot carry to AMO as written stops it
+   here, naming the line.
 
        gh workflow run amo-privacy.yml -R ractive/sitegloss --ref main
 
-2. **The real run**, `dry-run` unticked:
+2. **The real run**, `dry-run` unticked: the job `send`, in the environment
+   `firefox-add-ons`. The script refuses to send from any ref but main.
 
        gh workflow run amo-privacy.yml -R ractive/sitegloss --ref main -f dry-run=false
 
    It sends the text (the API's `PATCH …/addons/addon/sitegloss@ractive.ch/eula_policy/`,
-   with the environment's `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`), reads it back as stored
-   (it must be the text sent) and from the public endpoint (the same words), and fails with
-   a diff otherwise. AMO keeps the edit at once: it is not a new version, and
+   with the environment's `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`), then reads it back as an
+   author: as stored it must be the text sent, as rendered it must say the same words;
+   otherwise it fails with a diff. AMO keeps the edit at once: it is not a new version, and
    addons-server's API saves it and logs it in the add-on's history without starting a
    review.
 
@@ -98,18 +106,30 @@ What it changes in the text, and why: AMO's field takes a limited Markdown (link
 lists, inline code; no headings, which it drops with their text) and its page shows every
 newline as a line break. So the first-level heading goes (the page has its own title),
 each paragraph and list item becomes one line, and `<https://…>` becomes a Markdown link.
-An image, a table, a code block or raw HTML in `PRIVACY.md` stops the run
-(`scripts/amo-privacy.ts`).
+The script carries only what `PRIVACY.md` uses (paragraphs, one list of `- ` items without
+blank lines between them, bold, inline code, http(s) links); anything else (italics, a
+blockquote, a second heading, a rule, a nested or loose list, a table, an image, raw HTML)
+stops it before anything is sent (`scripts/amo-privacy.ts`).
 
 To see the result: <https://addons.mozilla.org/firefox/addon/sitegloss/privacy/>, or
 `curl -s https://addons.mozilla.org/api/v5/addons/addon/sitegloss@ractive.ch/eula_policy/`
 (the stored text as AMO renders it; the CDN may keep an older answer up to 6 minutes, a
 query of your own such as `?x=1` skips it). The add-on's `has_privacy_policy` turns `true`.
 
-The run needs the environment `firefox-add-ons` to admit a run from main. It has no
-protection rules today (13 December 2026), not the required reviewer and the tag rule
-that step 5 above describes; if they are added, main has to be allowed too, and the
-reviewer approves each real run.
+**A real run that fails after "AMO took the edit".** The edit is live: the listing shows
+what AMO stored, which the log's diff shows (`stored on AMO`, or `shown on AMO` for the
+rendering), and the `curl` above shows too. AMO keeps no earlier text to go back to. To put
+the previous text back: correct `PRIVACY.md` or the script on a branch, merge it, and run
+again from main (rehearsal first). If the listing must change before that, enter the text
+by hand in the Developer Hub ("Manage Authors & License",
+<https://addons.mozilla.org/developers/addon/sitegloss/ownership>, "This add-on has a
+Privacy Policy"), taking it
+from the last good run's summary or from the rehearsal of the commit before the change.
+
+The environment `firefox-add-ons` has no protection rules today (step 5): the job `send`
+runs without an approval, and so does the release's `publish-firefox`. With a required
+reviewer added, the reviewer approves each real send (the rehearsal does not use the
+environment) and the branch rule has to allow `main`.
 
 ## Before the first real run
 

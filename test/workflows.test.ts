@@ -299,24 +299,30 @@ describe("publishing to addons.mozilla.org", () => {
 		expect(runs).toContain('-source.zip" "$BUILT"');
 	});
 
-	test("the listing's privacy policy: by hand, a rehearsal unless asked, the secrets only where it sends", async () => {
+	test("the listing's privacy policy: by hand, a rehearsal without the environment unless asked, the secrets only where it sends", async () => {
 		const w = await workflow("amo-privacy.yml");
 		expect(Object.keys(w.on)).toEqual(["workflow_dispatch"]);
 		expect(w.on.workflow_dispatch?.inputs["dry-run"]).toMatchObject({
 			type: "boolean",
 			default: true,
 		});
-		const job = w.jobs["privacy-policy"];
-		expect(job?.environment).toBe("firefox-add-ons");
-		expect(job?.permissions).toEqual({ contents: "read" });
-		const steps = job?.steps ?? [];
+		const { rehearsal, send } = w.jobs;
+		expect(rehearsal?.if).toBe("${{ inputs.dry-run }}");
+		expect(rehearsal?.environment).toBeUndefined();
+		expect(send?.if).toBe("${{ !inputs.dry-run }}");
+		expect(send?.environment).toBe("firefox-add-ons");
+		const steps = Object.values(w.jobs).flatMap((job) => {
+			expect(job.permissions).toEqual({ contents: "read" });
+			return job.steps;
+		});
 		expect(steps.some((s) => s.run?.includes("bun install"))).toBe(false);
 		const withSecrets = steps.filter((s) =>
 			JSON.stringify(s).includes("secrets."),
 		);
-		expect(withSecrets.map((s) => [s.if, s.run])).toEqual([
-			["${{ !inputs.dry-run }}", "bun scripts/amo-privacy.ts --send"],
+		expect(withSecrets.map((s) => s.run)).toEqual([
+			"bun scripts/amo-privacy.ts --send",
 		]);
+		expect(send?.steps.at(-1)?.run).toBe("bun scripts/amo-privacy.ts --send");
 	});
 });
 

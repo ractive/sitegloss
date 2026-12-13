@@ -4,10 +4,11 @@
  * keeps and shows (DEC-095):
  *
  *   bun scripts/amo-privacy.ts          prints the text it would send; calls nothing
- *   bun scripts/amo-privacy.ts --send   sends it (AMO_JWT_ISSUER, AMO_JWT_SECRET)
+ *   bun scripts/amo-privacy.ts --send   sends it (AMO_JWT_ISSUER, AMO_JWT_SECRET);
+ *                                       only in a workflow run from main
  *
- * `.github/workflows/amo-privacy.yml` runs it, in the environment that holds
- * the two secrets.
+ * `.github/workflows/amo-privacy.yml` runs it: the rehearsal without the
+ * secrets, the send in the environment that holds them.
  *
  * AMO's field (addons-server, `PurifiedMarkdownField`, 150,000 characters at
  * most) escapes raw HTML, renders Markdown, and keeps only a, abbr, acronym,
@@ -17,14 +18,15 @@
  * with:
  *
  * - its first-level heading left out (the page has its own title, "Privacy
- *   policy for Sitegloss"); a later heading becomes a bold line;
+ *   policy for Sitegloss");
  * - each paragraph and each list item on one line, as the file's hard-wrapped
  *   lines would break in mid-sentence;
  * - `<https://…>` as `[https://…](https://…)`: `<` is escaped before the
  *   Markdown is rendered, so an autolink would show its angle brackets.
  *
- * Anything else AMO would not show as written (an image, a table, a code
- * block, raw HTML) stops it.
+ * It carries only what `PRIVACY.md` uses: paragraphs, one tight list of `- `
+ * items, **bold**, `code`, http(s) links. Anything else stops it before
+ * anything is sent, with the line and what was found there.
  */
 
 import { createHmac, randomBytes } from "node:crypto";
@@ -39,49 +41,73 @@ export const LOCALE = "en-US";
 export const MAX_LENGTH = 150_000;
 const ENDPOINT = `https://addons.mozilla.org/api/v5/addons/addon/${encodeURIComponent(ADDON)}/eula_policy/`;
 
-const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
-const HEADING = /^(#{1,6})\s+(.*?)(?:\s+#+)?$/;
+/** What a line may not be (or hold, an image): each would change on its way to AMO. */
+const BLOCKS: [RegExp, string][] = [
+	[/!\[/, "an image"],
+	[/^#{1,6}(\s|$)/, "a heading after the title (AMO drops it with its text)"],
+	[/^\s*>/, "a blockquote"],
+	[/^\s*([-*_=])(\s*\1){2,}\s*$/, "a rule or a heading's underline"],
+	[/^\s*\|/, "a table"],
+	[/^\s*(```|~~~)/, "a code block"],
+	[/^\s+([-*+]|\d+[.)])\s/, "a nested list"],
+	[/^([*+]|\d+[.)])\s/, "a line Markdown reads as a list item other than `- `"],
+];
+
+/** What a line may not hold; checked without its code spans, links and `**`. */
+const INLINE: [RegExp, string][] = [
+	[/\]\(/, "a link that is not http(s)"],
+	[/<[A-Za-z/!?]/, "raw HTML or an autolink that is not <https://…>"],
+	[/[*_]/, "emphasis with * or _ (or a lone * or _)"],
+	[/\\/, "a backslash escape"],
+	[/&#?\w+;/, "an HTML entity"],
+];
 
 /** `PRIVACY.md` as AMO's field takes it (see above). */
 export function amoText(markdown: string): string {
-	const source = markdown
-		.replace(/\r\n?/g, "\n")
-		.replace(/<(https?:\/\/[^\s<>]+)>/g, "[$1]($1)");
-	const unsupported: [RegExp, string][] = [
-		[/^\s*(?:```|~~~)/m, "a code block"],
-		[/^\s*\|/m, "a table"],
-		[/!\[/, "an image"],
-		[/<[A-Za-z/!?]/, "raw HTML or an autolink other than <https://…>"],
-	];
-	for (const [pattern, what] of unsupported)
-		if (pattern.test(source))
-			throw new Error(`PRIVACY.md has ${what}, which AMO does not show`);
-
 	const out: string[] = [];
-	let joinable = false;
-	for (const line of source.split("\n")) {
-		const text = line.trim();
-		const heading = HEADING.exec(text);
-		if (text === "") {
-			if (out.length > 0 && out.at(-1) !== "") out.push("");
-			joinable = false;
-		} else if (heading) {
-			if (heading[1] === "#" && out.length === 0) continue;
-			if (out.length > 0 && out.at(-1) !== "") out.push("");
-			out.push(`**${heading[2]}**`, "");
-			joinable = false;
-		} else if (LIST_ITEM.test(text)) {
-			// Indented, it is a nested list's item: it keeps its indent.
-			out.push(line.trimEnd());
-			joinable = true;
-		} else if (joinable) {
-			out[out.length - 1] += ` ${text}`;
-		} else {
-			out.push(text);
-			joinable = true;
+	// What the last line was: nothing yet, blank, a paragraph's or a list item's.
+	let last: "start" | "blank" | "paragraph" | "item" = "start";
+	let inList = false;
+	markdown.split(/\r\n?|\n/).forEach((raw, index) => {
+		const fail = (what: string): never => {
+			throw new Error(
+				`PRIVACY.md line ${index + 1}: ${what}, which this script does not carry to AMO as written: ${raw.trim()}`,
+			);
+		};
+		const line = raw.trimEnd().replace(/<(https?:\/\/[^\s<>]+)>/g, "[$1]($1)");
+		if (line === "") {
+			if (last !== "start") last = "blank";
+			return;
 		}
-	}
-	const result = out.join("\n").trim();
+		if (last === "start" && /^# \S/.test(line)) return;
+		for (const [pattern, what] of BLOCKS) if (pattern.test(line)) fail(what);
+		const inline = line
+			.replace(/`[^`]*`/g, "")
+			.replace(/\[[^\]]*\]\(https?:\/\/[^)\s]*\)/g, "")
+			.replace(/\*\*[^*]+\*\*/g, "")
+			.replace(/^- /, "");
+		for (const [pattern, what] of INLINE) if (pattern.test(inline)) fail(what);
+
+		if (line.startsWith("- ")) {
+			if (last === "paragraph")
+				fail("a line inside a paragraph that starts like a list item");
+			if (last === "blank" && inList) fail("a blank line inside a list");
+			if (out.length > 0 && last === "blank") out.push("");
+			out.push(line);
+			last = "item";
+			inList = true;
+		} else if (/^\s/.test(line) && last !== "paragraph" && last !== "item") {
+			fail("an indented line after a blank line");
+		} else if (last === "paragraph" || last === "item") {
+			out[out.length - 1] += ` ${line.trim()}`;
+		} else {
+			if (out.length > 0) out.push("");
+			out.push(line);
+			last = "paragraph";
+			inList = false;
+		}
+	});
+	const result = out.join("\n");
 	if (result.length > MAX_LENGTH)
 		throw new Error(
 			`the policy has ${result.length} characters; AMO takes ${MAX_LENGTH}`,
@@ -89,13 +115,13 @@ export function amoText(markdown: string): string {
 	return result;
 }
 
-/** The words a text says, without Markdown's marks or HTML's tags, and without whitespace. */
+/** The words a text says, without Markdown's marks or HTML's tags. */
 export function wordsOf(text: string, from: "markdown" | "html"): string {
 	const plain =
 		from === "markdown"
 			? text
 					.replace(/\[([^\]]*)\]\([^)\s]*\)/g, "$1")
-					.replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
+					.replace(/^- /gm, "")
 					.replaceAll("**", "")
 					.replaceAll("`", "")
 			: decodeEntities(text.replace(/<[^>]*>/g, " "));
@@ -129,10 +155,11 @@ export function sameWords(a: string, b: string): boolean {
 }
 
 /**
- * A token for one request (AMO: HS256 with the secret, `iss` the issuer, a
- * unique `jti`, `exp` at most 5 minutes after `iat`). `iat` is 30 s back, as
- * a runner clock ahead of AMO's would make it "in the future"; the same
- * claims as release-workflows' firefox-extension-publish.yml, which AMO takes.
+ * A token for one request, as AMO's documentation describes it: HS256 with
+ * the secret, `iss` the issuer, a unique `jti`, `exp` at most 5 minutes after
+ * `iat`. `iat` is 30 s back, as a runner clock ahead of AMO's would make it
+ * "in the future" (the same claims release-workflows'
+ * firefox-extension-publish.yml sends).
  */
 export function jwt(issuer: string, secret: string, now = Date.now()): string {
 	const part = (value: object) =>
@@ -154,8 +181,8 @@ interface Answer {
 }
 
 /**
- * One request, with a fresh token when `credentials` are given. Asked again
- * after no answer, 429 or 5xx (4 times in all, 10 s apart); the PATCH too, as
+ * One request with a fresh token. Asked again after no answer, 429 or 5xx (3
+ * times in all, 5 s apart, 20 s each: 70 s at most); the PATCH too, as
  * sending the same text twice is the same edit. The token is in no log line,
  * file, environment variable or command line, and is cut out of an answer
  * shown.
@@ -163,37 +190,38 @@ interface Answer {
 async function request(
 	method: "GET" | "PATCH",
 	url: string,
-	credentials?: { issuer: string; secret: string },
+	credentials: { issuer: string; secret: string },
 	body?: unknown,
 ): Promise<Answer> {
 	let last: Answer = { status: 0, text: "" };
-	for (let attempt = 1; attempt <= 4; attempt++) {
-		const token = credentials && jwt(credentials.issuer, credentials.secret);
-		const headers: Record<string, string> = { Accept: "application/json" };
-		if (token) headers["Authorization"] = `JWT ${token}`;
+	for (let attempt = 1; attempt <= 3; attempt++) {
+		const token = jwt(credentials.issuer, credentials.secret);
+		const headers: Record<string, string> = {
+			Accept: "application/json",
+			Authorization: `JWT ${token}`,
+		};
 		if (body !== undefined) headers["Content-Type"] = "application/json";
 		try {
 			const response = await fetch(url, {
 				method,
 				headers,
 				body: body === undefined ? null : JSON.stringify(body),
-				signal: AbortSignal.timeout(60_000),
+				signal: AbortSignal.timeout(20_000),
 			});
-			const text = await response.text();
 			last = {
 				status: response.status,
-				text: token ? text.replaceAll(token, "[token]") : text,
+				text: (await response.text()).replaceAll(token, "[token]"),
 			};
 		} catch (error) {
 			last = { status: 0, text: String(error) };
 		}
 		if (last.status !== 0 && last.status !== 429 && last.status < 500)
 			return last;
-		if (attempt < 4) {
+		if (attempt < 3) {
 			console.log(
 				`${method} answered ${last.status || "nothing"}; asking again`,
 			);
-			await Bun.sleep(10_000);
+			await Bun.sleep(5_000);
 		}
 	}
 	return last;
@@ -209,11 +237,20 @@ function reason(answer: Answer): string {
 	return answer.text.slice(0, 500) || "no answer";
 }
 
-/** The policy in an answer of `eula_policy/`: one locale's (`lang`), or the field flat. */
+/** The policy in an answer of `eula_policy/?lang=…`, or null. */
 function policyOf(answer: Answer): string | null {
 	const field = JSON.parse(answer.text).privacy_policy;
 	if (field === null || typeof field === "string") return field;
 	return field?.[LOCALE] ?? null;
+}
+
+/**
+ * Prints the policy's text, or a diff of it, so that no line of it is read as
+ * a workflow command (`::stop-commands::` with a token of its own).
+ */
+function printVerbatim(text: string): void {
+	const end = randomBytes(16).toString("hex");
+	console.log(`::stop-commands::${end}\n${text}\n::${end}::`);
 }
 
 async function showDiff(
@@ -224,7 +261,7 @@ async function showDiff(
 	const dir = mkdtempSync(join(tmpdir(), "amo-privacy-"));
 	writeFileSync(join(dir, "sent"), `${sent}\n`);
 	writeFileSync(join(dir, "got"), `${got}\n`);
-	console.log(
+	printVerbatim(
 		await Bun.$`diff -u --label sent --label ${label} ${join(dir, "sent")} ${join(dir, "got")}`
 			.nothrow()
 			.text(),
@@ -239,6 +276,37 @@ function summary(line: string): void {
 	if (file) writeFileSync(file, `${line}\n`, { flag: "a" });
 }
 
+/**
+ * Reads the policy back until it is what `matches` wants (3 reads, 5 s
+ * apart: a read just after the edit may come from a replica that has not
+ * caught up yet). The last read; an HTTP error throws.
+ */
+async function readBack(
+	url: string,
+	credentials: { issuer: string; secret: string },
+	matches: (policy: string) => boolean,
+): Promise<string> {
+	let policy = "";
+	for (let read = 1; read <= 3; read++) {
+		const answer = await request("GET", url, credentials);
+		if (answer.status !== 200)
+			throw new Error(
+				`reading the policy back answered HTTP ${answer.status}: ${reason(answer)}`,
+			);
+		policy = policyOf(answer) ?? "";
+		if (matches(policy)) return policy;
+		if (read < 3) await Bun.sleep(5_000);
+	}
+	return policy;
+}
+
+/**
+ * Sends the text, then reads it back twice, each as an author (never from a
+ * cache): as stored (the source) it must be the text sent, character for
+ * character; as rendered (what the public endpoint and the listing show) it
+ * must say the same words. Under 9 minutes in the worst case (each request
+ * 70 s, each read-back 220 s); the job has 15.
+ */
 async function send(text: string): Promise<void> {
 	const issuer = process.env["AMO_JWT_ISSUER"] ?? "";
 	const secret = process.env["AMO_JWT_SECRET"] ?? "";
@@ -257,71 +325,59 @@ async function send(text: string): Promise<void> {
 		throw new Error(
 			`the edit answered HTTP ${edit.status}: ${reason(edit)} (the key's account must be an author of ${ADDON})`,
 		);
-	console.log("AMO took the edit (HTTP 200)");
+	console.log("AMO took the edit (HTTP 200); it is live");
 
-	// As stored: the source, which only an author may read.
-	const stored = await request(
-		"GET",
+	const source = await readBack(
 		`${ENDPOINT}?show_source=true&lang=${LOCALE}`,
 		credentials,
+		(policy) => policy === text,
 	);
-	if (stored.status !== 200)
-		throw new Error(
-			`reading the stored policy answered HTTP ${stored.status}: ${reason(stored)}`,
-		);
-	const source = policyOf(stored) ?? "";
 	if (source !== text) {
 		await showDiff("stored on AMO", text, source);
 		throw new Error(
-			"AMO stored another text than the one sent (the diff above)",
+			"AMO stored another text than the one sent (the diff above); the stored one is live",
 		);
 	}
 	console.log("stored: the text sent, character for character");
 
-	// As anyone sees it: the public endpoint, which the CDN keeps 6 minutes;
-	// a query of its own skips that, and it is asked again until then.
 	const expected = wordsOf(text, "markdown");
-	let shown = "";
-	const deadline = Date.now() + 7 * 60_000;
-	for (;;) {
-		const answer = await request(
-			"GET",
-			`${ENDPOINT}?lang=${LOCALE}&fresh=${Date.now()}`,
+	const rendered = await readBack(
+		`${ENDPOINT}?lang=${LOCALE}`,
+		credentials,
+		(policy) => sameWords(wordsOf(policy, "html"), expected),
+	);
+	if (!sameWords(wordsOf(rendered, "html"), expected)) {
+		await showDiff(
+			"shown on AMO",
+			sentences(expected),
+			sentences(wordsOf(rendered, "html")),
 		);
-		if (answer.status === 200) {
-			shown = wordsOf(policyOf(answer) ?? "", "html");
-			if (sameWords(shown, expected)) break;
-		} else {
-			console.log(
-				`the public endpoint answered HTTP ${answer.status}: ${reason(answer)}`,
-			);
-		}
-		if (Date.now() > deadline) {
-			await showDiff("shown on AMO", sentences(expected), sentences(shown));
-			throw new Error(
-				"the public endpoint does not show the words sent (the diff above, one sentence a line)",
-			);
-		}
-		await Bun.sleep(20_000);
+		throw new Error(
+			"AMO's rendering does not say the words sent (the diff above, one sentence a line); it is live",
+		);
 	}
-	console.log("public: the words sent");
+	console.log("rendered: the words sent");
 	summary(
-		"Set on addons.mozilla.org; stored as sent, and the public endpoint shows the same words: https://addons.mozilla.org/firefox/addon/sitegloss/privacy/",
+		"Set on addons.mozilla.org; stored as sent, and rendered with the same words: https://addons.mozilla.org/firefox/addon/sitegloss/privacy/",
 	);
 }
 
 async function main(args: string[]): Promise<void> {
 	const sending = args.includes("--send");
+	const ref = process.env["GITHUB_REF"] ?? "";
+	// The environment's secrets admit any ref today (DEC-095): this script
+	// sends only what main has.
+	if (sending && ref !== "refs/heads/main")
+		throw new Error(
+			`a real send runs only in a workflow run from main, not from ${ref || "outside a workflow"}`,
+		);
 	const text = amoText(
 		await Bun.file(join(import.meta.dir, "../PRIVACY.md")).text(),
 	);
-	const ref = process.env["GITHUB_REF"];
-	if (ref && ref !== "refs/heads/main")
-		console.log(`::warning::PRIVACY.md of ${ref}, not of main`);
 	console.log(
-		`${sending ? "Sending" : "Would send"} as the privacy policy (${LOCALE}) of ${ADDON}, ${text.length} characters:\n`,
+		`${sending ? "Sending" : "Would send"} as the privacy policy (${LOCALE}) of ${ADDON}, ${text.length} characters, from ${ref || "the working tree"}:`,
 	);
-	console.log(`${text}\n`);
+	printVerbatim(text);
 	summary(
 		`${sending ? "Sent" : "Would send (dry run)"} as the privacy policy of ${ADDON}, ${text.length} characters:\n\n\`\`\`markdown\n${text}\n\`\`\`\n`,
 	);
