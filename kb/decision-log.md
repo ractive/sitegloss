@@ -6032,7 +6032,9 @@ the content script never told the panel what it found by itself: the panel only 
   current tree), and a part every page has could then pass for the mark. Clicking a link of
   the page's own was not taken: an app seldom has one for the exact query, and a click on
   its controls does more than route. `PRIVACY.md`, the store's justification for
-  `scripting` and the notes to Firefox's reviewers say so.
+  `scripting` and the notes to Firefox's reviewers say so. (13 December 2026: `PRIVACY.md`
+  no longer lists the permissions; the store's justification and the reviewer notes in
+  `kb/operations/chrome-web-store.md`, `release.yml` and `publish.yml` keep the sentence.)
 - **Looking moves nothing.** The line "Looking for the marks on this tab…" above Match size
   made the panel jump as it came and went. A spinner says it instead, in a slot of fixed
   size right after the marks' count, there and empty while a case is open: after 400 ms of
