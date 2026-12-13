@@ -164,3 +164,73 @@ export async function sendToTab<R extends ContentRequest>(
 		return await askTab(tabId, request);
 	}
 }
+
+/**
+ * Load `url` in the tab in place of the entry it is at (`location.replace`,
+ * after the script has answered): a router that put its own address back
+ * over the entry its routing made leaves no second entry for Back. Where no
+ * script may run, an ordinary navigation.
+ */
+export async function loadInPlace(tabId: number, url: string): Promise<void> {
+	try {
+		const results = await chrome.scripting.executeScript({
+			target: { tabId },
+			func: (to: string) => {
+				setTimeout(() => location.replace(to), 0);
+			},
+			args: [url],
+		});
+		if (
+			results.length > 0 &&
+			results.every((r) => (r as { error?: unknown }).error === undefined)
+		)
+			return;
+	} catch {
+		// No script may run there: a navigation does it.
+	}
+	await chrome.tabs.update(tabId, { url });
+}
+
+/**
+ * The page goes to `url` by its own routing (DEC-094): a `pushState` in the
+ * page's own world, where a router that wraps `history.pushState` hears it
+ * (Next.js's app router, TanStack Router), and a `popstate` with no state,
+ * which routers that read `location` on it follow (React Router, Vue
+ * Router). Next.js's app router ignores such a `popstate` and its pages
+ * router puts its own address back (both read in their code, not run): the
+ * caller loads the address when the mark does not come. Nothing else runs
+ * there, and nothing is read from it but whether it ran: the document must
+ * be of `origin` (`location` cannot be faked; a tab that went to another
+ * site meanwhile gets nothing). `false` where it did not run, no script may
+ * run on the tab, or it failed: the caller loads the address instead.
+ */
+export async function routeInPage(
+	tabId: number,
+	url: string,
+	origin: string,
+): Promise<boolean> {
+	try {
+		const results = await chrome.scripting.executeScript({
+			target: { tabId },
+			world: "MAIN",
+			func: (to: string, from: string) => {
+				if (location.origin !== from) return false;
+				history.pushState(null, "", to);
+				dispatchEvent(new PopStateEvent("popstate", { state: null }));
+				return true;
+			},
+			args: [url, origin],
+		});
+		// Firefox reports a script that did not run in the result.
+		return (
+			results.length > 0 &&
+			results.every(
+				(r) =>
+					(r as { error?: unknown }).error === undefined && r.result === true,
+			)
+		);
+	} catch {
+		// No access to the tab, or a page no extension may run on.
+		return false;
+	}
+}

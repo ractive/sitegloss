@@ -53,7 +53,7 @@ timestamp: 2026-12-07T12:00:00+01:00
 - **Attestations:** the release workflow attests both zips before it creates the
   release (build provenance, signed through Sigstore): that this workflow built a file
   with that digest from that commit. Check a downloaded zip with
-  `gh attestation verify sitegloss-X.Y.Z.zip --repo ractive/sitegloss`. The publish job
+  `gh attestation verify sitegloss-X.Y.Z.zip --repo ractive/sitegloss`. The publish-chrome job
   verifies it, so the step always runs; GitHub has attestations for private
   repositories only on Enterprise Cloud, so a private repository could not release.
 
@@ -65,7 +65,7 @@ the build (`LICENCES` in `scripts/build.ts`).
 
 The API only updates an item that exists, so the first version went in by hand (steps
 above). Since then a release publishes itself (DEC-032): after the release workflow has
-created the release, its job `publish` runs
+created the release, its job `publish-chrome` runs
 [chrome-extension-publish.yml](https://github.com/ractive/release-workflows/blob/v0.6.0/.github/workflows/chrome-extension-publish.yml)
 of ractive/release-workflows (pinned to a commit) in the environment `chrome-web-store`,
 which waits for the owner's approval. That job:
@@ -136,7 +136,7 @@ openssl pkey -in sitegloss-crx-key.pem -pubout -outform DER | shasum -a 256 | he
 ## Microsoft Edge Add-ons
 
 The same release goes to its Edge Add-ons item (DEC-033): `release.yml`'s job
-`publish-edge` runs beside `publish`, after the release, and calls
+`publish-edge` runs beside `publish-chrome`, after the release, and calls
 [edge-extension-publish.yml](https://github.com/ractive/release-workflows/blob/v0.8.2/.github/workflows/edge-extension-publish.yml)
 of ractive/release-workflows (pinned to a commit) in the environment `edge-add-ons`
 (required reviewer, tags `v*` only). It runs the same checks of the tag, the manifest and
@@ -234,7 +234,7 @@ and `<all_urls>` differ from what 0.2.0 was submitted with; 0.4.1 changes the wo
 | `identity` | When the user clicks Sign in, open the browser's own sign-in window (`identity.launchWebAuthFlow`) on the user's Sitegloss account at app.sitegloss.dev (OAuth 2.1 with PKCE). It is not used to read the browser's or the Google account's identity. |
 | `notifications` | When the connected AI app wants to change something (add a mark, record the summary, set a mark's status, flag a mark as needing attention or clear its flag, assign a case, add, change or delete a comment, close or reopen a case, delete a case) and the side panel is not open in front, ask the user in a notification with Allow and Always allow; closing it is Don't allow. Where the call's arguments do not fit in a notification, it offers only Don't allow and says to answer in the side panel, which shows them all (its question has Don't allow, Allow and Always allow). A tool runs without a question only after the user chose Always allow for that tool, or turned on "Allow all changes", for that AI app, until the app's pairing ends (the user disconnects it, or the relay lets it expire; a tool always allowed one by one also asks again once an update changes what it says it does); otherwise nothing changes without the user's answer. |
 | `offscreen` | The sync to Downloads, which the user turns on with "Sync to Downloads": the background service worker cannot make a URL for a case's file (no `URL.createObjectURL`), so while it writes the cases it opens an offscreen document (reason `BLOBS`) that builds one case's export file and makes its blob URL, which the worker downloads; the document closes when the cases are written. |
-| `scripting` | Inject the toolbar and outlines into that tab; and, only with "Fill in the code for me" on, the script that reads the relay's pairing page and types the pairing code after the user said yes. |
+| `scripting` | Inject the toolbar and outlines into that tab; and, only with "Fill in the code for me" on, the script that reads the relay's pairing page and types the pairing code after the user said yes. From the version after 0.4.1 also: When the user clicks a mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the tab, and the mark's address on the tab's own origin differs from the tab's only in its query or fragment, two statements run in the page's own context that change the page's address to that address and announce the change, so the page's own routing can show the mark; nothing is read from the page. |
 | `sidePanel` | The side panel lists cases, loads them onto the tab, and shows the AI app's connection and its questions. |
 | `storage` | Session storage, cleared when the browser closes: which marks the toolbar on which tab just added, so its Undo can take back those marks and no others; which cases each tab was given (their ids), so that a page can change only those; whether AI access is on; which mark's pictures the page's dialog asked the side panel to show; and which window shows the picture viewer. Local storage: where the user dragged the toolbar on the page (two numbers) and the height of the picture viewer's window frame. No page content in either. (The AI connection's settings and the secret by which the relay knows this installation are in the extension's own IndexedDB, used by its service worker only.) |
 | `unlimitedStorage` | Cases and their screenshots exist only in the browser's IndexedDB. This keeps the browser from evicting them when disk space runs low, and lets a user keep more than the default quota. |
@@ -249,8 +249,8 @@ extension exchanges data with its API and runs nothing it sends.
 
 - Collected:
   - **Personally identifiable information:** only for a user who signs in to
-    sitegloss.dev: their name and e-mail address, and the names of their team's members
-    (to assign a case), received from the service and shown in the side panel.
+    sitegloss.dev: their name and e-mail address, and the names of their teams and of their team's
+    members (to assign a case), received from the service and shown in the side panel.
   - **Authentication information:** only for a user who signs in: the OAuth tokens of the
     user's own Sitegloss account, kept in the extension's IndexedDB.
   - **Web history:** the address, title and time of each page a case is started on or a
@@ -373,7 +373,10 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
      the HTML and CSS of a mark's element) act on whatever tab is in front without a
      question, on any site, as they do without all sites on a tab where the icon was
      clicked. Every change to a case is asked first, unless the user chose Always allow
-     (for that tool) or Allow all changes (for that AI app). `PRIVACY.md`, "All sites".
+     (for that tool) or Allow all changes (for that AI app): that is the code's behaviour.
+     `PRIVACY.md`, the **An AI app** bullet, says the AI app can read the tab in front
+     where Sitegloss may run, on any site if all sites are allowed, and that changes it
+     wants to make are asked first, unless the user allowed them.
    - **Bundled libraries:** `@ractive-ch/tab-mcp-client` 0.25.0 (MIT, the relay's client;
      data only; its WebMCP mirror is switched off with `webmcp: false`, DEC-068/074, so
      nothing is registered with the browser's WebMCP and no code is loaded with
@@ -407,12 +410,10 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
      development server, DEC-041), the relay (only with AI access on; tab-mcp.ractive.ch by
      default). Nothing else; no analytics.
    - **Remote code:** none (above).
-5. **Privacy policy:** the page at `ractive.ch/sitegloss/privacy/` has to equal
-   `PRIVACY.md` of the tagged commit before submission. On 24 November it was the text of
-   22 November (`ractive/ractive.ch`, `src/pages/sitegloss/privacy/index.vto`, "Last
-   changed: 22 November 2026"): it lacks pictures on a mark, the Highlight text, the
-   clipboard, the comment field's frame, the AI app under all sites, the team's members
-   and assignments, and the other changes of this pull request.
+5. **Privacy policy:** `PRIVACY.md` is the short text, last changed 13 December 2026. The
+   published page the Chrome and Edge listings link to (`ractive.ch/sitegloss/privacy/`,
+   `ractive/ractive.ch`, `src/pages/sitegloss/privacy/index.vto`) has to equal it before
+   the next store submission. Firefox's listing field takes the text pasted whole.
 6. **Screenshots:** replace the three in the dashboard with the four retaken ones (above).
 7. **Edge Add-ons: sign-in is refused today.** The Edge store's build has the id
    `odheabckckkaclenpbbdkpkjjfmbnalo`, so its sign-in window ends on
@@ -460,11 +461,8 @@ lockup, light and dark): data. The bundled libraries moved from 0.4.0's
 `@ractive-ch/tab-mcp-client` 0.24.0 and `tldts` 7.5.5 to 0.25.0 and 7.6.1 (both MIT; the
 reviewer notes above name them). No new extension page, no new script in a page.
 
-**Privacy policy:** `PRIVACY.md` changed for this version ("Last changed: 7 December
-2026"): a mark's flag (who, when, why) is kept and sent to the team, an AI app can set it,
-the instructions for one mark can be copied, the session storage holds which cases each
-tab was given, and the words follow the product (summary, reporter, Assigned to me). The
-page at `ractive.ch/sitegloss/privacy/` has to take it before submission.
+**Privacy policy:** `PRIVACY.md` is the short text, last changed 13 December 2026. The
+page at `ractive.ch/sitegloss/privacy/` has to equal it before the next store submission.
 
 **Before tagging `v0.4.1`:** the notes sent to Edge's certification (and to AMO) are
 `release.yml`'s, as it is at the tagged commit; their correction for 0.4.1 is a separate

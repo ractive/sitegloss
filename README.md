@@ -23,16 +23,15 @@ everything else works without one.
 
 - **Chrome:** [Chrome Web Store](https://chromewebstore.google.com/detail/sitegloss/ldmcfigcnobhnbaigehcaodheklibeon).
   **Edge:** [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/odheabckckkaclenpbbdkpkjjfmbnalo).
+  **Firefox:** [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/sitegloss/)
+  (desktop Firefox 153 or later; see [In Firefox](#in-firefox)).
   A store has a release only once its review is over, so the version on the
   [latest release](https://github.com/ractive/sitegloss/releases/latest) may be newer.
-  Signing in to a team needs 0.3.0 or later: until the store has it, take the release
-  below.
 - **The latest release, unpacked** (0.4.0 and later need Chrome or Edge 130 or later):
   download `sitegloss-<version>.zip` from
   [Releases](https://github.com/ractive/sitegloss/releases/latest) and unzip it; in
   `chrome://extensions` (or `edge://extensions`) turn on Developer mode, click "Load
   unpacked" and choose the folder. It does not update itself.
-- **Firefox:** not on addons.mozilla.org yet; see [In Firefox](#in-firefox).
 
 ## Install for development
 
@@ -65,11 +64,12 @@ in [kb/operations/chrome-web-store.md](kb/operations/chrome-web-store.md).
 
 ## In Firefox
 
-Sitegloss also runs in desktop Firefox (153 or later; not Firefox for Android). The Firefox
-version is on its way to addons.mozilla.org; there is no listing yet. Until there is, a
-release has `sitegloss-firefox-<version>-store.zip` under Releases: in Firefox open
-`about:debugging`, This Firefox, "Load Temporary Add-on…" and choose that zip. It stays
-until Firefox quits, since release Firefox installs only signed add-ons for good.
+Sitegloss also runs in desktop Firefox (153 or later; not Firefox for Android): install it
+from [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/sitegloss/). To try a
+release the store does not have yet, take `sitegloss-firefox-<version>-store.zip` from
+Releases: in Firefox open `about:debugging`, This Firefox, "Load Temporary Add-on…" and
+choose that zip. It stays until Firefox quits, since release Firefox installs only signed
+add-ons for good.
 
 It is one codebase; the difference is decided when the package is built, never by the
 user agent. What differs from Chrome and Edge:

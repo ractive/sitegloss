@@ -34,12 +34,15 @@ import { keepsLoaded } from "../src/sidepanel/ai-open.ts";
 import { findsOn } from "../src/sidepanel/follow.ts";
 import { newCase } from "../src/sidepanel/fresh.ts";
 import {
+	afterSoftRoute,
 	linkStep,
 	markTargets,
 	mayLoadAndShow,
 	type PendingShow,
 	pendingAfterDraw,
 	shortAddress,
+	showOpens,
+	softFirst,
 	tryShow,
 	verifiesHere,
 } from "../src/sidepanel/mark-link.ts";
@@ -428,6 +431,85 @@ describe("a mark's link", () => {
 		expect(markTargets(odd, home, "http://localhost:3000/")).toBeUndefined();
 	});
 
+	test("a mark not found: its Show opens its address first where the tab is at another, as the link maps it", () => {
+		const c = shopCase();
+		const search = c.marks[1] as Mark;
+		// The mark's page without its query (a drawer the query opens, say).
+		expect(showOpens(c, search, SEARCH)).toBe("made");
+		expect(showOpens(c, search, `${SEARCH}?q=boots`)).toBe("made");
+		// At its address already: drawn where it was, as before (DEC-086); what
+		// a mark does not keep of an address (a secret, a plain hash) is no other.
+		expect(
+			showOpens(c, search, `${SEARCH}?q=shoes&sort=price`),
+		).toBeUndefined();
+		expect(
+			showOpens(c, search, `${SEARCH}?q=shoes&sort=price&token=x#top`),
+		).toBeUndefined();
+		// Another host: the same path and query there, as "Open on …".
+		expect(showOpens(c, search, "http://localhost:3000/search")).toBe("here");
+		expect(
+			showOpens(c, search, "http://localhost:3000/search?q=shoes&sort=price"),
+		).toBeUndefined();
+		// No web page in front: nothing to compare.
+		expect(showOpens(c, search, undefined)).toBeUndefined();
+	});
+
+	test("the page's own routing first only to the same page of the same origin, for a mark not found there", () => {
+		const lost: MarkMatch = {
+			markId: "m2",
+			number: 2,
+			status: "lost",
+			score: 0,
+			current: 0,
+			candidates: [],
+		};
+		const to = `${SEARCH}?q=shoes&sort=price`;
+		expect(softFirst(SEARCH, to, lost)).toBe(true);
+		expect(softFirst(`${SEARCH}?q=boots`, to, lost)).toBe(true);
+		// Found, or not drawn there: its being found would tell nothing.
+		expect(softFirst(SEARCH, to, { ...lost, status: "found" })).toBe(false);
+		expect(softFirst(SEARCH, to, undefined)).toBe(false);
+		// Another path, another origin, the very address, no web page: a load.
+		expect(softFirst(`${HOME}cart`, to, lost)).toBe(false);
+		expect(softFirst("http://localhost:3000/search", to, lost)).toBe(false);
+		expect(softFirst(to, to, lost)).toBe(false);
+		expect(softFirst("chrome://newtab/", to, lost)).toBe(false);
+		expect(softFirst(undefined, to, lost)).toBe(false);
+	});
+
+	test("after the page's own routing had its time: shown if found, loaded if not, never under a busy page or after the user went elsewhere", () => {
+		const lost: MarkMatch = {
+			markId: "m2",
+			number: 2,
+			status: "lost",
+			score: 0,
+			current: 0,
+			candidates: [],
+		};
+		const from = SEARCH;
+		const url = `${SEARCH}?q=shoes&sort=price`;
+		const at = (
+			tabUrl: string | undefined,
+			match: MarkMatch | undefined = lost,
+			busy = false,
+		) => afterSoftRoute({ tabUrl, from, url, match, busy });
+		// The router followed and the mark came: shown, no load.
+		expect(at(url, { ...lost, status: "found" })).toBe("none");
+		expect(at(url, { ...lost, status: "probable" })).toBe("none");
+		// At the address, the mark not there: loaded again.
+		expect(at(url)).toBe("reload");
+		// The router put its own address back, or another of the same page.
+		expect(at(SEARCH)).toBe("load");
+		expect(at(`${SEARCH}?q=shoes`)).toBe("load");
+		// Held (marking, saving, an AI app's screenshot): put off.
+		expect(at(url, lost, true)).toBe("wait");
+		expect(at(SEARCH, lost, true)).toBe("wait");
+		// Another page, another site, or none: the user went elsewhere.
+		expect(at(`${HOME}cart`)).toBe("none");
+		expect(at("http://localhost:3000/search")).toBe("none");
+		expect(at(undefined)).toBe("none");
+	});
+
 	test("its address as the panel shows it keeps the query", () => {
 		expect(shortAddress(`${SEARCH}?q=shoes`)).toBe(
 			"shop.example/search?q=shoes",
@@ -590,10 +672,23 @@ describe("a mark's link waits for its page (DEC-050)", () => {
 		expect(
 			await tryShow(p, { ...drawn("found"), url: CART_ELSEWHERE }, 10, never),
 		).toEqual({ keep: true });
-		// Not found yet while the draw looks again.
+		// Not found yet while the draw looks again, or the page itself does.
 		expect(await tryShow(p, drawn("lost", true), 10, never)).toEqual({
 			keep: true,
 		});
+		expect(
+			await tryShow(p, { ...drawn("lost"), looking: true }, 10, never),
+		).toEqual({ keep: true });
+		// A Show that only drew the marks on the page in front does not wait
+		// for the page's own looks (DEC-086).
+		expect(
+			await tryShow(
+				{ ...p, fromShow: true },
+				{ ...drawn("lost"), looking: true },
+				10,
+				async () => match("lost"),
+			),
+		).toEqual({ keep: false, shown: match("lost") });
 		expect(await tryShow(p, drawn("found"), 1001, never)).toEqual({
 			keep: false,
 		});

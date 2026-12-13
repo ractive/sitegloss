@@ -25,6 +25,7 @@ import {
 import {
 	type Case,
 	cutText,
+	hashRoute,
 	MARK_CHANGED,
 	MAX_ATTENTION_NOTE,
 	MAX_COMMENT,
@@ -164,6 +165,17 @@ function renew(entry: Entry, next: Entry): void {
  */
 const REFIND_MS = 3000;
 
+/** What a run of the looks again shares (`#lookAll`). */
+interface LookRun {
+	/** One search for the run, and the page's changes when it was made. */
+	search?: PageSearch;
+	changes?: number;
+	/** The marks not found were taken once already. */
+	filled?: boolean;
+	/** A mark was looked for: the run rests after it. */
+	looked?: boolean;
+}
+
 /** Asks the side panel that shows the case (DEC-027). */
 export type AskPanel = (request: MarkRequest) => Promise<MarkAnswer>;
 
@@ -206,6 +218,37 @@ const DELETE_CLICK_GAP_MS =
 
 /** How long one tick looks again for the marks a route did not have. */
 const STALE_BUDGET_MS = 25;
+
+/**
+ * For how many ticks (10 s at the page's 500 ms) after a load or a change of
+ * the address within the page the marks of the page not found are looked for
+ * again whenever the page's content changed: an app renders a route's or a
+ * drawer's content after its address, often after a fetch. At most one look
+ * a tick, `STALE_BUDGET_MS` long, and none once every mark is found.
+ */
+const LATE_TICKS = 20;
+
+/**
+ * After a run of the looks again (`#lookAll`), the page rests this many
+ * times as long before the next: on a big page whose content keeps changing
+ * (a clock, a live list) and a mark that is not there, the looks take at
+ * most a fifth of its time.
+ */
+const REST_FACTOR = 4;
+
+/**
+ * The address as far as the looks are concerned: a plain fragment (`#top`,
+ * a scroll spy's `#section`) changes nothing on the page, a hash route does.
+ */
+function routedAddress(href: string): string {
+	try {
+		const u = new URL(href);
+		return `${u.origin}${u.pathname}${u.search}${hashRoute(u.hash)}`;
+	} catch {
+		// Not an address.
+		return href;
+	}
+}
 
 /**
  * The popover of a loaded mark, open on the page (DEC-027): its comment with
@@ -310,14 +353,25 @@ export class Reviewer {
 	#replacedAt = 0;
 	/** Which page (`pageKey`) the marks were last looked for on. */
 	#page = "";
+	/** The address (`location.href`) the marks were last looked for at. */
+	#address = "";
 	/**
 	 * Marks to look for again: the address changed within the page (a
 	 * single-page app went on to its next route), and a mark that was not
 	 * there may be now.
 	 */
 	readonly #stale = new Set<Entry>();
-	/** Looks still to take for a route's content that comes late; ticks until the next. */
-	#late = { looks: 0, ticks: 0 };
+	/**
+	 * The late looks after a load or an address change (`LATE_TICKS`): the
+	 * ticks left, and the page's changes (`#changes`) the last look saw.
+	 */
+	#late = { ticks: 0, changes: 0 };
+	/** What the side panel was last told or asked of the matches (`#said`). */
+	#told = "";
+	/** A run of the looks again is under way (`#lookAll`). */
+	#lookingAll = false;
+	/** No run of the looks again before this moment (`REST_FACTOR`). */
+	#restUntil = 0;
 	/** The case a load is finding marks for now, and a newer version of it. */
 	#loading: { caseId: string } | undefined;
 	#newer: Case | undefined;
@@ -334,11 +388,18 @@ export class Reviewer {
 	readonly #tickMs: number;
 	/** `REFIND_MS`, shorter or longer in a test. */
 	readonly #refindMs: number;
+	/** `REST_FACTOR`, another in a test. */
+	readonly #restFactor: number;
 	/**
 	 * The case's marks are hidden (DEC-061): the case is kept, nothing is
 	 * drawn or looked for, and the bar is the pill that brings them back.
 	 */
 	#hidden = false;
+	/**
+	 * What the page found changed by itself (a late look, an element gone,
+	 * the late looks over): the side panel reads the matches again.
+	 */
+	onMatches: ((caseId: string) => void) | undefined;
 	/** The bar's "Add marks": the page's own adding to the case (index.ts). */
 	onAddMarks: ((c: Case) => void) | undefined;
 	/**
@@ -366,12 +427,13 @@ export class Reviewer {
 	constructor(
 		overlay: Overlay,
 		ask: AskPanel = askPanel,
-		options: { tickMs?: number; refindMs?: number } = {},
+		options: { tickMs?: number; refindMs?: number; restFactor?: number } = {},
 	) {
 		this.overlay = overlay;
 		this.#ask = ask;
 		this.#tickMs = options.tickMs ?? 500;
 		this.#refindMs = options.refindMs ?? REFIND_MS;
+		this.#restFactor = options.restFactor ?? REST_FACTOR;
 		this.#visibility = new Visibility(overlay.doc, overlay.host);
 		overlay.onPick = (number) => this.pick(number);
 		const doc = overlay.doc;
@@ -467,15 +529,18 @@ export class Reviewer {
 		// Layout changes (lazy content, accordions) move elements without a scroll.
 		this.#timer = setInterval(() => {
 			this.#checkPage();
+			if (this.#late.ticks > 0) this.#late.ticks--;
 			// One search a tick: a new route replaces every element at once.
 			const replaced =
 				this.#nextReplaced() ??
 				// Now and then one highlight whose text was gone (DEC-066).
 				(++this.#ticks % GONE_TICKS === 0 ? this.#textBack() : undefined);
 			if (replaced !== undefined) this.#findAgain(replaced);
-			// The marks the last route did not have, a few a tick.
-			else this.#lookAgain(STALE_BUDGET_MS);
+			// The marks the last route did not have, or that the content may
+			// have brought: all of them now, a chunk a task.
+			else void this.#lookAll();
 			this.#schedule();
+			this.#tell();
 		}, this.#tickMs);
 	}
 
@@ -551,22 +616,20 @@ export class Reviewer {
 		this.#case = c;
 		this.#entries = entries;
 		this.#page = pageKey(location.href);
+		this.#address = routedAddress(location.href);
 		this.#stale.clear();
-		this.#late = { looks: 0, ticks: 0 };
 		this.#focused = undefined;
 		// Loaded (again): shown, whatever was hidden before.
 		this.#hidden = false;
 		this.overlay.setMarksHidden(false);
 		this.overlay.setReviewing(true);
 		this.#watchPage();
+		// What a script draws after the load is looked for too.
+		this.#late = { ticks: LATE_TICKS, changes: this.#changes };
 		this.#renderBar();
 		this.#render();
 		clearTextCache();
-		return {
-			caseId: c.id,
-			url: location.href,
-			matches: entries.map((e) => e.match),
-		};
+		return this.#result(c.id);
 	}
 
 	/**
@@ -617,11 +680,53 @@ export class Reviewer {
 		this.#follow(c);
 		this.#renderBar();
 		this.#render();
+		return this.#result(c.id);
+	}
+
+	/** What the side panel is answered, and so knows of the matches now. */
+	#result(caseId: string): LoadResult {
+		this.#told = this.#said();
 		return {
-			caseId: c.id,
+			caseId,
 			url: location.href,
-			matches: kept.map((e) => e.match),
+			matches: this.#entries.map((e) => e.match),
+			...(this.#looking() ? { looking: true as const } : {}),
 		};
+	}
+
+	/**
+	 * Whether the late looks still run for a mark of the page not found
+	 * (`LATE_TICKS`): a mark shown from the panel waits for them.
+	 */
+	#looking(): boolean {
+		return this.#late.ticks > 0 && this.#entries.some((e) => this.#lostHere(e));
+	}
+
+	/** A mark of the page in front, with an element, not found. */
+	#lostHere(entry: Entry): boolean {
+		return (
+			(entry.elementStatus ?? entry.match.status) === "lost" &&
+			this.#own(entry.mark)
+		);
+	}
+
+	/** What the panel's rows show of the matches: a change is told (`#tell`). */
+	#said(): string {
+		const marks = this.#entries.map(
+			(e) => `${e.mark.id}:${e.match.status}:${e.match.candidates.length}`,
+		);
+		// The page, not every address: the panel judges the marks by it.
+		return `${this.#page} ${this.#looking()} ${marks.join(" ")}`;
+	}
+
+	/** The matches changed by themselves since the panel last knew them: it is told. */
+	#tell(): void {
+		const c = this.#case;
+		if (c === undefined || this.#loading !== undefined) return;
+		const now = this.#said();
+		if (now === this.#told) return;
+		this.#told = now;
+		this.onMatches?.(c.id);
 	}
 
 	#search(): PageSearch {
@@ -629,13 +734,28 @@ export class Reviewer {
 	}
 
 	/**
-	 * The address changed within the page to another page (`pageKey`): the
-	 * marks of the previous route go at once, and those of the next route are
-	 * looked for (a single-page app, DEC-057).
+	 * The address changed within the page (`pushState`, `replaceState`, back
+	 * or forward, the hash). To another page (`pageKey`): the marks of the
+	 * previous route go at once, and those of the next route are looked for
+	 * now (a single-page app, DEC-057). On the same page (only the query,
+	 * say, which opened a drawer): its marks not found are due for a look,
+	 * which waits for the rest after the last run (`REST_FACTOR`), so a page
+	 * that writes its address all the time does not have them looked for at
+	 * every tick. Either way, again whenever the content changes in the ticks
+	 * after it (`LATE_TICKS`). A plain fragment changes nothing.
 	 */
 	#checkPage(): void {
-		const page = pageKey(location.href);
-		if (page === this.#page || this.#case === undefined) return;
+		const address = routedAddress(location.href);
+		if (address === this.#address || this.#case === undefined) return;
+		this.#address = address;
+		const page = pageKey(address);
+		if (page === this.#page) {
+			// Due at the next run, as after a change of the content.
+			this.#late = { ticks: LATE_TICKS, changes: -1 };
+			return;
+		}
+		// A route's content often comes after its address.
+		this.#late = { ticks: LATE_TICKS, changes: this.#changes };
 		this.#page = page;
 		for (const entry of this.#entries) {
 			if (this.#own(entry.mark)) this.#stale.add(entry);
@@ -647,28 +767,83 @@ export class Reviewer {
 				if (entry.mark.id === this.#focused) this.#focused = undefined;
 			}
 		}
-		// A route's content often comes after its address.
-		this.#late = { looks: 2, ticks: 3 };
 		this.#renderBar();
 		this.#render();
 	}
 
-	/** Look for stale marks again, for `budget` ms at most; whether any is left. */
-	#lookAgain(budget: number): boolean {
+	/**
+	 * Look again for every mark due (`#lookAgain`), a chunk of
+	 * `STALE_BUDGET_MS` a task with the page let run in between, and tell the
+	 * panel after each: a mark the content brought is found and drawn now,
+	 * not one a tick. On a big page one look alone may take longer than the
+	 * chunk (the first after a change also pays the page's own layout): it
+	 * is then one look a task, never a pass over all of them in one.
+	 */
+	async #lookAll(): Promise<void> {
+		// Resting, unless the address changed: its marks are looked for now.
+		if (
+			this.#lookingAll ||
+			(this.#stale.size === 0 && performance.now() < this.#restUntil)
+		)
+			return;
+		this.#lookingAll = true;
+		const generation = this.#generation;
+		// One search for the run: the page's elements are described once,
+		// not again for each mark.
+		const run: LookRun = {};
+		let spent = 0;
+		try {
+			for (;;) {
+				const start = performance.now();
+				const more = this.#lookAgain(STALE_BUDGET_MS, run);
+				spent += performance.now() - start;
+				this.#tell();
+				if (!more) return;
+				await yieldToPage();
+				if (generation !== this.#generation || this.#hidden) return;
+			}
+		} finally {
+			this.#lookingAll = false;
+			// A tick with nothing to look for is no run to rest after.
+			if (run.looked)
+				this.#restUntil = performance.now() + this.#restFactor * spent;
+		}
+	}
+
+	/**
+	 * Look for stale marks again, for `budget` ms at most; whether any is
+	 * left. `run`: what a run of looks shares (`#lookAll`): its search, and
+	 * that it took the marks not found once already.
+	 */
+	#lookAgain(budget: number, run?: LookRun, late = true): boolean {
 		if (this.#stale.size === 0) {
-			// Once more, a moment later, for this page's marks still not there.
-			if (this.#late.looks === 0 || --this.#late.ticks > 0) return false;
-			this.#late = { looks: this.#late.looks - 1, ticks: 3 };
+			// Once more for this page's marks still not there, after the page's
+			// content changed, while the late looks run; once a run.
+			if (
+				!late ||
+				run?.filled ||
+				this.#late.ticks === 0 ||
+				this.#late.changes === this.#changes
+			)
+				return false;
+			if (run !== undefined) run.filled = true;
+			this.#late.changes = this.#changes;
 			for (const entry of this.#entries)
-				if (
-					(entry.elementStatus ?? entry.match.status) === "lost" &&
-					this.#own(entry.mark)
-				)
-					this.#stale.add(entry);
+				if (this.#lostHere(entry)) this.#stale.add(entry);
 			if (this.#stale.size === 0) return false;
 		}
 		const until = performance.now() + budget;
-		const search = this.#search();
+		// The run's search, unless the page changed since it was made: its
+		// elements would be the page's before the change.
+		const search =
+			run?.search !== undefined && run.changes === this.#changes
+				? run.search
+				: this.#search();
+		if (run !== undefined) {
+			run.search = search;
+			run.changes = this.#changes;
+			run.looked = true;
+		}
 		for (const entry of [...this.#stale]) {
 			this.#stale.delete(entry);
 			if (this.#entries.includes(entry))
@@ -694,16 +869,13 @@ export class Reviewer {
 		// now, not one a tick.
 		for (const entry of this.#entries)
 			if (this.#replaced(entry)) this.#stale.add(entry);
-		while (this.#lookAgain(STALE_BUDGET_MS)) {
+		// The late looks are the page's own, with their rest (`#lookAll`).
+		while (this.#lookAgain(STALE_BUDGET_MS, undefined, false)) {
 			await yieldToPage();
 			if (generation !== this.#generation || this.#case?.id !== caseId)
 				return null;
 		}
-		return {
-			caseId,
-			url: location.href,
-			matches: this.#entries.map((e) => e.match),
-		};
+		return this.#result(caseId);
 	}
 
 	/**
@@ -1663,7 +1835,7 @@ export class Reviewer {
 		this.#case = undefined;
 		this.#entries = [];
 		this.#stale.clear();
-		this.#late = { looks: 0, ticks: 0 };
+		this.#late = { ticks: 0, changes: 0 };
 		this.#focused = undefined;
 		this.#hidden = false;
 		this.overlay.renderReview([]);

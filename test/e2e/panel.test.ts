@@ -503,6 +503,113 @@ inBothSets("the side panel's page", () => {
 		},
 	);
 
+	slowTest(
+		"the address changes without a load and the marked element comes a moment later: the row and the page follow by themselves",
+		async () => {
+			await fresh();
+			const a = await markedCase("Late element");
+			// The marked heading is not there yet (a drawer the query opens).
+			await a.page.eval(
+				`globalThis.held = document.querySelector("h1"); globalThis.held.remove()`,
+			);
+			await a.page.activate();
+			await openPanel();
+			await openCase(a.caseId);
+			const status = `document.querySelector(".match")?.dataset.status`;
+			await h.control.waitFor(`${status} === "lost"`);
+			// The panel's searches again after the draw are over.
+			await h.control.waitFor(
+				`${id("none-found")}.textContent === "None of this page's marks were found here."`,
+			);
+			// The app opens it: the query first, the element a moment after.
+			await a.page.eval(
+				`history.pushState({}, "", location.pathname + "?open=1"); setTimeout(() => document.body.prepend(globalThis.held), 600)`,
+			);
+			await h.control.waitFor(`${status} === "found"`, 5000);
+			expect(await pageCase(a.tabId)).toBe(a.caseId);
+			// And closes it: the address back, the element gone.
+			await a.page.eval(
+				`history.pushState({}, "", location.pathname); globalThis.held.remove()`,
+			);
+			await h.control.waitFor(`${status} === "lost"`, 5000);
+			expect(
+				await h.control.eval(
+					`document.querySelector(".match .status")?.textContent`,
+				),
+			).toBe("Not found on this page");
+			await a.page.send("Page.close");
+		},
+	);
+
+	/**
+	 * A mark made in a drawer the query opens (`drawer.html`, by `app` the
+	 * way it follows its address), the tab on the page without the drawer and
+	 * the case drawn there, its mark not found; then Show. Where the tab
+	 * ended: whether it loaded (`loadedAt` is the first load's), its address,
+	 * the row's status, and how many entries the history gained.
+	 */
+	async function showFromDrawerless(app: "both" | "revert" | "none") {
+		await fresh();
+		const title = `Drawer ${app}`;
+		const { page, tabId } = await h.open(`drawer?app=${app}&open=1`);
+		await showToolbar(h, page, tabId);
+		await markElement(page, "h4", "Larger");
+		await saveAs(page, title);
+		await afterSave(title);
+		const caseId = (await readDb()).cases.find((c) => c.title === title)
+			?.id as string;
+		await page.goto(`${h.base}/drawer?app=${app}`);
+		const first = await page.eval<number>("window.loadedAt");
+		const entries = await page.eval<number>("history.length");
+		await page.activate();
+		await openPanel();
+		await openCase(caseId);
+		const status = `document.querySelector(".match")?.dataset.status`;
+		await h.control.waitFor(`${status} === "lost"`);
+		await h.control.waitFor(
+			`${id("none-found")}.textContent === "None of this page's marks were found here."`,
+		);
+		await h.control.eval(
+			`document.querySelector(".mark-head [data-action=show][data-opens]").click()`,
+		);
+		await h.control.waitFor(`${status} === "found"`, 15_000);
+		await until(
+			async () =>
+				(await page.eval<string>("location.search")) !== `?app=${app}`,
+			"the drawer's address",
+		);
+		const result = {
+			loaded: (await page.eval<number>("window.loadedAt")) !== first,
+			search: await page.eval<string>("location.search"),
+			added: (await page.eval<number>("history.length")) - entries,
+		};
+		await page.send("Page.close");
+		return result;
+	}
+
+	slowTest(
+		"Show of a mark in a drawer the query opens: the page's own routing opens it without a load (its wrapped pushState and a popstate, one history entry)",
+		async () => {
+			expect(await showFromDrawerless("both")).toEqual({
+				loaded: false,
+				search: "?app=both&open=1",
+				added: 1,
+			});
+		},
+	);
+
+	slowTest(
+		"Show of a mark in a drawer the query opens: a page that does not follow its address, or puts its own back, is loaded there, with one history entry",
+		async () => {
+			for (const app of ["none", "revert"] as const)
+				expect(await showFromDrawerless(app)).toEqual({
+					loaded: true,
+					search: `?app=${app}&open=1`,
+					added: 1,
+				});
+		},
+	);
+
 	smokeTest(
 		"opening a case draws its marks on the tab in front, and they follow to the next tab",
 		async () => {
@@ -903,7 +1010,7 @@ inBothSets("the side panel's page", () => {
 				const button = id("load-case");
 				// The draw is over, either way: its button is back.
 				await h.control.waitFor(
-					`globalThis.answered && !${button}.hidden && ${button}.textContent === "Show marks"`,
+					`globalThis.answered && !${button}.hidden && !${button}.disabled && ${button}.textContent === "Show marks"`,
 				);
 				expect(await pageCase(tabId)).toBeNull();
 				expect(await h.control.eval<string>(hint)).not.toContain(REPLACED);

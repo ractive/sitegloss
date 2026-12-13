@@ -112,9 +112,11 @@ import {
 	toggleStatus,
 } from "./mark-filter.ts";
 import {
+	keptAddress,
 	markTargets,
 	mayLoadAndShow,
 	shortAddress,
+	showOpens,
 	verifiesHere,
 } from "./mark-link.ts";
 import {
@@ -1643,6 +1645,7 @@ function matchView(
 	m: MarkMatch,
 	actions: Actions,
 	shows = false,
+	opens = false,
 ): HTMLElement {
 	const shown = m.candidates[m.current];
 	const buttons = h("div", { class: "row" });
@@ -1676,7 +1679,11 @@ function matchView(
 		),
 		said ? h("p", { class: "meta" }, said) : null,
 		shows && shownWhereItWas(m)
-			? h("p", { class: "meta where-it-was" }, WHERE_IT_WAS)
+			? h(
+					"p",
+					{ class: "meta where-it-was" },
+					opens ? OPENS_FIRST : WHERE_IT_WAS,
+				)
 			: null,
 	);
 }
@@ -1684,6 +1691,10 @@ function matchView(
 /** What Show does for a mark not found (DEC-086). */
 const WHERE_IT_WAS =
 	"Show scrolls to where it was when it was marked and draws it there, dashed.";
+
+/** What Show does for a mark not found with the tab at another address than the mark's (`showOpens`). */
+const OPENS_FIRST =
+	"Show opens the address it was marked on and shows it there; not found there either, it is drawn where it was, dashed.";
 
 /** The parts of the open case's view, kept between renders. */
 interface CaseParts {
@@ -1771,6 +1782,15 @@ interface CaseParts {
 	noneFound: HTMLElement;
 	/** What the tab in front shows of the case, in one line. */
 	tabLine: HTMLElement;
+	/**
+	 * The slot after the marks' count, there and empty while the case is
+	 * open: the spinner while the marks are looked for on the tab
+	 * (`setLooking`); a polite live region, so it is said once as it comes.
+	 */
+	looking: HTMLElement;
+	/** The spinner's timers and when it came (`setLooking`). */
+	lookingTimer: ReturnType<typeof setTimeout> | undefined;
+	lookingSince: number;
 	/** Show, or Hide where the case is loaded on the tab in front. */
 	loadButton: HTMLButtonElement;
 	loadedHere: boolean;
@@ -2332,6 +2352,13 @@ function createParts(c: Case, actions: Actions): CaseParts {
 			hidden: true,
 		}),
 		tabLine: h("p", { class: "tab-line", id: "tab-line", hidden: true }),
+		looking: h("span", {
+			class: "looking",
+			id: "marks-looking",
+			role: "status",
+		}),
+		lookingTimer: undefined,
+		lookingSince: 0,
 		// A button with an edge, not a link: it was overlooked (the owner). It
 		// sits in the marks' bar: the marks are what it shows.
 		loadButton: h("button", {
@@ -2651,12 +2678,62 @@ function tabLineText(
 		return state.overlay?.hiddenCase === c.id
 			? "Marks are hidden on this tab."
 			: "Marks are not shown on this tab.";
-	if (
+	return undefined;
+}
+
+/**
+ * The panel is drawing the case's marks on the tab in front and has no
+ * result there yet: the spinner after the marks' count says so (`setLooking`).
+ */
+function looksForMarks(state: PanelState, c: Case): boolean {
+	const tabId = state.tab?.id;
+	return (
+		tabId !== undefined &&
+		!state.hiddenOn.has(tabId) &&
 		state.drawing === tabId &&
 		!(state.loaded?.caseId === c.id && state.loaded.tabId === tabId)
-	)
-		return "Looking for the marks on this tab…";
-	return undefined;
+	);
+}
+
+/** The spinner's name and tooltip. */
+const LOOKING = "Looking for the marks on this tab";
+/** A look shorter than this shows no spinner: nothing flashes. */
+export const LOOKING_DELAY_MS = 400;
+/** Once shown, the spinner stays at least this long. */
+export const LOOKING_MIN_MS = 800;
+
+/**
+ * The spinner in its slot of fixed size after the marks' count, which is
+ * there, empty, the whole time: nothing in the panel moves as it comes and
+ * goes. It comes only after `LOOKING_DELAY_MS` of looking and stays at least
+ * `LOOKING_MIN_MS`; coming, the live region says its name once.
+ */
+function setLooking(p: CaseParts, on: boolean): void {
+	const shown = p.looking.firstChild !== null;
+	if (on === shown) {
+		// What was coming or going is not now.
+		clearTimeout(p.lookingTimer);
+		p.lookingTimer = undefined;
+		return;
+	}
+	if (p.lookingTimer !== undefined) return;
+	const wait = on
+		? LOOKING_DELAY_MS
+		: Math.max(0, p.lookingSince + LOOKING_MIN_MS - Date.now());
+	p.lookingTimer = setTimeout(() => {
+		p.lookingTimer = undefined;
+		if (on) {
+			p.lookingSince = Date.now();
+			p.looking.replaceChildren(
+				h("span", {
+					class: "spinner",
+					role: "img",
+					"aria-label": LOOKING,
+					title: LOOKING,
+				}),
+			);
+		} else p.looking.replaceChildren();
+	}, wait);
 }
 
 /** Under the action row while "← All cases" waits for the toolbar (DEC-023). */
@@ -4503,6 +4580,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 	// is the view's one button that starts drawing (DEC-024).
 	setHint(p.leaving, leavingText(state.leaving));
 	setHint(p.tabLine, ok ? tabLineText(state, c, p.adding) : undefined);
+	setLooking(p, ok && !p.adding && looksForMarks(state, c));
 	// The case has no mark of this page (DEC-057), or the search is over and
 	// found none of those it has.
 	const none =
@@ -4513,8 +4591,11 @@ function renderCase(state: PanelState, actions: Actions): void {
 		state.drawing !== undefined &&
 		state.drawing === state.tab?.id &&
 		here === undefined;
-	// A case without marks has nothing to show or hide.
-	p.loadButton.hidden = !ok || none || looking || c.marks.length === 0;
+	// A case without marks has nothing to show or hide. While the marks are
+	// looked for it stays in its place, off: Add marks beside it would grow
+	// into its room and back.
+	p.loadButton.hidden = !ok || none || c.marks.length === 0;
+	p.loadButton.disabled = looking;
 	setLabel(
 		p.loadButton,
 		p.loadedHere ? "hide-marks" : "show-marks",
@@ -4723,12 +4804,15 @@ function renderCase(state: PanelState, actions: Actions): void {
 		loaded ? [loaded.url, ...loaded.matches.values()] : null,
 		// What is typed stays out: a key press redraws nothing.
 		edit ? [edit.markId, edit.mode] : null,
-		// A mark's link offers the host in front too (DEC-050).
-		tabOrigin(state.tab?.url),
+		// A mark's link offers the host in front too (DEC-050); a mark not
+		// found has its Show open its address where the tab is at another
+		// (as a mark keeps an address: a plain fragment changes nothing).
+		state.tab?.url ? keptAddress(state.tab.url) : null,
 		markArmed ?? null,
 		// Whether a mark's Show must draw the marks first.
 		p.loadedHere,
 		p.loadButton.hidden,
+		p.loadButton.disabled,
 		state.showingMark ?? null,
 		imageArmed ? [imageArmed.markId, imageArmed.imageId] : null,
 		notSent ?? null,
@@ -4789,6 +4873,7 @@ function renderCase(state: PanelState, actions: Actions): void {
 				loadFirst:
 					!p.loadedHere &&
 					!p.loadButton.hidden &&
+					!p.loadButton.disabled &&
 					mayLoadAndShow(c, a, state.tab?.url, true) &&
 					!(a.shape.kind === "unknown" && a.element === null),
 				changed: () => syncToggleAll(),
@@ -4838,6 +4923,8 @@ function renderCase(state: PanelState, actions: Actions): void {
 					"Marks ",
 					h("span", { class: "count" }, String(c.marks.length)),
 				),
+				// Kept across redraws: its timers, and what the live region said.
+				p.looking,
 				// Kept across redraws, like the status block under the bar.
 				h("div", { class: "marks-tools" }, toggleAll),
 			),
@@ -5308,6 +5395,13 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 			? () => actions.showMatch(c.id, a, m.current)
 			: undefined;
 	if (here) showsHere.set(li, here);
+	// Not found, and the tab at another address than the mark's: its Show
+	// goes there first, as its link does (only the button: a Verify's show
+	// never leaves the page).
+	const opens =
+		here && m !== undefined && shownWhereItWas(m)
+			? showOpens(c, a, x.tabUrl)
+			: undefined;
 	const show = x.loadFirst
 		? h(
 				"button",
@@ -5330,17 +5424,26 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 						type: "button",
 						class: "show icon-only",
 						"data-action": "show",
-						...(m !== undefined && shownWhereItWas(m)
+						...(opens !== undefined
 							? {
-									"data-where-it-was": "",
-									"aria-label": `Show where mark ${a.number} was on the page`,
-									title: `Mark ${a.number} was not found on this page. Show scrolls to where it was when it was marked.`,
+									"data-opens": opens,
+									"aria-label": `Show mark ${a.number}: open the address it was marked on in this tab`,
+									title: `Mark ${a.number} was not found on this page. Show opens the address it was marked on in this tab and shows the mark there.`,
 								}
-							: {
-									"aria-label": `Show mark ${a.number} on the page`,
-									title: `Show mark ${a.number} on the page: scroll to it and outline it`,
-								}),
-						onclick: here,
+							: m !== undefined && shownWhereItWas(m)
+								? {
+										"data-where-it-was": "",
+										"aria-label": `Show where mark ${a.number} was on the page`,
+										title: `Mark ${a.number} was not found on this page. Show scrolls to where it was when it was marked.`,
+									}
+								: {
+										"aria-label": `Show mark ${a.number} on the page`,
+										title: `Show mark ${a.number} on the page: scroll to it and outline it`,
+									}),
+						onclick:
+							opens === undefined
+								? here
+								: () => actions.openMarkPage(c, a, opens),
 					},
 					icon("show-mark"),
 				)
@@ -5370,7 +5473,9 @@ function markItem(c: Case, a: Mark, x: MarkContext): HTMLElement {
 				)
 			: null,
 		a.element ? h("p", { class: "meta" }, summarize(a.element)) : null,
-		m ? matchView(c.id, a, m, actions, here !== undefined) : null,
+		m
+			? matchView(c.id, a, m, actions, here !== undefined, opens !== undefined)
+			: null,
 		// What a mark to verify of another page offers, and why no Verify.
 		away && edit === undefined
 			? h("p", { class: "meta away-hint" }, x.unread ?? AWAY_HINT)

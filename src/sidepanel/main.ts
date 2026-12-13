@@ -71,7 +71,14 @@ import {
 	type OverlayState,
 } from "../lib/messages.ts";
 import { IdbStore, type StoredImage } from "../lib/store.ts";
-import { askTab, inject, NoAccessError, sendToTab } from "../lib/tabs.ts";
+import {
+	askTab,
+	inject,
+	loadInPlace,
+	NoAccessError,
+	routeInPage,
+	sendToTab,
+} from "../lib/tabs.ts";
 import { testWait } from "../lib/test-waits.ts";
 import { markPictures } from "../viewer/pictures.ts";
 import {
@@ -118,11 +125,13 @@ import { CaseHints } from "./hints.ts";
 import { flagRefusal, markChange } from "./mark-change.ts";
 import { isFilterOn, isOnlyFixed, ONLY_FIXED } from "./mark-filter.ts";
 import {
+	afterSoftRoute,
 	linkStep,
 	markTargets,
 	mayLoadAndShow,
 	type PendingShow,
 	pendingAfterDraw,
+	softFirst,
 	tryShow,
 	verifiesHere,
 } from "./mark-link.ts";
@@ -424,6 +433,72 @@ let showLoading = false;
 const SHOW_WAIT_MS = 120_000;
 
 /**
+ * How long a mark's link or Show waits for the mark after the page's own
+ * routing went to its address (DEC-094), before it loads that address: the
+ * page looks at each tick (500 ms) its content changed and tells the panel,
+ * so an app that renders the mark's element within about 2.5 s of the
+ * address (a fetch included) is caught without a load.
+ */
+const SOFT_ROUTE_MS = 3000;
+
+/** While the page is held, the load after its routing is put off this often, this long at most. */
+const SOFT_BUSY_WAIT_MS = 1000;
+const SOFT_BUSY_TRIES = 20;
+
+/**
+ * The page's own routing from `from` had its time (`p` still waits): what
+ * `afterSoftRoute` says. Found by now, the mark is shown; on the page still
+ * and the mark not there, its address is loaded: a reload where the tab is
+ * at it (the routing made the entry, so Back is as after one click), in
+ * place of the entry where the router put another address there. Put off
+ * while the page is held (marking, saving, an AI app's screenshot), and
+ * given up after `SOFT_BUSY_TRIES`; nothing where another link was clicked
+ * or the tab went to another page.
+ */
+async function loadIfNotShown(
+	p: PendingShow | undefined,
+	tabId: number,
+	from: string,
+	url: string,
+	hint: (text: CaseHint | undefined) => void,
+	tries = 0,
+): Promise<void> {
+	if (p === undefined || pendingShow !== p) return;
+	const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+	const page = await overlayState(tabId);
+	if (pendingShow !== p) return;
+	const step = afterSoftRoute({
+		tabUrl: tab?.url,
+		from,
+		url,
+		match:
+			state.loaded?.tabId === tabId && state.loaded.caseId === p.caseId
+				? state.loaded.matches.get(p.markId)
+				: undefined,
+		busy: page?.busy === true || (page?.drafts ?? 0) > 0,
+	});
+	if (step === "none") {
+		// Found: shown, if the page did not refuse it before (`tryShow`).
+		void showPending();
+		return;
+	}
+	if (step === "wait") {
+		if (tries < SOFT_BUSY_TRIES)
+			setTimeout(
+				() => void loadIfNotShown(p, tabId, from, url, hint, tries + 1),
+				SOFT_BUSY_WAIT_MS,
+			);
+		return;
+	}
+	await (step === "reload"
+		? chrome.tabs.reload(tabId)
+		: loadInPlace(tabId, url)
+	).catch((error: unknown) =>
+		hint(`Could not open the page: ${message(error)}`),
+	);
+}
+
+/**
  * The marks are drawn on a tab: the mark a link was clicked for, if it is
  * of that tab and case and the page is the one opened, is shown now; while
  * it is not found yet and the draw looks once more, it waits for that.
@@ -529,6 +604,7 @@ async function loadInto(
 				matches: new Map(result.matches.map((m) => [m.markId, m])),
 				url: result.url,
 				settling,
+				looking: result.looking === true,
 			};
 		});
 		// What it found, worded from `loaded` as it is now (`foundLine`).
@@ -579,6 +655,8 @@ async function readMatches(
 	tabId: number,
 	hint: ReturnType<typeof followHint>,
 	again: boolean,
+	/** A draw's searches again still to come: it stays settling. */
+	keepSettling = false,
 ): Promise<void> {
 	const result = await askTab(tabId, {
 		type: "case:matches",
@@ -598,7 +676,13 @@ async function readMatches(
 			tabId,
 			matches: new Map(result.matches.map((m) => [m.markId, m])),
 			url: result.url,
-			settling: again,
+			settling:
+				again ||
+				(keepSettling &&
+					s.loaded?.tabId === tabId &&
+					s.loaded.caseId === c.id &&
+					s.loaded.settling === true),
+			looking: result.looking === true,
 		};
 	});
 	hint({ kind: "found" });
@@ -638,6 +722,7 @@ async function readLoaded(c: Case, tabId: number): Promise<void> {
 			tabId,
 			matches: new Map(result.matches.map((m) => [m.markId, m])),
 			url: result.url,
+			looking: result.looking === true,
 		};
 	});
 	hint({ kind: "found" });
@@ -2219,6 +2304,27 @@ const actions: Actions = {
 				void follow();
 				return;
 			}
+			// The same page at another address, the mark not found here: the
+			// page's own routing first (DEC-094). Found there, the mark is
+			// shown (`showPending`); not found in `SOFT_ROUTE_MS`, the address
+			// is loaded after all.
+			const before =
+				state.loaded?.tabId === tabId && state.loaded.caseId === c.id
+					? state.loaded.matches.get(a.id)
+					: undefined;
+			const from = tab.url;
+			if (
+				from !== undefined &&
+				softFirst(from, url, before) &&
+				(await routeInPage(tabId, url, new URL(from).origin))
+			) {
+				const p = pendingShow;
+				setTimeout(
+					() => void loadIfNotShown(p, tabId, from, url, hint),
+					SOFT_ROUTE_MS,
+				);
+				return;
+			}
 			// The case stays open; its marks follow the tab once it has loaded
 			// (DEC-022), and the mark is shown then (`showPending`).
 			await chrome.tabs
@@ -3050,6 +3156,7 @@ async function redrawLoaded(c: Case): Promise<void> {
 					...s.loaded,
 					matches: new Map(result.matches.map((m) => [m.markId, m])),
 					url: result.url,
+					looking: result.looking === true,
 				};
 		});
 	}
@@ -3651,6 +3758,23 @@ function hear(news: Broadcast, sender: chrome.runtime.MessageSender): false {
 			// address Chrome hid lets Sitegloss in now: the icon was clicked.
 			if (refreshing > 0 || state.tab.url === "") void refreshTab();
 		}
+	} else if (news?.type === "case:matches-changed") {
+		// What the page found changed by itself (a late look after an address
+		// change, an element gone): the open case's rows follow.
+		const from = sender.tab?.id;
+		const c = state.current;
+		if (
+			from !== undefined &&
+			from === state.tab?.id &&
+			c?.id === news.caseId &&
+			showing(c.id) &&
+			// A load's own answer says it; between a draw's searches again the
+			// rows follow the page, and the draw still says when it is settled.
+			loadsUnderWay === 0 &&
+			(state.loaded === undefined ||
+				(state.loaded.tabId === from && state.loaded.caseId === c.id))
+		)
+			void readMatches(c, from, followHint(), false, drawing?.tabId === from);
 	} else if (news?.type === "cases:changed") {
 		caseChanged(news.caseId);
 		void refreshTab();
