@@ -2,8 +2,8 @@
 Default to using Bun instead of Node.js.
 
 - Use `bun <file>` instead of `node <file>` or `ts-node <file>`
-- Use `bun test` instead of `jest` or `vitest`
-- Use `bun check` instead of `tsc --noEmit`
+- Use `bun run test` (Bun's test runner, see Testing) instead of `jest` or `vitest`
+- Use `bun run typecheck` (`bun check`, see Type checking) instead of `tsc --noEmit`
 - Use `bun build <file.html|file.ts|file.css>` instead of `webpack` or `esbuild`
 - Use `bun install` instead of `npm install` or `yarn install` or `pnpm install`
 - Use `bun run <script>` instead of `npm run <script>` or `yarn run <script>` or `pnpm run <script>`
@@ -25,8 +25,8 @@ Default to using Bun instead of Node.js.
 
 Type check the project with `bun run typecheck`: `bun check` over `tsconfig.json` (`src`) and over `tsconfig.test.json` (`src`, `scripts`, `test`). `bun check` reports the same errors as `tsc`; alone it reads `tsconfig.json`, so it skips `scripts/` and `test/`.
 
-- `bun check src/index.ts` checks one file and what it imports
-- `bun --check src/index.ts`, `bun test --check` and `bun build --check` type check first, and do nothing else if there is an error
+- `bun check src/background.ts` checks one file and what it imports
+- `bun --check src/background.ts`, `bun test --check` and `bun build --check` type check first, and do nothing else if there is an error
 
 For more information, read the Bun API docs in `node_modules/bun-types/docs/**.mdx`.
 
