@@ -1,242 +1,39 @@
 # Sitegloss privacy policy
 
-Sitegloss is a browser extension for annotating web pages, for Chrome, Edge and
-Firefox. It works without an account and has no analytics. What it keeps stays in your
-browser, unless you export it, sync it, connect an AI app or sign in to sitegloss.dev
-to share your cases with a team. Its author receives nothing from it, except what
-passes through the hosted relay when you connect an AI app through it, and what you
-send to sitegloss.dev when you sign in there.
+Sitegloss is a browser extension for marking web pages, for Chrome, Edge and Firefox. It has
+no account of its own and no analytics. Your cases (marks, comments, screenshots, added images,
+and the address, title and element details of each page you mark) and your settings stay in
+your browser. They leave it only when you start it:
 
-## What Sitegloss keeps, and where
+- **Export or sync to a folder:** zip files where you choose. A cloud service that syncs that
+  folder handles them under its own privacy policy.
+- **An AI app:** while AI access is on, an AI app you connect can read your cases and the tab in
+  front where Sitegloss may run, on any site if you allowed all sites (its address, title,
+  screenshots, and an element's HTML and CSS, without form field values). This goes through a
+  tab-mcp relay: unless you enter another, `tab-mcp.ractive.ch`, run by Sitegloss's developer,
+  which passes it on without storing it ([its privacy statement](https://ractive.ch/tab-mcp/privacy/)).
+  The AI app's provider handles it under its own privacy policy. Changes the AI app wants to
+  make are asked first, unless you allowed them.
+- **A team:** if you sign in to sitegloss.dev (or to another server you enter), your cases sync
+  with your team there. You sign in on the service's own page; Sitegloss never sees your
+  password. What the service keeps is in [its privacy policy](https://sitegloss.dev/privacy/).
 
-Sitegloss stores in your browser, on your computer:
+In Firefox, the browser asks for its own data collection consent before AI access or a team
+sign-in starts. A screenshot shows what was on the screen: password fields are always blurred,
+other form fields only if you turn that on, and fields inside embedded frames never.
 
-- the case's title, your comments, the case's summary, a link you attach, the case's
-  thread of comments (yours and a connected AI app's) and whether the case is closed;
-- each mark's status (Open, Fixed, Verified, Won't fix, Can't reproduce) and the note
-  given with it, and whether a mark is flagged as needing attention, with who flagged it,
-  when, and the note why;
-- the address, title and language of each page you mark, the window size, and the
-  browser's user agent. An address is kept without its fragment (only a fragment that is
-  a route of the page stays). Its query string is kept with each screenshot, so that the
-  page can be opened again as it was marked, after dropping every parameter that looks
-  like a secret or an e-mail address (by its name, such as a token, key, code, session
-  or e-mail, or by its value, such as an e-mail address or a long run of letters and
-  digits); a query longer than 1024 characters after that is not kept at all;
-- for each marked element (for an arrow or a line, also the elements at its two ends):
-  its tag, role, name, a short piece of its text, a few attributes, its position, and a
-  CSS selector. A link's address is kept as its path; a fragment stays only where it
-  names a place on the same page (`#book`) or is a route;
-- for the marked element itself, once when you mark it: how it looked, from a fixed list
-  of computed CSS properties (colours, font, size, spacing, border, alignment, overflow;
-  none that can hold an address, no custom properties), the colour behind it, and the
-  position and size of up to six neighbouring elements (their tag only);
-- for a mark made with the Highlight tool: the text you selected (at most 500
-  characters), up to 32 characters of the page's text right before and after it, and
-  the boxes of its lines. Text typed into form fields and editors is never taken; such
-  text cannot be highlighted;
-- screenshots of the visible part of the tab, with the marks on them;
-- images you add to a mark yourself (pasted, chosen or dropped). Each is re-encoded
-  before it is kept, which removes its metadata (camera, place, time) and its file name.
-  Sitegloss reads the clipboard only when you paste into its side panel, and asks for no
-  clipboard permission; the page being marked never sees these images;
-- what you copy with the side panel's Copy buttons (a case's id, its link, the instructions
-  for an AI app for a case or one mark, a folder's path): written to the clipboard when you click, which
-  other programs on your computer can read; Sitegloss sends it nowhere;
-- its settings, and where it syncs to, among them whether "Keep AI access on" is on (in the
-  extension's own database). The side panel keeps a few answers of its own in its web
-  storage: whether you said "Not now" to all sites or had allowed them, your answer to the
-  question about keeping AI access on, and, until the panel closes, whether "Assigned to
-  me" is on;
-- if you sign in to sitegloss.dev: your name and e-mail address there, your teams, the
-  names of your team's members (so that a case can be assigned to one of them), the
-  tokens that keep you signed in, and what the service last had of each case, with its
-  reporter, to whom it is assigned and from whom it was assigned back.
+Sitegloss does not sell your data, does not use it for advertising or to determine
+creditworthiness, and uses it for nothing but marking pages and reviewing the marks. Its use of
+the data it handles adheres to the Chrome Web Store User Data Policy, including the Limited Use
+requirements.
 
-The exact fields are defined in the source code ([`src/lib/`](src/lib/)).
+**Your controls:** "Sign out" in the side panel stops the sync; "Stop AI access" (and
+unticking "Keep AI access on", if you ticked it) ends AI access. Deleting a case deletes it in
+your browser (only its id stays, for up to 30 days, until your team has the deletion), and for
+your team when you are signed in. Removing the extension deletes everything it kept in your
+browser; files it wrote stay until you delete them.
 
-## When data leaves your computer
+**Contact:** Jean-Pierre Bergamin, <https://ractive.ch>, james@ractive.ch. Source code:
+<https://github.com/ractive/sitegloss>.
 
-Only in four cases, each one started by you:
-
-1. **Export.** Export writes a case, or every case, to a zip file. Where it goes from
-   there is up to you.
-2. **Sync.** If you turn on the sync, Sitegloss writes each case as the same zip file to
-   the browser's downloads folder, or in Chrome and Edge to a folder you choose (in
-   Firefox, a subfolder of Downloads). If a cloud service syncs that
-   folder, it uploads the files under its own privacy policy.
-3. **An AI app.** If you connect an AI app (for example Claude), it can read your cases
-   and their screenshots and added images, and the address (cut as above), title, element details and
-   screenshots of the tab in front. For a mark, it can also read the HTML and CSS of
-   the marked element, or of another element it names on that page, without form field
-   values. In a team's case it also reads the case's reporter and to whom it is
-   assigned, and, when it asks to assign a case to someone who is not a member, the
-   names of the team's members to choose from.
-
-   This travels through a tab-mcp relay to the AI app. Unless you enter another relay,
-   that is `tab-mcp.ractive.ch`, run by Sitegloss's developer, which forwards the data
-   without storing it ([its privacy statement](https://ractive.ch/tab-mcp/privacy/)).
-   The AI app's provider handles it under its own privacy policy.
-
-   Changes the AI app wants to make are asked first, unless you chose "Always allow"
-   for that change or "Allow all changes" for that AI app; either lasts until that AI
-   app is disconnected. Which ones you chose is kept in the browser, beside the
-   connection's secret, and goes nowhere.
-
-   If you turn on "Fill in the code for me" (under the pairing code; off by default, also
-   when Sitegloss may run on all sites; it asks for Sitegloss's access to
-   `tab-mcp.ractive.ch` when needed), Sitegloss reads that site's pairing page when an AI
-   app opens it in your browser: which app asks to connect, as the page names it, and
-   the relay's id of that request. Only after you say yes in Sitegloss does it type its
-   pairing code into that page's field and click Connect. It reads nothing else there,
-   and the code goes only into that field. "Stop filling in the code" turns it off and
-   gives the site back. If version 0.3.0 had that site from its "Allow on that site",
-   the first start of version 0.3.1 or later gives it back once (unless Sitegloss may
-   run on all sites); turning the feature on asks for it again.
-
-   AI access is on only for the browser session in which you turned it on: a restart of
-   the browser, or a reload or update of Sitegloss, turns it off. If you tick "Keep AI
-   access on" (off until you choose it; Sitegloss asks once), the connection to the relay
-   comes back by itself after those, with no click that day, until you untick it ("Stop
-   AI access" ends it only until the browser restarts). Your paired AI apps can then read as described above whenever
-   they ask.
-
-   In Firefox, the browser first asks, at the first click that turns AI access on, for its
-   own data collection consent for website content and browsing activity; "Keep AI access
-   on" uses that same consent. Without it AI
-   access does not start, and it ends when you take the consent back in Firefox's add-on
-   settings. Nothing is required at install.
-
-4. **A team at sitegloss.dev.** If you sign in ("Sign in" in the side panel's Team
-   section), Sitegloss sends your cases to the service at `app.sitegloss.dev`, run by
-   Sitegloss's developer, and fetches your team's: titles, links, summaries, the
-   addresses, titles and languages of the pages, the window size and the browser's user
-   agent, the marks with their comments, statuses, notes, whether a mark is flagged as
-   needing attention and the note why (the service records who flagged it and when, from
-   the account that sent it), element details (an arrow's
-   two ends too; for the marked element also how it looked: its computed styles, the
-   colour behind it and its neighbours' boxes; for a mark made with the Highlight tool,
-   the text you selected, the words right around it and the boxes of its lines), the
-   case's thread of comments, whether it is closed and to whom it is assigned, and the screenshots, crops
-   and images added to marks. To offer "Assign", Sitegloss also fetches the names of
-   your team's members, at most every ten minutes. The members of the
-   team you choose can see and change them, in the extension and on the website; the
-   service keeps them until they are deleted, with who made or changed what, and under
-   [its own privacy policy](https://sitegloss.dev/privacy/).
-
-   When a connected AI app changes a case through Sitegloss (a comment, a mark, a
-   status, a mark's flag, the summary, an assignment, closing), Sitegloss also sends the app's name, the
-   address it gave for itself and its host (for example "Claude", `claude.ai`), so that
-   your team sees "Dana via Claude". What you do by hand is sent without one.
-
-   The address of every page you marked in a case is part of that: the site, the path
-   and a hash route (`#/cart`), and with each screenshot its query (`?…`) as kept above.
-   Your team sees these addresses, and so does an AI app connected to the service; a
-   public share link of a case does not show the query. A case can cross to other
-   sites, so this includes the path of a payment provider's page or of a link someone
-   was sent (a password reset, an invitation), and some sites put a token or a
-   session's name in the path.
-   Look at a case's list of pages before you share it; a mark you delete takes its
-   page off the list when it was the page's last.
-
-   Cases that were in your browser before you signed in are sent only when you say so
-   ("Sync them"); "Keep them on this device" leaves them where they are. Cases you make
-   while signed in go to the team once they have a mark. Deleting a case that the team
-   has deletes it for the team. "Sign out" stops this: the cases stay in your browser,
-   the team keeps its copies, and the tokens are deleted.
-
-   You sign in on the service's own page, in a window of the browser: Sitegloss never
-   sees your password. Under "Server" you can choose another server than the service
-   (an address you type; a build made for development also offers the developer's
-   development server) before you sign in; all of this
-   then goes to that server instead, the Team section says which, and what synced
-   with one server is not sent to another unless you share that case there.
-
-   While you are signed in and the side panel is open, the panel keeps a connection to
-   the server open, over which the server says when your team changed something. The
-   server can therefore tell when your panel is open. With the panel closed, Sitegloss
-   asks the server every few minutes instead. A case you kept on this device is not
-   sent because the server, or a teammate, has a case with the same id; Sitegloss tells
-   you, and "Share with team" is what joins the two: marks only you have are then sent,
-   and where both have the same mark with other words the team's are kept, which
-   Sitegloss says before you click, with the number of marks. A case is deleted for
-   the team only when you delete it while it syncs; what you delete while signed out,
-   the team keeps, and it comes back to you at the next sign-in.
-
-   In Firefox, the browser asks at "Sign in" for the same data collection consent as for
-   an AI app (website content and browsing activity); taking it back signs you out.
-
-Sitegloss itself sends nothing else. It does not sell data, use it for advertising or
-for anything but marking pages and reviewing the marks, or use it to determine
-creditworthiness.
-
-## Limits
-
-- A screenshot shows what was on the screen, form fields included. Password fields are
-  always blurred, all form fields only with "Blur form fields in screenshots", and
-  fields inside embedded frames (a payment form, for example) never.
-- An image you add to a mark shows whatever you captured, other windows or apps too.
-  Check its preview before you add it.
-- Sitegloss does not record what is typed into form fields and editable regions. An
-  editor that draws its text as ordinary page content counts as page text, unless
-  Sitegloss recognises it.
-- While you select text with the Highlight tool, the page's own scripts can see the
-  selection change and read which of its text is selected, as with any selection you
-  make; the selection is cleared when the mark's dialog opens.
-- The page's own scripts can see what Sitegloss draws in the page and that the focus
-  moved to it, but not what you type into a mark's comment or note: that field is a page
-  of the extension's own, in a frame the page cannot read.
-
-## Permissions
-
-- **activeTab:** to run on the tab where you click the Sitegloss icon, until that tab
-  navigates elsewhere.
-- **scripting:** to add its toolbar and outlines to that tab. When the user clicks a
-  mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the
-  tab, and the mark's address on the tab's own origin differs from the tab's only in its
-  query or fragment, two statements run in the page's own context that change the page's
-  address to that address and announce the change, so the page's own routing can show the
-  mark; nothing is read from the page.
-- **sidePanel:** for its side panel (Chrome and Edge; Firefox has a sidebar instead).
-- **storage:** session storage, forgotten when the browser closes: what Undo can take
-  back, which cases each tab was given (their ids, so that a page can change only those),
-  whether AI access is on in this browser session, and which window shows a mark's
-  pictures; and, kept,
-  where you moved the toolbar on the page and the size of the picture window's frame.
-- **alarms:** so the AI app's connection comes back after the computer slept, and, if
-  you are signed in to sitegloss.dev, to look for your team's changes every few minutes.
-- **identity:** for the browser's own sign-in window when you sign in to sitegloss.dev.
-  Sitegloss does not read your browser's or your Google account's identity with it.
-- **notifications:** to ask whether the AI app may make a change when the side panel
-  is not in front.
-- **unlimitedStorage:** so the browser does not delete your cases to free disk space.
-- **offscreen:** to make the files for the sync to Downloads (Chrome and Edge; Firefox's
-  background page makes them itself).
-- **Downloads (optional):** to save exports and synced files. It does not read, change
-  or open your other downloads.
-- **Single sites (optional):** in Chrome and Edge, asked when you open a case's page, so
-  Sitegloss may run on that site (Firefox does not ask for it there); in every browser,
-  `tab-mcp.ractive.ch` for "Fill in the code for me", as described above.
-- **All sites (optional):** so Sitegloss works on a tab without clicking its icon
-  first. With it and AI access on, a connected AI app can read the tab in front (its
-  address, title, screenshots and the details of its elements) on any site you bring to
-  the front, not only on a tab where you clicked the icon; it reads without asking, as
-  there, and changes are asked as described above.
-
-## Deleting
-
-Delete a case in the side panel; its screenshots and added images go with it, and a
-mark's added images go with the mark. Remove image deletes one image. Removing the extension
-deletes everything it stored in the browser. Files it wrote (exports, synced files)
-stay until you delete them. A case your team has at sitegloss.dev is deleted there too
-when you delete it while signed in; what is at the service otherwise stays until it is
-deleted there. So that a deleted case can be told from one the browser lost, the id of
-a deleted case and the time stay in the browser until the delete has reached the team,
-at most 30 days.
-
-## Contact
-
-Jean-Pierre Bergamin, <https://ractive.ch>, james@ractive.ch.
-Source code: <https://github.com/ractive/sitegloss>.
-
-Last changed: 7 December 2026.
+Last changed: 13 December 2026.
