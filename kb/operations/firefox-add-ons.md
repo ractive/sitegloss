@@ -152,7 +152,7 @@ file's history.
   access or signs in.
 - **Data collection, to check with AMO's reviewers** (as for the team sync, above): the
   tokens of the user's own Sitegloss account, the user's name and e-mail address and,
-  new in 0.4.0, the names of the team's members (for Assign) are received from the
+  new in 0.4.0, the names of their teams and of the team's members (for Assign) are received from the
   developer's own service after the user signed in there and go nowhere else. If AMO
   wants `authenticationInfo` and `personallyIdentifyingInfo` declared, they join the
   optional list and the request at "Sign in".
