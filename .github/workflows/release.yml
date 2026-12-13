@@ -31,7 +31,8 @@ name: Release
 # release is made.
 #
 # Then three jobs publish, each in its own environment (required reviewer,
-# tags v* only), only a zip whose attestation verifies for this tag:
+# tags v* only; firefox-add-ons has neither today, see below), only a zip
+# whose attestation verifies for this tag:
 # publish-chrome uploads it to the Chrome Web Store as a CRX signed with the item's
 # verified-upload key and submits it for review (ractive/release-workflows
 # chrome-extension-publish.yml, DEC-032, environment chrome-web-store);
@@ -227,11 +228,14 @@ jobs:
 
   publish-firefox:
     # Beside the other two, not after them: one store's failure does not hold
-    # back the others. Waits for the owner's approval in its own environment.
+    # back the others. Runs in its own environment, which has no required
+    # reviewer today, so it does not wait for an approval.
     needs: release
     uses: ractive/release-workflows/.github/workflows/firefox-extension-publish.yml@e481d39debc964c304c97327982d28431bc9604a # v0.8.2
-    # The environment firefox-add-ons (required reviewer, tags v* only) holds
-    # AMO_JWT_ISSUER and AMO_JWT_SECRET; inherit passes them on, as above.
+    # The environment firefox-add-ons holds AMO_JWT_ISSUER and AMO_JWT_SECRET;
+    # inherit passes them on, as above. It has no required reviewer and no
+    # branch or tag rule (13 December 2026); adding them is the owner's step
+    # (kb/operations/firefox-add-ons.md, step 5).
     secrets: inherit
     permissions:
       contents: read

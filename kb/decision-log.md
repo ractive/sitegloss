@@ -1327,7 +1327,12 @@ Chrome's (DEC-032) and Edge's (DEC-033).
   the job `publish-firefox` after it creates the release: `firefox-extension-publish.yml`
   of ractive/release-workflows (v0.8.1, pinned by its commit), in the environment `firefox-add-ons` (required reviewer, tags
   `v*` only), with `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. `publish.yml` runs it by hand
-  (store `firefox`, or `all` for the three stores; `both` is gone).
+  (store `firefox`, or `all` for the three stores; `both` is gone). (13 December 2026: the
+  environment was not set up so. GitHub's API shows no required reviewer and no branch or
+  tag rule on `firefox-add-ons`, so the job does not wait for an approval and any ref can
+  use the secrets. Adding a required reviewer and rules for tags `v*` and the branch `main`
+  (DEC-095) is the owner's step in the repository settings;
+  `operations/firefox-add-ons.md`, step 5.)
 - Beside the other store jobs, not after them: one store's failure or rejection does not
   hold back the others.
 - The same verified zip: its build provenance, and the source archive's, is checked before
@@ -6061,3 +6066,39 @@ the content script never told the panel what it found by itself: the panel only 
   `popstate`, without a load; a page that follows neither and one that puts its own address
   back, each loaded with one history entry), `test/e2e/firefox/firefox.test.ts` (Show there:
   the page's own world, the row following without a load).
+
+## DEC-095: The listing's privacy policy on addons.mozilla.org is set from PRIVACY.md by a workflow (owner, 13 December 2026)
+
+The listing on addons.mozilla.org had no privacy policy (`has_privacy_policy: false`): AMO
+takes the policy's text, not a link, and it was never entered. The owner wants it there and
+kept in step with `PRIVACY.md`, which changes again.
+
+- `.github/workflows/amo-privacy.yml`, by hand only, `contents: read`. Its default is the
+  job `rehearsal`, without the environment and its secrets, which shows the text and calls
+  nothing. Unticking `dry-run` runs the job `send` in the environment `firefox-add-ons`
+  (its `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`, as for `publish-firefox`). It sends the text
+  with AMO's API v5 (`PATCH …/addons/addon/<id>/eula_policy/`, `privacy_policy` in
+  `en-US`), then reads it back as an author, never from a cache, each read up to three
+  times as a replica may lag: as stored (`show_source`) it must equal what was sent, as
+  rendered its words must be the same. Otherwise a diff and a failed run.
+- Only from main: the script refuses `--send` on any other ref, as the environment has no
+  required reviewer and no branch or tag rule today (DEC-035's note). Run after every
+  change of `PRIVACY.md` that is merged (`operations/firefox-add-ons.md`). Not from
+  `release.yml`: the policy changes on its own days, not with a version, and an edit of the
+  listing is live at once, without a review.
+- The text is `PRIVACY.md` with as little change as AMO needs (addons-server's
+  `PurifiedMarkdownField`: raw HTML escaped, then Markdown with only links, bold, italics,
+  lists, inline code and blockquotes kept, everything else dropped with its text; the
+  add-on page shows each newline as a line break): the first-level heading left out, each
+  paragraph and list item on one line, `<https://…>` written as a Markdown link. It carries
+  only what `PRIVACY.md` uses (paragraphs, one tight list of `- ` items, bold, inline code,
+  http(s) links); anything else stops the run before anything is sent, naming the line. A
+  small allow-list, not a Markdown parser: a new construct in the policy means a change to
+  the script first.
+- `scripts/amo-privacy.ts`, not `curl` in the YAML as release-workflows does: the token is
+  made in the process that sends it, so it is in no log line, file, environment variable or
+  command line. The job installs no package (the script needs none), so no package from
+  npm runs beside the secrets; Bun and the script do. The policy's text is printed between
+  `::stop-commands::` markers, so no line of it is read as a workflow command. Tests:
+  `test/amo-privacy.test.ts` (the text, the check of AMO's rendering, what stops it, the
+  token), `test/workflows.test.ts` (the workflow's shape).

@@ -4,12 +4,13 @@ title: "Publishing on addons.mozilla.org"
 description: >-
   The one-time setup by hand for the Firefox add-on (AMO developer account, the first
   version and the listing, the API key, the GitHub environment firefox-add-ons), what the
-  release's job publish-firefox does, how to rerun it, and what to check on its first real run.
+  release's job publish-firefox does, how to rerun it, what to check on its first real run,
+  and how the listing's privacy policy is set from PRIVACY.md.
 tags:
   - operations
   - release
   - firefox
-timestamp: 2026-12-07T12:00:00+01:00
+timestamp: 2026-12-13T12:00:00+01:00
 ---
 
 # Publishing on addons.mozilla.org
@@ -35,17 +36,21 @@ desktop Firefox only (153 or later).
 3. **The listing:** name Sitegloss; summary and description as for the other stores (the
    summary is the manifest's `description`; the store may take it from the package);
    categories (Developer Tools; the next best if AMO has none of that name); licence MIT
-   (the repository's `LICENSE`); privacy policy
-   <https://github.com/ractive/sitegloss/blob/main/PRIVACY.md> (the same page as for the
-   other stores); notes to the reviewers as above. Say "environment", not "build", for
+   (the repository's `LICENSE`); the privacy policy is not entered by hand: AMO takes its
+   text, not a link, and `amo-privacy.yml` sets it from `PRIVACY.md` (below); notes to the
+   reviewers as above. Say "environment", not "build", for
    another environment of a page.
 4. **The API key** at <https://addons.mozilla.org/developers/addon/api/key/>: "Generate new
    credentials" gives a JWT issuer and a JWT secret. The secret is shown once; keep both in
    the password manager.
-5. **The GitHub environment `firefox-add-ons`** (repository settings → Environments), as
-   for `chrome-web-store` and `edge-add-ons`: a required reviewer (the owner), deployment
-   tags `v*` only, and two environment secrets, `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`.
-   Nothing in the repository's own secrets.
+5. **The GitHub environment `firefox-add-ons`** (repository settings → Environments) with
+   two environment secrets, `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. Nothing in the
+   repository's own secrets. It is meant to have, as `chrome-web-store` and `edge-add-ons`
+   have, a required reviewer (the owner) and deployment rules for tags `v*` and the branch
+   `main` (for `amo-privacy.yml`). **It has neither today:** GitHub's API (13 December 2026)
+   shows no required reviewer and no branch or tag rule on `firefox-add-ons`, so a workflow
+   run from any ref can use its secrets and nothing waits for an approval. Adding them is
+   the owner's step in the repository settings.
 
 ## What a release does
 
@@ -53,8 +58,9 @@ desktop Firefox only (153 or later).
 (`e2e.yml`, DEC-053); a red run stops it. Then it builds the Firefox store zip
 (`bun scripts/build.ts --firefox --store --zip`)
 and `sitegloss-<version>-source.zip` (`git archive` of the built commit), attests every zip
-and attaches them to the release. The job `publish-firefox` then waits for the owner's
-approval and calls `firefox-extension-publish.yml` of ractive/release-workflows. It checks
+and attaches them to the release. The job `publish-firefox` then calls
+`firefox-extension-publish.yml` of ractive/release-workflows, without waiting for an
+approval as long as the environment has no required reviewer (step 5). It checks
 the zips' attestations, then uploads the zip as a new listed version of the add-on and
 attaches the source archive in the same request. AMO has no draft: the version goes to review
 at once. The job ends successfully when AMO already has that version number (a rerun after
@@ -69,6 +75,61 @@ Bun 1.4.4, the version `release.yml` pins.
 Actions → "Publish to the stores" → Run workflow, the release's tag under "Use workflow
 from", store `firefox` (or `all` for Chrome, Edge and Firefox). The "Submit" input does not
 apply to Firefox.
+
+## The listing's privacy policy
+
+AMO shows a privacy policy as text of its own on the listing (the add-on's "Privacy
+policy" page), not as a link. The workflow `amo-privacy.yml` ("Privacy policy on
+addons.mozilla.org", DEC-095) sets it to `PRIVACY.md` of main. Run it **after every
+change of `PRIVACY.md` that is merged**:
+
+1. **Rehearsal** (the default, `dry-run` ticked): the job `rehearsal`, without the
+   environment and its secrets, calls nothing and shows the text it would send, in the log
+   and the run's summary. Read it. What the script cannot carry to AMO as written stops it
+   here, naming the line.
+
+       gh workflow run amo-privacy.yml -R ractive/sitegloss --ref main
+
+2. **The real run**, `dry-run` unticked: the job `send`, in the environment
+   `firefox-add-ons`. The script refuses to send from any ref but main.
+
+       gh workflow run amo-privacy.yml -R ractive/sitegloss --ref main -f dry-run=false
+
+   It sends the text (the API's `PATCH …/addons/addon/sitegloss@ractive.ch/eula_policy/`,
+   with the environment's `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`), then reads it back as an
+   author: as stored it must be the text sent, as rendered it must say the same words;
+   otherwise it fails with a diff. AMO keeps the edit at once: it is not a new version, and
+   addons-server's API saves it and logs it in the add-on's history without starting a
+   review.
+
+What it changes in the text, and why: AMO's field takes a limited Markdown (links, bold,
+lists, inline code; no headings, which it drops with their text) and its page shows every
+newline as a line break. So the first-level heading goes (the page has its own title),
+each paragraph and list item becomes one line, and `<https://…>` becomes a Markdown link.
+The script carries only what `PRIVACY.md` uses (paragraphs, one list of `- ` items without
+blank lines between them, bold, inline code, http(s) links); anything else (italics, a
+blockquote, a second heading, a rule, a nested or loose list, a table, an image, raw HTML)
+stops it before anything is sent (`scripts/amo-privacy.ts`).
+
+To see the result: <https://addons.mozilla.org/firefox/addon/sitegloss/privacy/>, or
+`curl -s https://addons.mozilla.org/api/v5/addons/addon/sitegloss@ractive.ch/eula_policy/`
+(the stored text as AMO renders it; the CDN may keep an older answer up to 6 minutes, a
+query of your own such as `?x=1` skips it). The add-on's `has_privacy_policy` turns `true`.
+
+**A real run that fails after "AMO took the edit".** The edit is live: the listing shows
+what AMO stored, which the log's diff shows (`stored on AMO`, or `shown on AMO` for the
+rendering), and the `curl` above shows too. AMO keeps no earlier text to go back to. To put
+the previous text back: correct `PRIVACY.md` or the script on a branch, merge it, and run
+again from main (rehearsal first). If the listing must change before that, enter the text
+by hand in the Developer Hub ("Manage Authors & License",
+<https://addons.mozilla.org/developers/addon/sitegloss/ownership>, "This add-on has a
+Privacy Policy"), taking it
+from the last good run's summary or from the rehearsal of the commit before the change.
+
+The environment `firefox-add-ons` has no protection rules today (step 5): the job `send`
+runs without an approval, and so does the release's `publish-firefox`. With a required
+reviewer added, the reviewer approves each real send (the rehearsal does not use the
+environment) and the branch rule has to allow `main`.
 
 ## Before the first real run
 
