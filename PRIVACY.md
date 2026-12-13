@@ -3,7 +3,9 @@
 Sitegloss is a browser extension for marking web pages, for Chrome, Edge and Firefox. It has
 no account of its own and no analytics. Your cases (marks, comments, screenshots, added images,
 and the address, title and element details of each page you mark) and your settings stay in
-your browser. They leave it only when you start it:
+your browser. Once you sign in, the browser also keeps your name and e-mail address, your
+team's name and its members' names, and the sign-in tokens. Your cases leave it only when you
+start it:
 
 - **Export or sync to a folder:** zip files where you choose. A cloud service that syncs that
   folder handles them under its own privacy policy.
@@ -15,8 +17,10 @@ your browser. They leave it only when you start it:
   The AI app's provider handles it under its own privacy policy. Changes the AI app wants to
   make are asked first, unless you allowed them.
 - **A team:** if you sign in to sitegloss.dev (or to another server you enter), your cases sync
-  with your team there. You sign in on the service's own page; Sitegloss never sees your
-  password. What the service keeps is in [its privacy policy](https://sitegloss.dev/privacy/).
+  with your team there, each marked page's address with them (its query, after secret-looking
+  parameters are dropped); your team, and an AI app connected to the service, see it, so look
+  at a case's list of pages before you share it. You sign in on the service's own page;
+  Sitegloss never sees your password. What the service keeps is in [its privacy policy](https://sitegloss.dev/privacy/).
 
 In Firefox, the browser asks for its own data collection consent before AI access or a team
 sign-in starts. A screenshot shows what was on the screen: password fields are always blurred,
