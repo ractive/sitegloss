@@ -2,8 +2,8 @@
 Default to using Bun instead of Node.js.
 
 - Use `bun <file>` instead of `node <file>` or `ts-node <file>`
-- Use `bun test` instead of `jest` or `vitest`
-- Use `bun check` instead of `tsc --noEmit`
+- Use `bun run test` (Bun's test runner, see Testing) instead of `jest` or `vitest`
+- Use `bun run typecheck` (`bun check`, see Type checking) instead of `tsc --noEmit`
 - Use `bun build <file.html|file.ts|file.css>` instead of `webpack` or `esbuild`
 - Use `bun install` instead of `npm install` or `yarn install` or `pnpm install`
 - Use `bun run <script>` instead of `npm run <script>` or `yarn run <script>` or `pnpm run <script>`
@@ -13,103 +13,20 @@ Default to using Bun instead of Node.js.
 ## APIs
 
 - `Bun.serve()` supports WebSockets, HTTPS, and routes. Don't use `express`.
-- `bun:sqlite` for SQLite. Don't use `better-sqlite3`.
-- `Bun.redis` for Redis. Don't use `ioredis`.
-- `Bun.sql` for Postgres. Don't use `pg` or `postgres.js`.
 - `WebSocket` is built-in. Don't use `ws`.
 - Prefer `Bun.file` over `node:fs`'s readFile/writeFile
 - Bun.$`ls` instead of execa.
 
 ## Testing
 
-Use `bun test` to run tests.
-
-```ts#index.test.ts
-import { test, expect } from "bun:test";
-
-test("hello world", () => {
-  expect(1).toBe(1);
-});
-```
+`bun run test` runs the tests (`bun test --timeout 30000`).
 
 ## Type checking
 
-Use `bun check` to type check the project. It reads `tsconfig.json` and reports the same errors as `tsc`.
+Type check the project with `bun run typecheck`: `bun check` over `tsconfig.json` (`src`) and over `tsconfig.test.json` (`src`, `scripts`, `test`). `bun check` reports the same errors as `tsc`; alone it reads `tsconfig.json`, so it skips `scripts/` and `test/`.
 
-- `bun check src/index.ts` checks one file and what it imports
-- `bun --check src/index.ts`, `bun test --check` and `bun build --check` type check first, and do nothing else if there is an error
-
-## Frontend
-
-Use HTML imports with `Bun.serve()`. Don't use `vite`. HTML imports fully support React, CSS, Tailwind.
-
-Server:
-
-```ts#index.ts
-import index from "./index.html"
-
-Bun.serve({
-  routes: {
-    "/": index,
-    "/api/users/:id": {
-      GET: (req) => {
-        return new Response(JSON.stringify({ id: req.params.id }));
-      },
-    },
-  },
-  // optional websocket support
-  websocket: {
-    open: (ws) => {
-      ws.send("Hello, world!");
-    },
-    message: (ws, message) => {
-      ws.send(message);
-    },
-    close: (ws) => {
-      // handle close
-    }
-  },
-  development: {
-    hmr: true,
-    console: true,
-  }
-})
-```
-
-HTML files can import .tsx, .jsx or .js files directly and Bun's bundler will transpile & bundle automatically. `<link>` tags can point to stylesheets and Bun's CSS bundler will bundle.
-
-```html#index.html
-<html>
-  <body>
-    <h1>Hello, world!</h1>
-    <script type="module" src="./frontend.tsx"></script>
-  </body>
-</html>
-```
-
-With the following `frontend.tsx`:
-
-```tsx#frontend.tsx
-import React from "react";
-import { createRoot } from "react-dom/client";
-
-// import .css files directly and it works
-import './index.css';
-
-const root = createRoot(document.body);
-
-export default function Frontend() {
-  return <h1>Hello, world!</h1>;
-}
-
-root.render(<Frontend />);
-```
-
-Then, run index.ts
-
-```sh
-bun --hot ./index.ts
-```
+- `bun check src/background.ts` checks one file and what it imports
+- `bun --check src/background.ts`, `bun test --check` and `bun build --check` type check first, and do nothing else if there is an error
 
 For more information, read the Bun API docs in `node_modules/bun-types/docs/**.mdx`.
 
@@ -123,9 +40,11 @@ with `kb/design/overview.md` and `kb/iterations/`.
 
 - Layout: `src/background.ts` (service worker), `src/content/` (overlay, drawing, save,
   highlighting; `activity.ts` is the page's one state machine), `src/sidepanel/`
-  (`state.ts` the panel's one state, `view.ts` draws it, `main.ts` the actions; `mcp.ts`
-  and `tools.ts` for the AI app), `src/lib/` (case format, element details with the
-  allow-list of what is recorded, matching and `candidates.ts`, zip, export, store,
+  (`state.ts` the panel's one state, `view.ts` draws it, `main.ts` the actions; `ai.ts`
+  shows the AI connection), `src/worker/` (the service worker's parts: `connection.ts`
+  the connection to the AI app, `tools.ts` its tools), `src/lib/` (case format, element
+  details with the allow-list of what is recorded, matching and `candidates.ts`, zip,
+  export, store,
   images, `marks.ts` how a mark looks), `src/lib/cloud/` (the account at sitegloss.dev
   and the sync with a team, DEC-039: `servers.ts` the servers there are and each one's
   own part of the database (DEC-041), `auth.ts` sign-in and tokens, `api.ts` the client,
