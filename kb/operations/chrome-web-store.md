@@ -249,8 +249,8 @@ extension exchanges data with its API and runs nothing it sends.
 
 - Collected:
   - **Personally identifiable information:** only for a user who signs in to
-    sitegloss.dev: their name and e-mail address, and the names of their team's members
-    (to assign a case), received from the service and shown in the side panel.
+    sitegloss.dev: their name and e-mail address, and the names of their teams and of their team's
+    members (to assign a case), received from the service and shown in the side panel.
   - **Authentication information:** only for a user who signs in: the OAuth tokens of the
     user's own Sitegloss account, kept in the extension's IndexedDB.
   - **Web history:** the address, title and time of each page a case is started on or a
