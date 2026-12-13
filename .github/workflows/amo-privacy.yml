@@ -1,0 +1,62 @@
+name: Privacy policy on addons.mozilla.org
+
+# Sets the privacy policy of the add-on's listing on addons.mozilla.org
+# (sitegloss@ractive.ch) to PRIVACY.md at the ref it runs from (DEC-095), by
+# hand, after every change of PRIVACY.md merged to main: Actions → "Privacy
+# policy on addons.mozilla.org" → Run workflow. By default it is a rehearsal:
+# it shows the text it would send and calls nothing. Untick "dry-run" to send
+# it. Runbook: kb/operations/firefox-add-ons.md.
+#
+# scripts/amo-privacy.ts makes the text (AMO's field takes a limited
+# Markdown, and its page shows each newline as a line break: the title goes,
+# each paragraph is one line), sends it with a JWT it makes for each request
+# (never in a log line, a file, the environment or a command line), then reads
+# it back: as stored (the source, which only an author may read) it must be
+# the text sent, character for character; on the public endpoint, which
+# anyone reads, the words must be the same. A difference prints a diff and
+# fails the run.
+#
+# Nothing third-party runs beside the secrets: no bun install (the script
+# needs no package), only Bun and the script, and the secrets are in the one
+# step that sends. The environment firefox-add-ons holds AMO_JWT_ISSUER and
+# AMO_JWT_SECRET (the release's publish-firefox uses them too).
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Only show the text that would be sent; call nothing at addons.mozilla.org"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One run at a time: two would send two texts in an order nobody chose.
+concurrency:
+  group: amo-privacy
+  cancel-in-progress: false
+
+jobs:
+  privacy-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: firefox-add-ons
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Show the text that would be sent
+        if: ${{ inputs.dry-run }}
+        run: bun scripts/amo-privacy.ts
+      - name: Set the listing's privacy policy and check it
+        if: ${{ !inputs.dry-run }}
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: bun scripts/amo-privacy.ts --send

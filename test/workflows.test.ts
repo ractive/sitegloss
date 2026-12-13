@@ -33,6 +33,7 @@ interface Workflow {
 		{
 			needs?: string | string[];
 			if?: string;
+			environment?: string;
 			permissions?: Record<string, string>;
 			outputs?: Record<string, string>;
 			uses?: string;
@@ -296,6 +297,26 @@ describe("publishing to addons.mozilla.org", () => {
 		expect(runs).toContain("bun scripts/build.ts --firefox --store --zip");
 		expect(runs).toContain("git archive --format=zip");
 		expect(runs).toContain('-source.zip" "$BUILT"');
+	});
+
+	test("the listing's privacy policy: by hand, a rehearsal unless asked, the secrets only where it sends", async () => {
+		const w = await workflow("amo-privacy.yml");
+		expect(Object.keys(w.on)).toEqual(["workflow_dispatch"]);
+		expect(w.on.workflow_dispatch?.inputs["dry-run"]).toMatchObject({
+			type: "boolean",
+			default: true,
+		});
+		const job = w.jobs["privacy-policy"];
+		expect(job?.environment).toBe("firefox-add-ons");
+		expect(job?.permissions).toEqual({ contents: "read" });
+		const steps = job?.steps ?? [];
+		expect(steps.some((s) => s.run?.includes("bun install"))).toBe(false);
+		const withSecrets = steps.filter((s) =>
+			JSON.stringify(s).includes("secrets."),
+		);
+		expect(withSecrets.map((s) => [s.if, s.run])).toEqual([
+			["${{ !inputs.dry-run }}", "bun scripts/amo-privacy.ts --send"],
+		]);
 	});
 });
 

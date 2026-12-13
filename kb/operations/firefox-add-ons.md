@@ -4,12 +4,13 @@ title: "Publishing on addons.mozilla.org"
 description: >-
   The one-time setup by hand for the Firefox add-on (AMO developer account, the first
   version and the listing, the API key, the GitHub environment firefox-add-ons), what the
-  release's job publish-firefox does, how to rerun it, and what to check on its first real run.
+  release's job publish-firefox does, how to rerun it, what to check on its first real run,
+  and how the listing's privacy policy is set from PRIVACY.md.
 tags:
   - operations
   - release
   - firefox
-timestamp: 2026-12-07T12:00:00+01:00
+timestamp: 2026-12-13T12:00:00+01:00
 ---
 
 # Publishing on addons.mozilla.org
@@ -35,9 +36,9 @@ desktop Firefox only (153 or later).
 3. **The listing:** name Sitegloss; summary and description as for the other stores (the
    summary is the manifest's `description`; the store may take it from the package);
    categories (Developer Tools; the next best if AMO has none of that name); licence MIT
-   (the repository's `LICENSE`); privacy policy
-   <https://github.com/ractive/sitegloss/blob/main/PRIVACY.md> (the same page as for the
-   other stores); notes to the reviewers as above. Say "environment", not "build", for
+   (the repository's `LICENSE`); the privacy policy is not entered by hand: AMO takes its
+   text, not a link, and `amo-privacy.yml` sets it from `PRIVACY.md` (below); notes to the
+   reviewers as above. Say "environment", not "build", for
    another environment of a page.
 4. **The API key** at <https://addons.mozilla.org/developers/addon/api/key/>: "Generate new
    credentials" gives a JWT issuer and a JWT secret. The secret is shown once; keep both in
@@ -69,6 +70,46 @@ Bun 1.4.4, the version `release.yml` pins.
 Actions → "Publish to the stores" → Run workflow, the release's tag under "Use workflow
 from", store `firefox` (or `all` for Chrome, Edge and Firefox). The "Submit" input does not
 apply to Firefox.
+
+## The listing's privacy policy
+
+AMO shows a privacy policy as text of its own on the listing (the add-on's "Privacy
+policy" page), not as a link. The workflow `amo-privacy.yml` ("Privacy policy on
+addons.mozilla.org", DEC-095) sets it to `PRIVACY.md` at the ref it runs from. Run it from
+main **after every change of `PRIVACY.md` that is merged**:
+
+1. **Rehearsal** (the default, `dry-run` ticked): it calls nothing and shows the text it
+   would send, in the log and the run's summary. Read it.
+
+       gh workflow run amo-privacy.yml -R ractive/sitegloss --ref main
+
+2. **The real run**, `dry-run` unticked:
+
+       gh workflow run amo-privacy.yml -R ractive/sitegloss --ref main -f dry-run=false
+
+   It sends the text (the API's `PATCH …/addons/addon/sitegloss@ractive.ch/eula_policy/`,
+   with the environment's `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`), reads it back as stored
+   (it must be the text sent) and from the public endpoint (the same words), and fails with
+   a diff otherwise. AMO keeps the edit at once: it is not a new version, and
+   addons-server's API saves it and logs it in the add-on's history without starting a
+   review.
+
+What it changes in the text, and why: AMO's field takes a limited Markdown (links, bold,
+lists, inline code; no headings, which it drops with their text) and its page shows every
+newline as a line break. So the first-level heading goes (the page has its own title),
+each paragraph and list item becomes one line, and `<https://…>` becomes a Markdown link.
+An image, a table, a code block or raw HTML in `PRIVACY.md` stops the run
+(`scripts/amo-privacy.ts`).
+
+To see the result: <https://addons.mozilla.org/firefox/addon/sitegloss/privacy/>, or
+`curl -s https://addons.mozilla.org/api/v5/addons/addon/sitegloss@ractive.ch/eula_policy/`
+(the stored text as AMO renders it; the CDN may keep an older answer up to 6 minutes, a
+query of your own such as `?x=1` skips it). The add-on's `has_privacy_policy` turns `true`.
+
+The run needs the environment `firefox-add-ons` to admit a run from main. It has no
+protection rules today (13 December 2026), not the required reviewer and the tag rule
+that step 5 above describes; if they are added, main has to be allowed too, and the
+reviewer approves each real run.
 
 ## Before the first real run
 

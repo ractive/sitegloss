@@ -6061,3 +6061,32 @@ the content script never told the panel what it found by itself: the panel only 
   `popstate`, without a load; a page that follows neither and one that puts its own address
   back, each loaded with one history entry), `test/e2e/firefox/firefox.test.ts` (Show there:
   the page's own world, the row following without a load).
+
+## DEC-095: The listing's privacy policy on addons.mozilla.org is set from PRIVACY.md by a workflow (owner, 13 December 2026)
+
+The listing on addons.mozilla.org had no privacy policy (`has_privacy_policy: false`): AMO
+takes the policy's text, not a link, and it was never entered. The owner wants it there and
+kept in step with `PRIVACY.md`, which changes again.
+
+- `.github/workflows/amo-privacy.yml`, by hand only, in the environment `firefox-add-ons`
+  (its `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`, as for `publish-firefox`), `contents: read`.
+  Its default is a rehearsal that shows the text and calls nothing; the real run sends it
+  with AMO's API v5 (`PATCH …/addons/addon/<id>/eula_policy/`, `privacy_policy` in
+  `en-US`), then reads it back: as stored (the source, `show_source`, which only an author
+  may read) it must equal what was sent; from the public endpoint its words must be the
+  same. Otherwise a diff and a failed run.
+- Run after every change of `PRIVACY.md` that is merged (`operations/firefox-add-ons.md`).
+  Not from `release.yml`: the policy changes on its own days, not with a version, and an
+  edit of the listing is live at once, without a review.
+- The text is `PRIVACY.md` with as little change as AMO needs (addons-server's
+  `PurifiedMarkdownField`: raw HTML escaped, then Markdown with only links, bold, italics,
+  lists, inline code and blockquotes kept, everything else dropped with its text; the
+  add-on page shows each newline as a line break): the first-level heading left out, each
+  paragraph and list item on one line, `<https://…>` written as a Markdown link. What AMO
+  would not show as written (an image, a table, a code block, raw HTML) stops the run
+  rather than going in changed.
+- `scripts/amo-privacy.ts`, not `curl` in the YAML as release-workflows does: the token is
+  made in the process that sends it, so it is in no log line, file, environment variable or
+  command line. The job installs no package (the script needs none), so no third-party code
+  runs beside the secrets. Tests: `test/amo-privacy.test.ts` (the text, the check of AMO's
+  rendering, the token), `test/workflows.test.ts` (the workflow's shape).
