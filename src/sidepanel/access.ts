@@ -253,7 +253,7 @@ export function offerText(
 
 /**
  * Under the option: what happens without it, and what allowing it means.
- * Checked against the code and PRIVACY.md: no script goes into a page by
+ * Checked against the code: no script goes into a page by
  * itself; with all sites the panel reads and draws on the tab in front when
  * a case is open or the person marks, and, while AI access is on, an AI
  * app's read tools (a screenshot, an element's details) work on whatever tab

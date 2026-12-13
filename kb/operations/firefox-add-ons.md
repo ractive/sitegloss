@@ -215,7 +215,7 @@ manifests.
   "sidebar" for "side panel".
 - **Screenshots:** they show 0.4.0's labels (the toolbar's Note, the statuses' old names,
   Resolve…, My cases); not retaken for this version.
-- **Privacy policy:** `PRIVACY.md` of the tagged commit ("Last changed: 7 December 2026").
+- **Privacy policy:** `PRIVACY.md` of the tagged commit ("Last changed: 13 December 2026"); pasted whole into the listing field.
 
 # Citations
 

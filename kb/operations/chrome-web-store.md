@@ -373,7 +373,10 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
      the HTML and CSS of a mark's element) act on whatever tab is in front without a
      question, on any site, as they do without all sites on a tab where the icon was
      clicked. Every change to a case is asked first, unless the user chose Always allow
-     (for that tool) or Allow all changes (for that AI app). `PRIVACY.md`, "An AI app".
+     (for that tool) or Allow all changes (for that AI app): that is the code's behaviour.
+     `PRIVACY.md`, the **An AI app** bullet, says the AI app can read the tab in front
+     where Sitegloss may run, on any site if all sites are allowed, and that changes it
+     wants to make are asked first, unless the user allowed them.
    - **Bundled libraries:** `@ractive-ch/tab-mcp-client` 0.25.0 (MIT, the relay's client;
      data only; its WebMCP mirror is switched off with `webmcp: false`, DEC-068/074, so
      nothing is registered with the browser's WebMCP and no code is loaded with
@@ -407,12 +410,10 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
      development server, DEC-041), the relay (only with AI access on; tab-mcp.ractive.ch by
      default). Nothing else; no analytics.
    - **Remote code:** none (above).
-5. **Privacy policy:** the page at `ractive.ch/sitegloss/privacy/` has to equal
-   `PRIVACY.md` of the tagged commit before submission. On 24 November it was the text of
-   22 November (`ractive/ractive.ch`, `src/pages/sitegloss/privacy/index.vto`, "Last
-   changed: 22 November 2026"): it lacks pictures on a mark, the Highlight text, the
-   clipboard, the comment field's frame, the AI app under all sites, the team's members
-   and assignments, and the other changes of this pull request.
+5. **Privacy policy:** `PRIVACY.md` is the short text, last changed 13 December 2026. The
+   published page the Chrome and Edge listings link to (`ractive.ch/sitegloss/privacy/`,
+   `ractive/ractive.ch`, `src/pages/sitegloss/privacy/index.vto`) has to equal it before
+   the next store submission. Firefox's listing field takes the text pasted whole.
 6. **Screenshots:** replace the three in the dashboard with the four retaken ones (above).
 7. **Edge Add-ons: sign-in is refused today.** The Edge store's build has the id
    `odheabckckkaclenpbbdkpkjjfmbnalo`, so its sign-in window ends on
@@ -460,11 +461,8 @@ lockup, light and dark): data. The bundled libraries moved from 0.4.0's
 `@ractive-ch/tab-mcp-client` 0.24.0 and `tldts` 7.5.5 to 0.25.0 and 7.6.1 (both MIT; the
 reviewer notes above name them). No new extension page, no new script in a page.
 
-**Privacy policy:** `PRIVACY.md` changed for this version ("Last changed: 7 December
-2026"): a mark's flag (who, when, why) is kept and sent to the team, an AI app can set it,
-the instructions for one mark can be copied, the session storage holds which cases each
-tab was given, and the words follow the product (summary, reporter, Assigned to me). The
-page at `ractive.ch/sitegloss/privacy/` has to take it before submission.
+**Privacy policy:** `PRIVACY.md` is the short text, last changed 13 December 2026. The
+page at `ractive.ch/sitegloss/privacy/` has to equal it before the next store submission.
 
 **Before tagging `v0.4.1`:** the notes sent to Edge's certification (and to AMO) are
 `release.yml`'s, as it is at the tagged commit; their correction for 0.4.1 is a separate

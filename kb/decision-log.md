@@ -6034,7 +6034,13 @@ the content script never told the panel what it found by itself: the panel only 
   its controls does more than route. `PRIVACY.md`, the store's justification for
   `scripting` and the notes to Firefox's reviewers say so. (13 December 2026: `PRIVACY.md`
   no longer lists the permissions; the store's justification and the reviewer notes in
-  `kb/operations/chrome-web-store.md`, `release.yml` and `publish.yml` keep the sentence.)
+  `kb/operations/chrome-web-store.md`, `release.yml` and `publish.yml` keep the sentence.
+  The whole cut is deliberate: the policy now says only what the three stores and the law
+  ask of the extension. No longer in it are the Limits section (computed styles can reflect
+  a field's state, editors drawn as page content, the Highlight selection visible to page
+  scripts), the image re-encoding and clipboard notes, the list of stored fields and of
+  session storage, and "Fill in the code for me", whose justification stays in the store
+  runbook. What the service keeps is in the service's own policy.)
 - **Looking moves nothing.** The line "Looking for the marks on this tab…" above Match size
   made the panel jump as it came and went. A spinner says it instead, in a slot of fixed
   size right after the marks' count, there and empty while a case is open: after 400 ms of
