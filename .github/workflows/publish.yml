@@ -79,7 +79,8 @@ jobs:
         the user chose Always allow or Allow all changes). Scripting runs the toolbar and
         outlines; with "Fill in the code for me" on, pairing.js on the relay's pairing page;
         and, when the user clicks a mark's link or its Show and the mark was not found on the
-        tab, at another query or fragment of the same page and origin, history.pushState and a
+        tab, at another query, plain fragment (no hash route) or trailing slash of the same page
+        and origin, history.pushState and a
         popstate event in the page's own world, so its routing can show the mark (nothing is
         read; routeInPage in src/lib/tabs.ts); still not found 3 s later, the tab loads that
         address (a reload, or location.replace). Bundled: tab-mcp-client 0.25.0 with
@@ -122,7 +123,7 @@ jobs:
         the code for me" on, pairing.js on the relay's pairing page; and, when the user clicks a
         mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the
         tab, and the mark's address on the tab's own origin differs from the tab's only in its
-        query or fragment, two statements in the page's own context that change the page's
+        query, a plain fragment (no hash route) or a trailing slash, two statements in the page's own context that change the page's
         address to that address and announce the change, so the page's own routing can show
         the mark; nothing is read from the page (routeInPage in src/lib/tabs.ts, world MAIN:
         history.pushState and a popstate event). If the mark is still not found 3 s later, the

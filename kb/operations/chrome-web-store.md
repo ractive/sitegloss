@@ -234,7 +234,7 @@ and `<all_urls>` differ from what 0.2.0 was submitted with; 0.4.1 changed the wo
 | `identity` | When the user clicks Sign in, open the browser's own sign-in window (`identity.launchWebAuthFlow`) on the user's Sitegloss account at app.sitegloss.dev (OAuth 2.1 with PKCE). It is not used to read the browser's or the Google account's identity. |
 | `notifications` | When the connected AI app wants to change something (add a mark, record the summary, set a mark's status, flag a mark as needing attention or clear its flag, assign a case, add, change or delete a comment, close or reopen a case, delete a case) and the side panel is not open in front, ask the user in a notification with Allow and Always allow; closing it is Don't allow. Where the call's arguments do not fit in a notification, it offers only Don't allow and says to answer in the side panel, which shows them all (its question has Don't allow, Allow and Always allow). A tool runs without a question only after the user chose Always allow for that tool, or turned on "Allow all changes", for that AI app, until the app's pairing ends (the user disconnects it, or the relay lets it expire; a tool always allowed one by one also asks again once an update changes what it says it does); otherwise nothing changes without the user's answer. |
 | `offscreen` | The sync to Downloads, which the user turns on with "Sync to Downloads": the background service worker cannot make a URL for a case's file (no `URL.createObjectURL`), so while it writes the cases it opens an offscreen document (reason `BLOBS`) that builds one case's export file and makes its blob URL, which the worker downloads; the document closes when the cases are written. |
-| `scripting` | Inject the toolbar and outlines into that tab; and, only with "Fill in the code for me" on, the script that reads the relay's pairing page and types the pairing code after the user said yes. When the user clicks a mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the tab, and the mark's address on the tab's own origin differs from the tab's only in its query or fragment, two statements run in the page's own context that change the page's address to that address and announce the change, so the page's own routing can show the mark; nothing is read from the page. If the mark is still not found three seconds later, the tab loads that address after all, as the link would have: a reload, or, where the page's own routing put another address back, one statement that loads the address in place of the current history entry. |
+| `scripting` | Inject the toolbar and outlines into that tab; and, only with "Fill in the code for me" on, the script that reads the relay's pairing page and types the pairing code after the user said yes. When the user clicks a mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the tab, and the mark's address on the tab's own origin differs from the tab's only in its query, a plain fragment (not a hash route) or a trailing slash of its path, two statements run in the page's own context that change the page's address to that address and announce the change, so the page's own routing can show the mark; nothing is read from the page. If the mark is still not found three seconds later, the tab loads that address after all, as the link would have: a reload, or, where the page's own routing put another address back, one statement that loads the address in place of the current history entry. |
 | `sidePanel` | The side panel lists cases, loads them onto the tab, and shows the AI app's connection and its questions. |
 | `storage` | Session storage, cleared when the browser closes: which marks the toolbar on which tab just added, so its Undo can take back those marks and no others; which cases each tab was given (their ids), so that a page can change only those; whether AI access is on; which mark's pictures the page's dialog asked the side panel to show; and which window shows the picture viewer. Local storage: where the user dragged the toolbar on the page (two numbers) and the height of the picture viewer's window frame. No page content in either. (The AI connection's settings and the secret by which the relay knows this installation are in the extension's own IndexedDB, used by its service worker only.) |
 | `unlimitedStorage` | Cases and their screenshots exist only in the browser's IndexedDB. This keeps the browser from evicting them when disk space runs low, and lets a user keep more than the default quota. |
@@ -399,7 +399,8 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
    - **Scripts in a page** (`scripting`): `content.js`, the toolbar and the outlines, on a
      tab Sitegloss has access to; `pairing.js` only with "Fill in the code for me" on, on
      the relay's pairing page; and, for a mark's link or Show when the mark was not found
-     and its address differs from the tab's only in the query or fragment, two statements
+     and its address differs from the tab's only in the query, a plain fragment (not a hash
+     route) or a trailing slash, two statements
      in the page's own world (`routeInPage` in `src/lib/tabs.ts`, `world: "MAIN"`:
      `history.pushState` and a `popstate` event) and, the mark still not found 3 s later,
      a reload or `location.replace` (`loadInPlace`, the same file). Nothing is read from
@@ -498,7 +499,7 @@ unchanged.
 **What's new** (the store's "what's new" field, and Edge's and AMO's release notes):
 
 > - A mark not found is looked for again when the page changes its address or its content, as single-page apps do.
-> - Show on a mark not found opens the address it was marked on and shows it there; where the page can route by itself, without a reload.
+> - A mark's link, and Show on a mark not found, open the address it was marked on and show it there; where the page can route by itself, without a reload.
 > - While the marks are looked for, a small spinner says so; the panel no longer jumps.
 
 **Permissions and manifest: unchanged.** The store builds of `v0.4.1` (a `git archive` of
@@ -548,7 +549,7 @@ submit only the package):
 
 **Before tagging `v0.4.2`:** the tag goes on the merge commit of this version's pull request
 or later, so the notes sent to Edge's certification and to AMO say what `scripting` runs now.
-Check: `git show v0.4.2:.github/workflows/release.yml | grep -c "location.replace"` answers 2.
+Check the commit to be tagged, before the tag: `git show <merge commit>:.github/workflows/release.yml | grep -c "location.replace"` answers 2.
 `bun run test:server` against a local server, as for every release (above).
 
 **Screenshots:** they still show 0.4.0's labels; not retaken for this version.
