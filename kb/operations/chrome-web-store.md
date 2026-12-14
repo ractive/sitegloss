@@ -8,7 +8,7 @@ description: >-
 tags:
   - operations
   - release
-timestamp: 2026-12-07T12:00:00+01:00
+timestamp: 2026-12-14T12:00:00+01:00
 ---
 
 # Publishing in the Chrome Web Store
@@ -182,7 +182,7 @@ the notes in the workflow. On failure the log shows Microsoft's error code and m
 - **Support URL:** `https://github.com/ractive/sitegloss/issues`.
 - **Privacy policy:** `https://ractive.ch/sitegloss/privacy/` (step 2).
 
-**Description** (as of 0.4.1; the store's field, pasted whole):
+**Description** (as of 0.4.1, unchanged for 0.4.2; the store's field, pasted whole):
 
 > Mark what is wrong on a web page, and take the marks to where it gets fixed.
 >
@@ -223,9 +223,9 @@ the notes in the workflow. On failure the log shows Microsoft's error code and m
 **Single purpose:** Marking web pages and reviewing the marks on the same pages in other
 environments, alone, with the user's team, or with an AI app the user connects.
 
-**Permission justifications** (as of 0.4.1; the rows for `identity`, `alarms`, `storage`
-and `<all_urls>` differ from what 0.2.0 was submitted with; 0.4.1 changes the wording of
-`notifications` and `storage`, not the permissions):
+**Permission justifications** (as of 0.4.2; the rows for `identity`, `alarms`, `storage`
+and `<all_urls>` differ from what 0.2.0 was submitted with; 0.4.1 changed the wording of
+`notifications` and `storage`, 0.4.2 that of `scripting`, not the permissions):
 
 | Permission | Justification |
 |---|---|
@@ -234,7 +234,7 @@ and `<all_urls>` differ from what 0.2.0 was submitted with; 0.4.1 changes the wo
 | `identity` | When the user clicks Sign in, open the browser's own sign-in window (`identity.launchWebAuthFlow`) on the user's Sitegloss account at app.sitegloss.dev (OAuth 2.1 with PKCE). It is not used to read the browser's or the Google account's identity. |
 | `notifications` | When the connected AI app wants to change something (add a mark, record the summary, set a mark's status, flag a mark as needing attention or clear its flag, assign a case, add, change or delete a comment, close or reopen a case, delete a case) and the side panel is not open in front, ask the user in a notification with Allow and Always allow; closing it is Don't allow. Where the call's arguments do not fit in a notification, it offers only Don't allow and says to answer in the side panel, which shows them all (its question has Don't allow, Allow and Always allow). A tool runs without a question only after the user chose Always allow for that tool, or turned on "Allow all changes", for that AI app, until the app's pairing ends (the user disconnects it, or the relay lets it expire; a tool always allowed one by one also asks again once an update changes what it says it does); otherwise nothing changes without the user's answer. |
 | `offscreen` | The sync to Downloads, which the user turns on with "Sync to Downloads": the background service worker cannot make a URL for a case's file (no `URL.createObjectURL`), so while it writes the cases it opens an offscreen document (reason `BLOBS`) that builds one case's export file and makes its blob URL, which the worker downloads; the document closes when the cases are written. |
-| `scripting` | Inject the toolbar and outlines into that tab; and, only with "Fill in the code for me" on, the script that reads the relay's pairing page and types the pairing code after the user said yes. From the version after 0.4.1 also: When the user clicks a mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the tab, and the mark's address on the tab's own origin differs from the tab's only in its query or fragment, two statements run in the page's own context that change the page's address to that address and announce the change, so the page's own routing can show the mark; nothing is read from the page. |
+| `scripting` | Inject the toolbar and outlines into that tab; and, only with "Fill in the code for me" on, the script that reads the relay's pairing page and types the pairing code after the user said yes. When the user clicks a mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the tab, and the mark's address on the tab's own origin differs from the tab's only in its query or fragment, two statements run in the page's own context that change the page's address to that address and announce the change, so the page's own routing can show the mark; nothing is read from the page. If the mark is still not found three seconds later, the tab loads that address after all, as the link would have: a reload, or, where the page's own routing put another address back, one statement that loads the address in place of the current history entry. |
 | `sidePanel` | The side panel lists cases, loads them onto the tab, and shows the AI app's connection and its questions. |
 | `storage` | Session storage, cleared when the browser closes: which marks the toolbar on which tab just added, so its Undo can take back those marks and no others; which cases each tab was given (their ids), so that a page can change only those; whether AI access is on; which mark's pictures the page's dialog asked the side panel to show; and which window shows the picture viewer. Local storage: where the user dragged the toolbar on the page (two numbers) and the height of the picture viewer's window frame. No page content in either. (The AI connection's settings and the secret by which the relay knows this installation are in the extension's own IndexedDB, used by its service worker only.) |
 | `unlimitedStorage` | Cases and their screenshots exist only in the browser's IndexedDB. This keeps the browser from evicting them when disk space runs low, and lets a user keep more than the default quota. |
@@ -245,7 +245,7 @@ and `<all_urls>` differ from what 0.2.0 was submitted with; 0.4.1 changes the wo
 data only, and no tool runs code an AI app sends. The same holds for sitegloss.dev: the
 extension exchanges data with its API and runs nothing it sends.
 
-**Data usage (Privacy practices tab)**, as of 0.4.1:
+**Data usage (Privacy practices tab)**, as of 0.4.1, unchanged for 0.4.2:
 
 - Collected:
   - **Personally identifiable information:** only for a user who signs in to
@@ -347,12 +347,12 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
    pictures on a mark, all-sites access offered in the panel, verify and reopen; in the
    data usage, personally identifiable and authentication information and the second
    destination, app.sitegloss.dev.
-4. **Notes for the reviewer** (this list brought up to date for 0.4.1; Chrome: the Test
+4. **Notes for the reviewer** (this list brought up to date for 0.4.2; Chrome: the Test
    instructions tab, if the dashboard offers one, otherwise only when asked; Edge: Notes for
-   certification, sent by `release.yml`'s `publish-edge` job. For 0.4.0 that job's text was
-   updated with this section; for 0.4.1 it is corrected by a separate change of the
-   workflow files, which has to be on main before the tag: see the Firefox runbook's 0.4.1
-   section, "Before tagging"):
+   certification, sent by `release.yml`'s `publish-edge` job as it is at the tagged commit.
+   For 0.4.0 that job's text was updated with this section, for 0.4.1 by a separate change
+   of the workflow files, for 0.4.2 in its release pull request; it has to be on main
+   before the tag):
    - **How to try it:** open any web page, click the Sitegloss icon (under the puzzle
      piece until pinned) or press Alt+Shift+O: the side panel opens. "New case for this
      page" shows the toolbar on the page (Element, Box, Arrow, Pen, Point, Highlight).
@@ -380,7 +380,7 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
    - **Bundled libraries:** `@ractive-ch/tab-mcp-client` 0.25.0 (MIT, the relay's client;
      data only; its WebMCP mirror is switched off with `webmcp: false`, DEC-068/074, so
      nothing is registered with the browser's WebMCP and no code is loaded with
-     `import()`); `tldts` 7.6.1 with `tldts-core` (MIT): the public suffix list as data
+     `import()`); `tldts` 7.6.6 with `tldts-core` 7.6.6 (MIT): the public suffix list as data
      inside the package, to group a case's pages by site, in the side panel and the worker
      only, never fetched or updated from the network. Every bundled package's licence is in
      `LICENSES.txt`; the build stops on one it does not know.
@@ -396,6 +396,15 @@ dashboard first: everything below is the full text to paste, not a change to 0.3
      small window of the extension's own), `field/` (the comment field in a frame on the
      marked page; see `web_accessible_resources`), `offscreen/` (the sync to Downloads).
      All load only files from the package.
+   - **Scripts in a page** (`scripting`): `content.js`, the toolbar and the outlines, on a
+     tab Sitegloss has access to; `pairing.js` only with "Fill in the code for me" on, on
+     the relay's pairing page; and, for a mark's link or Show when the mark was not found
+     and its address differs from the tab's only in the query or fragment, two statements
+     in the page's own world (`routeInPage` in `src/lib/tabs.ts`, `world: "MAIN"`:
+     `history.pushState` and a `popstate` event) and, the mark still not found 3 s later,
+     a reload or `location.replace` (`loadInPlace`, the same file). Nothing is read from
+     the page by the last two, no script element is added, and nothing that runs comes
+     from outside the package.
    - **Clipboard:** "Copy link", "Copy for your AI app", the case id's copy button and a
      folder's Copy write with `navigator.clipboard.writeText` in the click; no
      `clipboardWrite` permission. The clipboard is read only when the user pastes a
@@ -472,6 +481,77 @@ runbook's 0.4.1 section.
 **Screenshots:** the listing's screenshots show 0.4.0's labels (the toolbar's Note, the
 statuses' old names, Resolve…, My cases). They are not retaken for this version; the
 owner decides whether to retake them.
+
+## For version 0.4.2
+
+Written at `main` d25c035 (14 December 2026). It carries the pull requests merged since the
+tag `v0.4.1`: 116 (a mark not found is looked for again after the page's own navigation,
+and its link and Show let the page route first, DEC-094), 117 and 118 (the short
+`PRIVACY.md`), 119 (the workflow that sets AMO's privacy policy), 120 (`CLAUDE.md`), 114 and
+115 (the publish job's name, the README), and the dependency updates 100, 101 (the shared
+publish workflows, v0.8.2), 108 (`tldts` 7.6.1 → 7.6.6), 109, 121 and 122 (Biome,
+`@types/chrome`, the MCP client of the tests: development only). Only 116 and 108 change
+the package. The `scripting` justification and the reviewer notes in the 0.4.0 section are
+brought up to date for it; the description, the single purpose and the data usage are
+unchanged.
+
+**What's new** (the store's "what's new" field, and Edge's and AMO's release notes):
+
+> - A mark not found is looked for again when the page changes its address or its content, as single-page apps do.
+> - Show on a mark not found opens the address it was marked on and shows it there; where the page can route by itself, without a reload.
+> - While the marks are looked for, a small spinner says so; the panel no longer jumps.
+
+**Permissions and manifest: unchanged.** The store builds of `v0.4.1` (a `git archive` of
+the tag, `bun install --frozen-lockfile`) and of this commit (`bun scripts/build.ts --store`
+and `--firefox --store`), compared with `jq -S`: the manifests are identical but for
+`version` (0.4.1 → 0.4.2), in Chrome's and in Firefox's. Chrome: `activeTab`, `alarms`,
+`identity`, `notifications`, `offscreen`, `scripting`, `sidePanel`, `storage`,
+`unlimitedStorage`; optional `downloads`; optional host `<all_urls>`; no
+`host_permissions`; `web_accessible_resources` `field/*` for `<all_urls>` with
+`use_dynamic_url`; `minimum_chrome_version` 130. Firefox: the same without `offscreen` and
+`sidePanel`, and its data collection declaration unchanged (nothing required;
+`websiteContent` and `browsingActivity` optional). Nobody is asked anything at the update.
+What changes is what the granted `scripting` is used for: two statements in the page's own
+world, and a load after 3 s (the justification above).
+
+**What is new in the package:** no new file, extension page or permission. New code in
+`background.js`, `content.js` and the side panel's script and stylesheet (their chunk names
+change with their content); in a page it runs only `routeInPage` and `loadInPlace`
+(`src/lib/tabs.ts`). `LICENSES.txt` is unchanged. The store zip is 541,251 bytes (0.4.1's:
+538,846), the Firefox store zip 636,869 (633,956).
+
+**Bundled libraries:** `@ractive-ch/tab-mcp-client` 0.25.0 (unchanged); `tldts` 7.6.6 with
+`tldts-core` 7.6.6 (0.4.1: 7.6.1 with `tldts-core` 7.6.3), MIT; the two fonts
+(@fontsource-variable 5.3.0, SIL OFL 1.1) and the icon paths of heroicons 2.2.0 (MIT)
+unchanged. The notes in `release.yml` name the versions (`test/workflows.test.ts` holds them
+to `package.json`).
+
+**Privacy policy:** `PRIVACY.md` ("Last changed: 13 December 2026") equals the page at
+`https://ractive.ch/sitegloss/privacy/`: on 14 December 2026 the page's text, from its
+heading to "Last changed", was word for word `PRIVACY.md`'s, with the same links. AMO's
+stored text (set by `amo-privacy.yml`) says the same words.
+
+**In the dashboards, before the owner approves the publish jobs** (the jobs upload and
+submit only the package):
+
+1. **Chrome Web Store, Privacy practices tab:** the justification for `scripting`, pasted
+   anew from the table above (new since 0.4.1's submission: what runs when a mark's link or
+   Show lets the page route, and the load after 3 s). Save it before `publish-chrome`
+   submits, so the review has it with the package.
+2. **Chrome Web Store:** the "what's new" text above, where the dashboard has a field for it;
+   the Test instructions, if the dashboard offers them: step 4 of the 0.4.0 section (new: the
+   bullet on scripts in a page, `tldts` 7.6.6).
+3. **Edge Add-ons:** nothing to paste. Partner Center has no justification per permission,
+   and the notes for certification go with the submission from `release.yml` at the tag,
+   brought up to date by this version's pull request.
+4. Description, single purpose, data usage, screenshots: unchanged; nothing to paste.
+
+**Before tagging `v0.4.2`:** the tag goes on the merge commit of this version's pull request
+or later, so the notes sent to Edge's certification and to AMO say what `scripting` runs now.
+Check: `git show v0.4.2:.github/workflows/release.yml | grep -c "location.replace"` answers 2.
+`bun run test:server` against a local server, as for every release (above).
+
+**Screenshots:** they still show 0.4.0's labels; not retaken for this version.
 
 # Citations
 
