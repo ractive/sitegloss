@@ -219,7 +219,14 @@ jobs:
         account at app.sitegloss.dev/sign-up with a confirmed e-mail address), and
         connecting an AI app through the hosted tab-mcp relay (an address and a pairing
         code in the panel's AI app section; every change the app wants is asked first, unless
-        the user chose Always allow or Allow all changes). Bundled: tab-mcp-client 0.25.0 with
+        the user chose Always allow or Allow all changes). Scripting runs the toolbar and
+        outlines; with "Fill in the code for me" on, pairing.js on the relay's pairing page;
+        and, when the user clicks a mark's link or its Show and the mark was not found on the
+        tab, at another query, plain fragment (no hash route) or trailing slash of the same page
+        and origin, history.pushState and a
+        popstate event in the page's own world, so its routing can show the mark (nothing is
+        read; routeInPage in src/lib/tabs.ts); still not found 3 s later, the tab loads that
+        address (a reload, or location.replace). Bundled: tab-mcp-client 0.25.0 with
         its WebMCP mirror off, tldts 7.6.6 with the public suffix list as data, two font
         files (SIL OFL) and icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no analytics.
         Source: https://github.com/ractive/sitegloss; the package is the release zip of
@@ -261,14 +268,17 @@ jobs:
         tab-mcp-client 0.25.0 with its WebMCP mirror off (webmcp: false), tldts 7.6.6 with
         the public suffix list as data (no network), two font files in fonts/ (SIL OFL
         1.1), icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no
-        analytics. Besides the toolbar and outlines, scripting does one more thing. When the
-        user clicks a mark's link ("Marked on …" or "Open on …") or its Show, the mark was not
-        found on the tab, and the mark's address on the tab's own origin differs from the tab's
-        only in its query or fragment, two statements run in the page's own context that change
-        the page's address to that address and announce the change, so the page's own routing
-        can show the mark; nothing is read from the page. (The function is routeInPage in
-        src/lib/tabs.ts, run with world MAIN: history.pushState and a popstate event.) On the
-        validator's warnings: the package shares its code with the Chrome
+        analytics. What scripting runs: the toolbar and outlines (content.js); only with "Fill in
+        the code for me" on, pairing.js on the relay's pairing page; and, when the user clicks a
+        mark's link ("Marked on …" or "Open on …") or its Show, the mark was not found on the
+        tab, and the mark's address on the tab's own origin differs from the tab's only in its
+        query, a plain fragment (no hash route) or a trailing slash, two statements in the page's own context that change the page's
+        address to that address and announce the change, so the page's own routing can show
+        the mark; nothing is read from the page (routeInPage in src/lib/tabs.ts, world MAIN:
+        history.pushState and a popstate event). If the mark is still not found 3 s later, the
+        tab loads that address after all: a reload, or, where the page's router put another
+        address back, location.replace in the extension's isolated world (loadInPlace, same
+        file). On the validator's warnings: the package shares its code with the Chrome
         and Edge build, so it contains calls to chrome.sidePanel, chrome.offscreen,
         chrome.windows.onBoundsChanged and chrome.dom.openOrClosedShadowRoot; none of them
         runs in Firefox, each sits behind the build constant SITEGLOSS_FIREFOX

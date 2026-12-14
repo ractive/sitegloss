@@ -10,7 +10,7 @@ tags:
   - operations
   - release
   - firefox
-timestamp: 2026-12-13T12:00:00+01:00
+timestamp: 2026-12-14T12:00:00+01:00
 ---
 
 # Publishing on addons.mozilla.org
@@ -227,7 +227,7 @@ file's history.
   (at most 3000 characters); for a version submitted by hand, paste that text. It says how
   to try it and how to build the zip from the source archive, and now also: the Highlight
   tool; all sites offered in the sidebar and asked in the click; the bundled `tldts` (MIT;
-  7.5.5 in 0.4.0, 7.6.1 in 0.4.1) with the public suffix list as data, no network; the
+  7.5.5 in 0.4.0, 7.6.1 in 0.4.1, 7.6.6 in 0.4.2) with the public suffix list as data, no network; the
   client library (0.24.0 in 0.4.0, 0.25.0 in 0.4.1) with
   its WebMCP mirror off (`webmcp: false`); the extension pages `viewer/` and `field/`; the
   two font files in `fonts/` (SIL OFL 1.1, loaded only by the sidebar and the viewer);
@@ -277,6 +277,36 @@ manifests.
 - **Screenshots:** they show 0.4.0's labels (the toolbar's Note, the statuses' old names,
   Resolve…, My cases); not retaken for this version.
 - **Privacy policy:** `PRIVACY.md` of the tagged commit ("Last changed: 13 December 2026"); pasted whole into the listing field.
+
+## For version 0.4.2
+
+Written at `main` d25c035 (14 December 2026), with the Chrome Web Store runbook's 0.4.2
+section, which has what the version carries, the "what's new" text, the comparison of the
+two versions' built manifests and the privacy page's check.
+
+- **Permissions and manifest: unchanged.** The Firefox store build of `v0.4.1` and of this
+  commit have the same manifest but for `version` (`jq -S`): `activeTab`, `alarms`,
+  `identity`, `notifications`, `scripting`, `storage`, `unlimitedStorage`; optional
+  `downloads` and `<all_urls>`; `web_accessible_resources` `field/*`; `strict_min_version`
+  153.0; the data collection declaration (nothing required; `websiteContent` and
+  `browsingActivity` optional). The new use of `scripting` reads nothing from the page, so
+  the declaration stays as it is.
+- **Notes to the reviewers:** `publish-firefox`'s `notes` in `.github/workflows/release.yml`
+  (and the same in `publish.yml`), corrected in this version's pull request: what
+  `scripting` runs (`content.js`; `pairing.js` only with "Fill in the code for me" on;
+  `routeInPage`'s two statements in the page's own world; and, the mark still not found 3 s
+  later, a reload or `location.replace` in the extension's isolated world, `loadInPlace`),
+  and `tldts` 7.6.6. A version uploaded by hand gets that text pasted.
+- **Release notes:** the workflow sends only the notes to the reviewers. The "what's new"
+  text goes into the new version's release notes in the Developer Hub by hand, if wanted.
+- **Privacy policy:** `PRIVACY.md` unchanged since 13 December; the listing's text, set by
+  `amo-privacy.yml` from it, says the same words (checked 14 December). No run needed.
+- **The environment `firefox-add-ons`** still has no required reviewer and no branch or tag
+  rule (GitHub's API, 14 December 2026; step 5): `publish-firefox` uploads 0.4.2 to AMO
+  without an approval as soon as the release exists. In 0.4.1's release run the job failed
+  ("AMO_JWT_ISSUER is not set"); 0.4.1 reached AMO afterwards (its API shows 0.4.1, public),
+  and the secrets are used by `amo-privacy.yml` since.
+- **Listing and screenshots:** unchanged.
 
 # Citations
 
