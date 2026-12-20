@@ -59,7 +59,7 @@
 
     "@ractive-ch/tab-mcp": ["@ractive-ch/tab-mcp@0.13.3", "", { "bin": { "tab-mcp": "main.js" } }, "sha512-u2I3/0boV5Jks+k5YX8DqOapUgXK09ZHU9SrNMzQrv5ci+6PesKs2ErBQFh6/jPpycLbPsbLIquZqNYOLU7wgA=="],
 
-    "@ractive-ch/tab-mcp-client": ["@ractive-ch/tab-mcp-client@0.26.0", "", { "dependencies": { "@cfworker/json-schema": "4.1.8" }, "peerDependencies": { "react": ">=18.3.0 <20" }, "optionalPeers": ["react"] }, "sha512-8AsYh48wZMh3Fj9DHcnzqbXgoNIG6JbgdRa2ZizkZICUWH1B6ILnQMM8W5fsr16mhbXxRWLY92efX8RhoW1eHw=="],
+    "@ractive-ch/tab-mcp-client": ["@ractive-ch/tab-mcp-client@0.26.0", "", { "dependencies": { "@cfworker/json-schema": "4.1.8" }, "peerDependencies": { "react": ">=18.3.0 <20" }, "optionalPeers": ["react"] }, "sha512-UWLeCx+cSTneB+nvo/uLrZ3vJR4CnO60H5/DHU4bJyRmaui3bXgJx2hIO/lsYt8Zijfb52tN0A5VgpI5hukpkg=="],
 
     "@redocly/ajv": ["@redocly/ajv@8.11.2", "", { "dependencies": { "fast-deep-equal": "^3.1.1", "json-schema-traverse": "^1.0.0", "require-from-string": "^2.0.2", "uri-js-replace": "^1.0.1" } }, "sha512-io1JpnwtIcvojV7QKDUSIuMN/ikdOUd1ReEnUnMKGfDVridQZ31J0MmIuqwuRjWDZfmvr+Q0MqCcfHM2gTivOg=="],
 
