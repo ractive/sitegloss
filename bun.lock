@@ -11,7 +11,7 @@
       "devDependencies": {
         "@biomejs/biome": "2.6.10",
         "@modelcontextprotocol/client": "2.5.0",
-        "@ractive-ch/tab-mcp": "0.13.3",
+        "@ractive-ch/tab-mcp": "0.14.0",
         "@types/bun": "1.4.5",
         "@types/chrome": "0.3.10",
         "ajv": "8.20.0",
@@ -57,7 +57,7 @@
 
     "@opentelemetry/api": ["@opentelemetry/api@1.9.1", "", {}, "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="],
 
-    "@ractive-ch/tab-mcp": ["@ractive-ch/tab-mcp@0.13.3", "", { "bin": { "tab-mcp": "main.js" } }, "sha512-u2I3/0boV5Jks+k5YX8DqOapUgXK09ZHU9SrNMzQrv5ci+6PesKs2ErBQFh6/jPpycLbPsbLIquZqNYOLU7wgA=="],
+    "@ractive-ch/tab-mcp": ["@ractive-ch/tab-mcp@0.14.0", "", { "bin": { "tab-mcp": "main.js" } }, "sha512-X3nq95EjthZS8ixFKz6Z0235NW6A58/1mdQA1TLaADd53m/V3Viw62xpR6L4rAg+A/dTe7sJFv9j4DMXKPXiwA=="],
 
     "@ractive-ch/tab-mcp-client": ["@ractive-ch/tab-mcp-client@0.26.0", "", { "dependencies": { "@cfworker/json-schema": "4.1.8" }, "peerDependencies": { "react": ">=18.3.0 <20" }, "optionalPeers": ["react"] }, "sha512-UWLeCx+cSTneB+nvo/uLrZ3vJR4CnO60H5/DHU4bJyRmaui3bXgJx2hIO/lsYt8Zijfb52tN0A5VgpI5hukpkg=="],
 

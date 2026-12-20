@@ -30,7 +30,7 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10",
 		"@modelcontextprotocol/client": "2.5.0",
-		"@ractive-ch/tab-mcp": "0.13.3",
+		"@ractive-ch/tab-mcp": "0.14.0",
 		"@types/bun": "1.4.5",
 		"@types/chrome": "0.3.10",
 		"ajv": "8.20.0",
