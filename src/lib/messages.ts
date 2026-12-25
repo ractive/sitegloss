@@ -400,11 +400,7 @@ export const IMAGES_FOR_KEY = "sitegloss.imagesFor";
 
 /** What the side panel is asked to open for a mark of the page. */
 export type PanelMarkWhat =
-	| "images"
-	| "comment"
-	| "status"
-	| "reopen"
-	| "attention";
+	"images" | "comment" | "status" | "reopen" | "attention";
 export const PANEL_MARK_WHAT: readonly PanelMarkWhat[] = [
 	"images",
 	"comment",
@@ -455,8 +451,7 @@ export function isWorkerRequest(message: unknown): message is WorkerRequest {
 }
 
 export type WorkerResponse<T = object> =
-	| ({ ok: true } & T)
-	| { ok: false; error: string };
+	({ ok: true } & T) | { ok: false; error: string };
 
 /**
  * A map from each request's `type` to its answer: every type of `R` must
@@ -659,8 +654,7 @@ export type CloudRequest =
 	| { type: "cloud:server"; server: string };
 
 export type CloudAnswer =
-	| { ok: true; url?: string; token?: string }
-	| { ok: false; error: string };
+	{ ok: true; url?: string; token?: string } | { ok: false; error: string };
 
 const CLOUD_REQUESTS: ReadonlySet<string> = new Set<CloudRequest["type"]>([
 	"cloud:begin",

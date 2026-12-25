@@ -15,8 +15,7 @@ export type OffscreenRequest =
 
 /** Its answer: the URL, or why the case could not be exported. */
 export type OffscreenResponse =
-	| { ok: true; url?: string }
-	| { ok: false; error: string };
+	{ ok: true; url?: string } | { ok: false; error: string };
 
 export function isOffscreenRequest(m: unknown): m is OffscreenRequest {
 	const r = m as { type?: unknown; caseId?: unknown; url?: unknown } | null;

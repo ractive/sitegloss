@@ -127,8 +127,7 @@ export class TargetFailed extends Error {
 
 /** What the user chose, as stored: Downloads, or a folder. */
 export type SyncChoice =
-	| { target: "downloads" }
-	| { target: "folder"; folder: ChosenFolder };
+	{ target: "downloads" } | { target: "folder"; folder: ChosenFolder };
 
 /** What was written for a case: its version then, and the file's name. */
 export interface SyncedFile {

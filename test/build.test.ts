@@ -215,11 +215,12 @@ describe("build", () => {
 		// lazy one (the client's WebMCP mirror since 0.16.1, say, for
 		// `webmcp: true`, which Sitegloss leaves off) would be one more script.
 		// Each page's files, exactly: the html, one chunk with its map, and
-		// the side panel's stylesheet and the logo of its bar (the lockup and
+		// the side panel's stylesheet with its map (since Bun 1.5) and the logo of its bar (the lockup and
 		// the tile, each for a light and a dark ground; DEC-084).
 		const pages = {
 			sidepanel: [
 				"chunk-#.css",
+				"chunk-#.css.map",
 				"chunk-#.js",
 				"chunk-#.js.map",
 				"icon-#.svg",

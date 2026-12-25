@@ -95,7 +95,7 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - name: The tag matches package.json
         env:
           TAG: ${{ github.ref_name }}
@@ -170,7 +170,7 @@ jobs:
 
   publish-chrome:
     needs: release
-    uses: ractive/release-workflows/.github/workflows/chrome-extension-publish.yml@e481d39debc964c304c97327982d28431bc9604a # v0.8.2
+    uses: ractive/release-workflows/.github/workflows/chrome-extension-publish.yml@403da0c15ed9afe7b49e33093e772ced534b3e2b # v0.8.3
     # The job runs in the environment chrome-web-store, whose secrets a
     # reusable workflow sees only when the caller passes them on: inherit
     # (the repository has no secrets of its own, so only the environment's).
@@ -193,7 +193,7 @@ jobs:
     # not hold back the other. Each waits for the owner's approval in its own
     # environment.
     needs: release
-    uses: ractive/release-workflows/.github/workflows/edge-extension-publish.yml@e481d39debc964c304c97327982d28431bc9604a # v0.8.2
+    uses: ractive/release-workflows/.github/workflows/edge-extension-publish.yml@403da0c15ed9afe7b49e33093e772ced534b3e2b # v0.8.3
     # The environment edge-add-ons (required reviewer, tags v* only) holds
     # EDGE_CLIENT_ID and EDGE_API_KEY; inherit passes them on, as above.
     secrets: inherit
@@ -227,7 +227,7 @@ jobs:
         popstate event in the page's own world, so its routing can show the mark (nothing is
         read; routeInPage in src/lib/tabs.ts); still not found 3 s later, the tab loads that
         address (a reload, or location.replace). Bundled: tab-mcp-client 0.26.0 with
-        its WebMCP mirror off, tldts 7.6.6 with the public suffix list as data, two font
+        its WebMCP mirror off, tldts 7.6.10 with the public suffix list as data, two font
         files (SIL OFL) and icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no analytics.
         Source: https://github.com/ractive/sitegloss; the package is the release zip of
         tag ${{ github.ref_name }}, with GitHub build provenance
@@ -238,7 +238,7 @@ jobs:
     # back the others. Runs in its own environment, which has no required
     # reviewer today, so it does not wait for an approval.
     needs: release
-    uses: ractive/release-workflows/.github/workflows/firefox-extension-publish.yml@e481d39debc964c304c97327982d28431bc9604a # v0.8.2
+    uses: ractive/release-workflows/.github/workflows/firefox-extension-publish.yml@403da0c15ed9afe7b49e33093e772ced534b3e2b # v0.8.3
     # The environment firefox-add-ons holds AMO_JWT_ISSUER and AMO_JWT_SECRET;
     # inherit passes them on, as above. It has no required reviewer and no
     # branch or tag rule (13 December 2026); adding them is the owner's step
@@ -257,7 +257,7 @@ jobs:
         No account is needed to test: signing in to a team (app.sitegloss.dev) and
         connecting an AI app are optional and off until the user turns them on. The code is
         bundled with Bun and not minified. To build the uploaded zip from the attached
-        source: Bun 1.4.4 (https://bun.sh), then in the unpacked archive
+        source: Bun 1.5.0 (https://bun.sh), then in the unpacked archive
         `bun install --frozen-lockfile` and `bun scripts/build.ts --firefox --store --zip`,
         which makes sitegloss-firefox-<version>-store.zip (the version is package.json's; the
         build is reproducible, the zip has the same SHA-256). Generated, and committed:
@@ -265,7 +265,7 @@ jobs:
         src/lib/cloud/openapi-v1.json; the icons in assets/icons/, the store's icon in
         assets/store/ and the logo's SVGs in assets/brand/, by bun scripts/icons.ts from
         src/lib/logo.ts. Bundled:
-        tab-mcp-client 0.26.0 with its WebMCP mirror off (webmcp: false), tldts 7.6.6 with
+        tab-mcp-client 0.26.0 with its WebMCP mirror off (webmcp: false), tldts 7.6.10 with
         the public suffix list as data (no network), two font files in fonts/ (SIL OFL
         1.1), icon paths of heroicons 2.2.0 (MIT); licences in LICENSES.txt. No remote code, no
         analytics. What scripting runs: the toolbar and outlines (content.js); only with "Fill in
