@@ -98,15 +98,7 @@ export function clippingAncestors(
  * cuts there already.
  */
 export type Probe =
-	| "tl"
-	| "tr"
-	| "bl"
-	| "br"
-	| "mid"
-	| "aboveL"
-	| "aboveR"
-	| "belowL"
-	| "belowR";
+	"tl" | "tr" | "bl" | "br" | "mid" | "aboveL" | "aboveR" | "belowL" | "belowR";
 
 export function probePoints(
 	element: Rect,

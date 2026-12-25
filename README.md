@@ -560,7 +560,7 @@ tag) builds the package that was uploaded, `sitegloss-firefox-<version>-store.zi
 code is bundled with Bun and not minified in this package, and has no source maps.
 
 - Operating system: macOS or Linux (the release is built on Ubuntu).
-- Tool: [Bun](https://bun.sh) 1.4.4, the version `.github/workflows/release.yml` pins.
+- Tool: [Bun](https://bun.sh) 1.5.0, the version `.github/workflows/release.yml` pins.
   Nothing else: no Node.js, no global packages.
 - Version: the `version` in `package.json`; the build does not need git.
 

@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - name: Show the text that would be sent
         run: bun scripts/amo-privacy.ts
 
@@ -71,7 +71,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - name: Set the listing's privacy policy and check it
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}

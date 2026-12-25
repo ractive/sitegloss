@@ -68,7 +68,7 @@ an upload that went through). A version number must be higher than the last one 
 
 The source archive builds the zip again, byte for byte (the zip's entries have a fixed time):
 the README's "Building the Firefox package from source" is what the reviewers follow, with
-Bun 1.4.4, the version `release.yml` pins.
+Bun 1.5.0, the version `release.yml` pins.
 
 ## By hand
 
