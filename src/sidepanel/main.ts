@@ -70,7 +70,7 @@ import {
 	type OpenCaseRequest,
 	type OverlayState,
 } from "../lib/messages.ts";
-import { IdbStore, type StoredImage } from "../lib/store.ts";
+import { IdbStore, RETRY_AFTER_MS, type StoredImage } from "../lib/store.ts";
 import {
 	askTab,
 	inject,
@@ -100,6 +100,7 @@ import { aiOpenRefusal, keepsLoaded } from "./ai-open.ts";
 import { flagOffer } from "./attention.ts";
 import { droppedUrls, reuseImages } from "./case-images.ts";
 import { linkFromField } from "./case-link.ts";
+import { CaseList } from "./case-list.ts";
 import { closedSaid } from "./closed";
 import { cloudActions, startCloud } from "./cloud.ts";
 import { caseSync } from "./cloud-view.ts";
@@ -297,7 +298,6 @@ const state = panel.state;
 
 /** One `Latest` per thing that is read asynchronously. */
 const tabWork = new Latest();
-const casesWork = new Latest();
 const caseWork = new Latest();
 const imagesWork = new Latest();
 /** Who may write under the open case's buttons (hints.ts). */
@@ -923,13 +923,26 @@ async function handCase(
 	if (!answer.ok) throw new Error(answer.error);
 }
 
-/** The overlay's state on the tab, or `undefined` where it is not injected. */
-async function overlayState(tabId: number): Promise<OverlayState | undefined> {
+/** The overlay's state on the tab, however long it takes; `undefined` where it is not injected. */
+async function askOverlay(tabId: number): Promise<OverlayState | undefined> {
 	try {
 		return await askTab(tabId, { type: "overlay:state" });
 	} catch {
 		return undefined;
 	}
+}
+
+/** A page that has not answered (yet): in an `alert()`, paused in DevTools, frozen. */
+const SILENT = "silent";
+
+/** What the page answered, or `SILENT` after `ASK_TAB_MS`. */
+const inTime = <T>(answer: Promise<T>): Promise<T | typeof SILENT> =>
+	Promise.race([answer, sleep(ASK_TAB_MS).then((): typeof SILENT => SILENT)]);
+
+/** `askOverlay`, with a page that does not answer in time taken for one without it. */
+async function overlayState(tabId: number): Promise<OverlayState | undefined> {
+	const answer = await inTime(askOverlay(tabId));
+	return answer === SILENT ? undefined : answer;
 }
 
 /** Firefox's "Access local files on your computer" for Sitegloss. */
@@ -941,8 +954,8 @@ async function refreshTab(): Promise<void> {
 	refreshing++;
 	try {
 		const tab = await activeTab();
-		const overlay =
-			tab?.id === undefined ? undefined : await overlayState(tab.id);
+		const asked = tab?.id === undefined ? undefined : askOverlay(tab.id);
+		const overlay = asked === undefined ? undefined : await inTime(asked);
 		const size = tab === undefined ? undefined : await tabSize(tab);
 		const files = FIREFOX ? await firefoxFileAccess() : undefined;
 		// Firefox tells a file's address, which Chrome hides, also where
@@ -980,28 +993,52 @@ async function refreshTab(): Promise<void> {
 				(next?.id !== s.tab.id || next?.url !== s.tab.url)
 			)
 				s.hint = undefined;
+			const sameTab = next?.id === s.tab?.id;
 			s.tab = next;
 			// Under "This page", the tab's move can leave a status filter empty.
 			endEmptyStatus(s);
-			s.overlay = overlay;
-			unblock(s);
-			// Results describe the tab they came from, with that case loaded.
-			if (
-				s.loaded !== undefined &&
-				(tab?.id !== s.loaded.tabId || overlay?.loadedCase !== s.loaded.caseId)
-			)
-				s.loaded = undefined;
+			// Not known yet: what the page last said stays, of the same tab.
+			if (overlay !== SILENT) setOverlay(s, tab?.id, overlay);
+			else if (!sameTab) setOverlay(s, tab?.id, undefined);
 		});
-		// The panel takes over what the page shows (DEC-023).
-		if (firstRead && tab?.id !== undefined) {
-			firstRead = false;
-			void adoptLoaded(tab.id, overlay);
-		}
-		void adopt();
+		if (overlay !== SILENT) takeOver(tab?.id, overlay);
+		else
+			void asked?.then((late) => {
+				if (!work.current()) return;
+				update((s) => setOverlay(s, tab?.id, late));
+				takeOver(tab?.id, late);
+			});
 	} finally {
 		refreshing--;
 	}
-	await refreshCases();
+}
+
+/** What the page in front says of its overlay. */
+function setOverlay(
+	s: PanelState,
+	tabId: number | undefined,
+	overlay: OverlayState | undefined,
+): void {
+	s.overlay = overlay;
+	unblock(s);
+	// Results describe the tab they came from, with that case loaded.
+	if (
+		s.loaded !== undefined &&
+		(tabId !== s.loaded.tabId || overlay?.loadedCase !== s.loaded.caseId)
+	)
+		s.loaded = undefined;
+}
+
+/** The panel takes over what the page shows (DEC-023). */
+function takeOver(
+	tabId: number | undefined,
+	overlay: OverlayState | undefined,
+): void {
+	if (firstRead && tabId !== undefined) {
+		firstRead = false;
+		void adoptLoaded(tabId, overlay);
+	}
+	void adopt();
 }
 
 /** The panel has not read the tab in front yet. */
@@ -1112,10 +1149,29 @@ async function refreshSize(onlyChanged = false): Promise<void> {
 	});
 }
 
-async function refreshCases(): Promise<void> {
-	const work = casesWork.start();
-	const cases = await store.listCases();
-	if (work.current()) update((s) => (s.cases = cases));
+/** The list of cases (case-list.ts): read once, then what changed of it. */
+const caseList = new CaseList({
+	store,
+	get: () => state.cases,
+	set: (cases) =>
+		update((s) => {
+			s.cases = cases;
+			s.casesProblem = undefined;
+		}),
+	onHeard: (read) => {
+		for (const [id, c] of read) onPageNow(id, c);
+		void refreshTab();
+	},
+});
+
+/** The first reading of the list; one that fails is said, and tried again. */
+async function readCases(): Promise<void> {
+	try {
+		await caseList.readAll();
+	} catch (error) {
+		update((s) => (s.casesProblem = message(error)));
+		setTimeout(() => void readCases(), RETRY_AFTER_MS);
+	}
 }
 
 /**
@@ -1180,10 +1236,13 @@ async function refreshCase(): Promise<void> {
 	// held back here too (DEC-058): only the new or changed ones are read.
 	const { keys, kept, read } = reuseImages(state.images, c);
 	const made = new Map<string, string>();
-	for (const path of read) {
-		const image = await store.getImage(c.id, path);
+	const stored = await Promise.all(
+		[...read].map(
+			async (path) => [path, await store.getImage(c.id, path)] as const,
+		),
+	);
+	for (const [path, image] of stored)
 		if (image !== undefined) made.set(path, URL.createObjectURL(image.blob));
-	}
 	if (!images.current()) {
 		for (const url of made.values()) URL.revokeObjectURL(url);
 		return;
@@ -1434,7 +1493,7 @@ async function closeFromPanel(caseId: string): Promise<void> {
 		.catch((error: unknown) => debugLog("read case", error));
 	if (saved?.closed === undefined || state.view.kind !== "home") return;
 	update((s) => {
-		s.cases = s.cases.map((c) => (c.id === caseId ? saved : c));
+		s.cases = s.cases?.map((c) => (c.id === caseId ? saved : c));
 		s.hint = closedSaid(saved);
 		s.homeFocus = { seq: s.homeFocus.seq + 1, caseId };
 	});
@@ -1678,10 +1737,9 @@ async function forgetUntouched(caseId: string): Promise<boolean> {
 	if (!gone) return false;
 	update((s) => {
 		s.verdictDrafts.delete(caseId);
-		s.cases = s.cases.filter((c) => c.id !== caseId);
+		s.cases = s.cases?.filter((c) => c.id !== caseId);
 	});
 	announce(caseId);
-	void refreshCases();
 	return true;
 }
 
@@ -1713,8 +1771,13 @@ async function leaveIfUntouched(caseId: string): Promise<void> {
 	if (showing(caseId) && toolbarOn.size === 0) await leaveCase();
 }
 
-/** Tell a panel in another window; a page does not hear its own message. */
+/**
+ * The panel stored or deleted a case: its own list follows, and a panel in
+ * another window and the worker are told (a page does not hear its own
+ * message).
+ */
 function announce(caseId: string): void {
+	caseList.changed(caseId);
 	const news: Broadcast = { type: "cases:changed", caseId };
 	chrome.runtime.sendMessage(news).catch(() => undefined);
 }
@@ -1792,7 +1855,6 @@ async function renameCase(caseId: string, text: string): Promise<void> {
 			if (s.current?.id === caseId) s.current = saved;
 		});
 		announce(caseId);
-		void refreshCases();
 		void retitleToolbars(saved);
 	} catch (error) {
 		update((s) => {
@@ -1831,7 +1893,6 @@ async function changeThread(
 			if (s.current?.id === caseId) s.current = saved;
 		});
 		announce(caseId);
-		void refreshCases();
 		return true;
 	} catch (error) {
 		hint(`Not saved: ${message(error)}`);
@@ -1867,7 +1928,6 @@ async function linkCase(caseId: string, text: string): Promise<void> {
 			if (s.current?.id === caseId) s.current = saved;
 		});
 		announce(caseId);
-		void refreshCases();
 	} catch (error) {
 		update((s) => {
 			if (s.linking?.caseId === caseId)
@@ -2035,10 +2095,7 @@ async function finishImport(
 		// but not over a case opened meanwhile, whose toolbar may be up
 		// (DEC-023): the list shows it.
 		if (state.view.kind === "home") openCase(c.id);
-		else {
-			update((s) => (s.importDone = `Imported “${c.title}”.`));
-			void refreshCases();
-		}
+		else update((s) => (s.importDone = `Imported “${c.title}”.`));
 	} catch (error) {
 		update(
 			(s) =>
@@ -2047,7 +2104,6 @@ async function finishImport(
 						? `Could not import: ${message(error)}`
 						: `Could not import every case of ${batch.name}: ${message(error)} ${batchText(batch)}`),
 		);
-		if (batch !== undefined) void refreshCases();
 	}
 }
 
@@ -2081,8 +2137,6 @@ async function importRest(batch: ImportBatch): Promise<void> {
 			(s) =>
 				(s.importError = `Could not import every case of ${batch.name}: ${message(error)} ${batchText(batch)}`),
 		);
-	} finally {
-		void refreshCases();
 	}
 }
 
@@ -2591,6 +2645,7 @@ const actions: Actions = {
 			// for the team only by that record, never because the case is
 			// not there, and nothing here waits for the sync.
 			await store.deleteCase(c.id);
+			update((s) => (s.cases = s.cases?.filter((x) => x.id !== c.id)));
 			closeCase();
 			void clearDeleted(c.id);
 			announce(c.id);
@@ -3106,26 +3161,42 @@ byId<HTMLButtonElement>("import-dismiss").addEventListener("click", () =>
 /** A tool, or another panel, changed or deleted a case: show it. */
 function caseChanged(caseId: string): void {
 	// Its title, as the panel knew it, in case it is gone. Kept: the panel is
-	// on Home before the read below is back, and a toolbar adding to the case
+	// on Home before the list's reading is over, and a toolbar adding to the case
 	// is then ended by `adopt`, which has no case to read a title from.
 	const title =
 		(state.current?.id === caseId
 			? state.current.title
-			: state.cases.find((c) => c.id === caseId)?.title) ??
+			: state.cases?.find((c) => c.id === caseId)?.title) ??
 		lastTitles.get(caseId);
 	if (title !== undefined) lastTitles.set(caseId, title);
 	if (state.view.kind === "case" && state.view.id === caseId)
 		void refreshCase();
-	void refreshCases();
-	void store
-		.getCase(caseId)
-		.then((c) =>
-			c === undefined
-				? clearDeleted(caseId, title)
-				: // A mark whose status was set, or deleted, elsewhere (an AI app, another window).
-					redrawLoaded(c),
+	const { loaded, overlay } = state;
+	if (
+		![loaded?.caseId, overlay?.loadedCase, overlay?.target?.caseId].includes(
+			caseId,
 		)
-		.finally(() => lastTitles.delete(caseId));
+	) {
+		caseList.heard(caseId);
+		return;
+	}
+	// On the page in front: it does not wait for the list's reading.
+	caseList.changed(caseId);
+	void store.getCase(caseId).then(
+		(c) => onPageNow(caseId, c),
+		(error: unknown) => debugLog("read case", error),
+	);
+	void refreshTab();
+}
+
+/** The case as it is now, after a change elsewhere: the pages that show it follow. */
+function onPageNow(caseId: string, c: Case | undefined): void {
+	void (
+		c === undefined
+			? clearDeleted(caseId, lastTitles.get(caseId))
+			: // A mark whose status was set, or deleted, elsewhere (an AI app, another window).
+				redrawLoaded(c)
+	).finally(() => lastTitles.delete(caseId));
 }
 
 /**
@@ -3775,10 +3846,8 @@ function hear(news: Broadcast, sender: chrome.runtime.MessageSender): false {
 				(state.loaded.tabId === from && state.loaded.caseId === c.id))
 		)
 			void readMatches(c, from, followHint(), false, drawing?.tabId === from);
-	} else if (news?.type === "cases:changed") {
-		caseChanged(news.caseId);
-		void refreshTab();
-	} else if (news?.type === "sync:changed") void panelSync.refresh();
+	} else if (news?.type === "cases:changed") caseChanged(news.caseId);
+	else if (news?.type === "sync:changed") void panelSync.refresh();
 	else if (news?.type === "cloud:changed") void panelCloud.refresh();
 	return false;
 }
@@ -3835,6 +3904,7 @@ chrome.tabs.onRemoved.addListener((id) => {
 		void leaveIfUntouched(state.view.id);
 });
 
+void readCases();
 void refreshTab();
 void refreshAllSites();
 void refreshDownloads();

@@ -127,7 +127,10 @@ export interface PanelState {
 	 * heading.
 	 */
 	homeFocus: { seq: number; caseId: string | undefined };
-	cases: Case[];
+	/** Every case here, newest change first; `undefined`: not read yet. */
+	cases: Case[] | undefined;
+	/** Why they could not be read, until they are. */
+	casesProblem: string | undefined;
 	view: { kind: "home" } | { kind: "case"; id: string };
 	/**
 	 * The Settings view (the AI app card) is drawn instead of
@@ -304,6 +307,10 @@ export interface PanelState {
 	};
 	/** The account at sitegloss.dev and the sync with a team (DEC-039). */
 	cloud: {
+		/** The account was looked up (or could not be): what is below is known. */
+		read: boolean;
+		/** The team just chosen, until the worker has written the choice down. */
+		choosing: string | undefined;
 		/** The server chosen: the service's address, unless another was chosen (DEC-041). */
 		server: string;
 		/** Who is signed in; `undefined`: nobody. */
@@ -407,7 +414,8 @@ export const initialState = (): PanelState => ({
 	overlay: undefined,
 	hint: undefined,
 	homeFocus: { seq: 0, caseId: undefined },
-	cases: [],
+	cases: undefined,
+	casesProblem: undefined,
 	view: { kind: "home" },
 	settings: false,
 	leaving: undefined,
@@ -458,6 +466,8 @@ export const initialState = (): PanelState => ({
 		refused: false,
 	},
 	cloud: {
+		read: false,
+		choosing: undefined,
 		server: "https://app.sitegloss.dev",
 		account: undefined,
 		status: undefined,

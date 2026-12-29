@@ -335,6 +335,8 @@ describe("the status line, from the engine's real states (DEC-045)", () => {
 	): Promise<Cloud> => {
 		const account = (await d.engine.account()) as Account;
 		return {
+			read: true,
+			choosing: undefined,
 			server: account.server,
 			account: {
 				name: account.user.name,
@@ -2078,13 +2080,13 @@ describe("a delete for the team is the user's delete", () => {
 			"signed in again with no network, so the case waits to be read again",
 			async () => {
 				await tess.engine.signOut();
-				const getCase = tess.api.getCase.bind(tess.api);
-				tess.api.getCase = async () => {
+				const changes = tess.api.changes.bind(tess.api);
+				tess.api.changes = async () => {
 					throw new ApiFailure("offline", "gone");
 				};
 				await signIn(tess);
 				return () => {
-					tess.api.getCase = getCase;
+					tess.api.changes = changes;
 				};
 			},
 		],

@@ -306,10 +306,18 @@ export class Cloud {
 	/** A case changed, or it is time to look: one run, after a quiet moment. */
 	request(): void {
 		clearTimeout(this.#timer);
-		this.#timer = setTimeout(
-			() => void this.#run(),
-			this.#deps.quietMs ?? QUIET_MS,
-		);
+		this.#timer = setTimeout(() => {
+			this.#timer = undefined;
+			void this.#run();
+		}, this.#deps.quietMs ?? QUIET_MS);
+	}
+
+	/** A run that waits for its quiet moment starts now, ahead of what `engine` is asked next. */
+	#runWaiting(engine: CloudSync): void {
+		if (this.#timer === undefined) return;
+		clearTimeout(this.#timer);
+		this.#timer = undefined;
+		void this.#run(() => engine.request());
 	}
 
 	async #run(
@@ -535,6 +543,9 @@ export class Cloud {
 				this.#deps.news();
 				return { ok: true };
 			case "cloud:check":
+				// The team's changes come before the look at the account, which
+				// waits for the run.
+				this.#runWaiting(engine);
 				if (await engine.checkAccount()) this.#deps.news();
 				return { ok: true };
 			case "cloud:run": {

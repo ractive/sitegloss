@@ -134,6 +134,17 @@ async function signIn(code = "code-tess"): Promise<void> {
 const here = (): Device =>
 	({ ...device("here", server.api(TESS)), store }) as Device;
 
+test("the panel in view with a run about to start: the team's changes before the look at the account (DEC-096)", async () => {
+	await signIn();
+	now += 11 * 60_000;
+	http.state.requests.length = 0;
+	cloud.request();
+	await cloud.handle({ type: "cloud:check" });
+	await settled();
+	expect(http.state.requests[0]).toEndWith("/changes");
+	expect(http.state.requests.filter((r) => r.endsWith("/me"))).toHaveLength(1);
+});
+
 describe("signing in", () => {
 	test("begin makes the window's address and keeps the sign-in's secrets until it is back", async () => {
 		const begun = await cloud.handle({ type: "cloud:begin" });

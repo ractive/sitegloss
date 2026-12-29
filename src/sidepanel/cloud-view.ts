@@ -135,6 +135,30 @@ export function ago(iso: string, now: number = Date.now()): string {
 	return `on ${formatDate(iso)}`;
 }
 
+/**
+ * What stands above the list (in its place, while it is empty) as long as the
+ * chosen team's cases were not all read once: that they are being loaded, how
+ * far that is once it is known, or that it stopped (the Team section says
+ * why). None: they are all here, or there is no team.
+ */
+export function loadingText(
+	cloud: Cloud,
+): { text: string; count?: string } | undefined {
+	const account = cloud.account;
+	const chosen = account?.teams.some((t) => t.id === cloud.choosing) === true;
+	const loading = cloud.status?.loading;
+	if (!chosen && (teamOf(cloud) === undefined || loading === undefined))
+		return undefined;
+	if (!chosen && (account?.expired || cloud.status?.state !== "syncing"))
+		return { text: "The team's cases are not all here yet." };
+	return {
+		text: "Loading the team's cases…",
+		...(chosen || loading?.total === undefined
+			? {}
+			: { count: `${loading.done ?? 0} of ${loading.total}` }),
+	};
+}
+
 const waits = (n: number) =>
 	`${cases(n)} ${n === 1 ? "waits" : "wait"} to be sent.`;
 
@@ -151,6 +175,8 @@ export function statusLine(cloud: Cloud, now: number = Date.now()): string {
 	const status = cloud.status;
 	if (cloud.account?.expired)
 		return "Signed out by the server: sign in again to go on syncing. Nothing is lost meanwhile.";
+	const chosen = cloud.account?.teams.find((t) => t.id === cloud.choosing);
+	if (chosen !== undefined) return `Switching to “${chosen.name}”…`;
 	if (teamOf(cloud) === undefined)
 		return cloud.account !== undefined && cloud.account.teams.length === 0
 			? `You are in no team yet. Create or join one on ${hostOf(cloud.account.server)}, then click Sync now.`
@@ -191,6 +217,7 @@ export function statusLine(cloud: Cloud, now: number = Date.now()): string {
  */
 export function syncNowHelps(cloud: Cloud): boolean {
 	const status = cloud.status;
+	if (cloud.choosing !== undefined) return false;
 	if (teamOf(cloud) === undefined) return true;
 	if (status === undefined) return true;
 	if (status.state === "syncing") return false;
@@ -336,7 +363,8 @@ function signedOut(cloud: Cloud): HTMLElement[] {
 function signedIn(cloud: Cloud): HTMLElement[] {
 	const account = cloud.account as NonNullable<Cloud["account"]>;
 	const team = teamOf(cloud);
-	const status = cloud.status;
+	// The team before's, while another is being chosen.
+	const status = cloud.choosing === undefined ? cloud.status : undefined;
 	const parts: HTMLElement[] = [
 		h(
 			"p",
@@ -362,7 +390,9 @@ function signedIn(cloud: Cloud): HTMLElement[] {
 					"option",
 					{
 						value: t.id,
-						...(t.id === account.teamId ? { selected: true } : {}),
+						...(t.id === (cloud.choosing ?? account.teamId)
+							? { selected: true }
+							: {}),
 					},
 					t.name,
 				),
@@ -378,7 +408,11 @@ function signedIn(cloud: Cloud): HTMLElement[] {
 				h("strong", {}, team.name),
 			),
 		);
-	const state = account.expired ? "signed-out" : (status?.state ?? "off");
+	const state = account.expired
+		? "signed-out"
+		: cloud.choosing !== undefined
+			? "syncing"
+			: (status?.state ?? "off");
 	parts.push(
 		h(
 			"p",
@@ -465,7 +499,10 @@ export function renderCloudSection(
 	const key = JSON.stringify([
 		cloud.server,
 		cloud.account,
-		cloud.status,
+		// The count of a first read is said with the list (`loadingText`), not
+		// here: nothing is drawn (and read out) anew for each step of it.
+		{ ...cloud.status, loading: undefined },
+		cloud.choosing,
 		cloud.signingIn,
 		cloud.problem,
 		cloud.live,

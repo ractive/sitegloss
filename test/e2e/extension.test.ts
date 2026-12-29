@@ -232,12 +232,10 @@ inBothSets("marking and saving", () => {
 		});
 
 		// The side panel lists it.
-		await h.control.waitFor(`document.querySelector("[data-case]")`);
-		expect(
-			await h.control.eval<string>(
-				`document.querySelector("[data-case] .title").textContent`,
-			),
-		).toBe("Prämienrechner");
+		await h.control.eval(`document.getElementById("back").click()`);
+		await h.control.waitFor(
+			`document.querySelector("#home [data-case] .title")?.textContent === "Prämienrechner"`,
+		);
 		await page.send("Page.close");
 	}, 60_000);
 
