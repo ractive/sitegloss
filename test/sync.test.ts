@@ -475,11 +475,11 @@ describe("the sync to a folder (DEC-021)", () => {
 		test("the panel closed, or Try again: what waits is written at once", async () => {
 			sync = quiet(60_000);
 			await add("c_1", "Login");
-			// Nothing waits: nothing is written.
+			// Nothing waits yet: nothing is written, and the next change waits.
 			sync.hurry();
-			expect(writes()).toBe(0);
 			let done = sync.changed();
 			await Bun.sleep(10);
+			expect(writes()).toBe(0);
 			sync.hurry();
 			await done;
 			expect(writes()).toBe(1);
