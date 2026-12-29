@@ -7813,6 +7813,7 @@ describe("what comes next on the open case (DEC-069)", () => {
 describe("the hand-over in the panel (DEC-071)", () => {
 	const TESS = { id: "u_tess", name: "Tess" };
 	const DANA = { id: "u_dana", name: "Dana" };
+	const NO_NEWS = { problems: [], undecided: 0 };
 	const signedIn = (s: PanelState) => {
 		s.cloud.account = {
 			name: "Tess",
@@ -7837,9 +7838,105 @@ describe("the hand-over in the panel (DEC-071)", () => {
 		expect(el("cloud-hand-over")?.textContent).toBe(HAND_OVER_NOTE);
 		const team = initialState();
 		signedIn(team);
+		team.cases = [];
+		team.cloud.read = true;
 		render(team, noActions);
 		expect(said()).toBe(1);
 		expect(el("cloud-hand-over")).toBeNull();
+	});
+
+	test("an empty list says so only once that is known: not before it is read, nor while the team's cases load (DEC-096)", () => {
+		const list = () => el("cases").textContent ?? "";
+		const loading = () =>
+			el("cases-loading").hidden
+				? undefined
+				: (el("cases-loading").textContent ?? "").replace(/\s+/g, " ").trim();
+		const state = initialState();
+		const says = () => {
+			render(state, noActions);
+			return [loading(), list()];
+		};
+		expect(says()).toEqual([undefined, ""]);
+		// The list is read before who is signed in: not said yet either.
+		state.cases = [];
+		expect(says()).toEqual([undefined, ""]);
+		state.cloud.read = true;
+		expect(says()[1]).toStartWith("No cases yet.");
+		signedIn(state);
+		state.cloud.status = { ...NO_NEWS, state: "syncing", loading: {} };
+		expect(says()).toEqual(["Loading the team's cases…", ""]);
+		state.cloud.status = {
+			...NO_NEWS,
+			state: "syncing",
+			loading: { done: 3, total: 30 },
+		};
+		expect(says()).toEqual(["Loading the team's cases… 3 of 30", ""]);
+		// The first ones are in the list, below what is still said.
+		state.cases = [sampleCase("c_1")];
+		expect(says()[0]).toBe("Loading the team's cases… 3 of 30");
+		expect(list()).not.toContain("No cases yet");
+		state.cases = [];
+		state.cloud.status = {
+			...NO_NEWS,
+			state: "offline",
+			loading: { done: 3, total: 30 },
+		};
+		expect(says()).toEqual(["The team's cases are not all here yet.", ""]);
+		// Read whole: the team has none.
+		state.cloud.status = { ...NO_NEWS, state: "synced" };
+		const [said, empty] = says();
+		expect(said).toBeUndefined();
+		expect(empty).toStartWith("No cases yet.");
+	});
+
+	test("choosing a team: its name at once, and nothing of the team before (DEC-096)", () => {
+		const state = initialState();
+		signedIn(state);
+		state.cases = [];
+		state.cloud.read = true;
+		state.cloud.account?.teams.push({
+			id: "t_2",
+			name: "Shop",
+			slug: "shop",
+			permissions: ["case:update"],
+		});
+		state.cloud.status = {
+			...NO_NEWS,
+			state: "synced",
+			lastSyncedAt: new Date().toISOString(),
+		};
+		render(state, noActions);
+		expect(el("cloud-status").textContent).toStartWith("Last synced");
+		el("cloud-team").focus();
+		state.cloud.choosing = "t_2";
+		render(state, noActions);
+		expect(el("cloud-status").textContent).toBe("Switching to “Shop”…");
+		// The arrow keys go on in it.
+		expect(window.document.activeElement).toBe(el("cloud-team") as never);
+		expect(el("cases-loading").hidden).toBe(false);
+		// The first choice among several teams, too.
+		if (state.cloud.account) state.cloud.account.teamId = undefined;
+		render(state, noActions);
+		expect(el("cloud-status").textContent).toBe("Switching to “Shop”…");
+	});
+
+	test("the list is not drawn under an open case, and right when it shows again (DEC-096)", () => {
+		const a = sampleCase("c_a");
+		const state = initialState();
+		state.cases = [a];
+		render(state, noActions);
+		const card = () => el("cases").querySelector('[data-case="c_a"]');
+		const before = card();
+		state.view = { kind: "case", id: a.id };
+		state.current = a;
+		state.cases = [
+			{ ...a, title: "Renamed", updatedAt: "2026-12-29T09:00:00.000Z" },
+		];
+		render(state, noActions);
+		expect(card()).toBe(before as never);
+		state.view = { kind: "home" };
+		render(state, noActions);
+		expect(card()?.querySelector(".title")?.textContent).toBe("Renamed");
 	});
 
 	test("Assign is a menu: you first, the others, then Nobody; the one who has it is checked, and a pick assigns", () => {

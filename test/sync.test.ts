@@ -431,13 +431,76 @@ describe("the sync to a folder (DEC-021)", () => {
 		expect(store.current?.problem).toContain("“Broken” could not be written");
 	});
 
-	test("a folder is written at once: the quiet wait is for Downloads only", async () => {
-		sync = new Sync({ cases, store, quietMs: 200 });
-		await add("c_1", "Login");
-		const start = Date.now();
-		await sync.request();
-		expect(Date.now() - start).toBeLessThan(150);
-		expect(folder.writes).toEqual(["login.sitegloss.zip"]);
+	describe("changes wait for a quiet moment (DEC-096)", () => {
+		const writes = () => folder.writes.length;
+		const quiet = (folderQuietMs: number, folderMostMs = 60_000) =>
+			new Sync({ cases, store, quietMs: 0, folderQuietMs, folderMostMs });
+		/** The case saved once more. */
+		const save = async (minute: number) =>
+			putMarked(cases, {
+				...sampleCase("c_1"),
+				title: "Login",
+				updatedAt: `2026-11-12T09:${String(minute).padStart(2, "0")}:00Z`,
+			});
+
+		test("a burst of saves is one file written, with the last of them in it", async () => {
+			sync = quiet(60);
+			await add("c_1", "Login");
+			const done = sync.changed();
+			for (let i = 1; i <= 4; i++) {
+				await Bun.sleep(20);
+				await save(i);
+				void sync.changed();
+			}
+			expect(writes()).toBe(0);
+			await done;
+			expect(writes()).toBe(1);
+			expect(store.record?.byCase["c_1"]?.version).toBe(
+				versionOf((await cases.getCase("c_1")) as Case),
+			);
+		});
+
+		test("changes that never pause are written all the same", async () => {
+			sync = quiet(60, 100);
+			await add("c_1", "Login");
+			for (let i = 1; i <= 10; i++) {
+				await save(i);
+				void sync.changed();
+				await Bun.sleep(20);
+			}
+			expect(writes()).toBeGreaterThan(0);
+			await sync.idle();
+		});
+
+		test("the panel closed, or Try again: what waits is written at once", async () => {
+			sync = quiet(60_000);
+			await add("c_1", "Login");
+			// Nothing waits yet: nothing is written, and the next change waits.
+			sync.hurry();
+			let done = sync.changed();
+			await Bun.sleep(10);
+			expect(writes()).toBe(0);
+			sync.hurry();
+			await done;
+			expect(writes()).toBe(1);
+			await save(1);
+			done = sync.changed();
+			await Bun.sleep(10);
+			void sync.request();
+			await done;
+			expect(writes()).toBe(2);
+		});
+
+		test("the worker stopped while a change waits: the next one writes it as it starts", async () => {
+			sync = quiet(60_000);
+			await add("c_1", "Login");
+			void sync.changed();
+			await Bun.sleep(10);
+			expect(writes()).toBe(0);
+			sync = quiet(60_000);
+			await sync.request();
+			expect(folder.writes).toEqual(["login.sitegloss.zip"]);
+		});
 	});
 
 	test("Stop syncing: the status goes, and the icon hears of it", async () => {

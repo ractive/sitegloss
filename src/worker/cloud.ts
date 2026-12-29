@@ -188,8 +188,12 @@ export class Cloud {
 		// The findings the servers own leave this browser (DEC-081). A run
 		// that did not go whole is tried again at the next start; the sync
 		// does not wait for it.
-		await findingsIntoThreadsOnce(deps.store, deps.kv, (server) =>
-			scopedKv(deps.kv, server),
+		await findingsIntoThreadsOnce(
+			deps.store,
+			deps.kv,
+			(server) => scopedKv(deps.kv, server),
+			// A panel open meanwhile has read them already.
+			(caseId) => deps.changed(caseId),
 		).catch((error: unknown) => {
 			console.warn(
 				`Sitegloss: the findings could not be brought along (${error instanceof Error ? error.name : "unknown"}); it is tried again at the next start.`,
@@ -306,10 +310,18 @@ export class Cloud {
 	/** A case changed, or it is time to look: one run, after a quiet moment. */
 	request(): void {
 		clearTimeout(this.#timer);
-		this.#timer = setTimeout(
-			() => void this.#run(),
-			this.#deps.quietMs ?? QUIET_MS,
-		);
+		this.#timer = setTimeout(() => {
+			this.#timer = undefined;
+			void this.#run();
+		}, this.#deps.quietMs ?? QUIET_MS);
+	}
+
+	/** A run that waits for its quiet moment starts now, ahead of what `engine` is asked next. */
+	#runWaiting(engine: CloudSync): void {
+		if (this.#timer === undefined) return;
+		clearTimeout(this.#timer);
+		this.#timer = undefined;
+		void this.#run(() => engine.request());
 	}
 
 	async #run(
@@ -535,6 +547,9 @@ export class Cloud {
 				this.#deps.news();
 				return { ok: true };
 			case "cloud:check":
+				// The team's changes come before the look at the account, which
+				// waits for the run.
+				this.#runWaiting(engine);
 				if (await engine.checkAccount()) this.#deps.news();
 				return { ok: true };
 			case "cloud:run": {

@@ -506,6 +506,13 @@ export interface CloudStatus {
 	state: "off" | "syncing" | "synced" | "offline" | "problem" | "signed-out";
 	/** While syncing: how many cases are still to send. */
 	left?: number;
+	/**
+	 * The team's cases were not all read yet since the team was chosen (no
+	 * cursor): there from the choice until that first read is through, also
+	 * while it is stopped (offline, a problem). `done` of `total`: the cases
+	 * brought up to the team's so far, once the server said how many there are.
+	 */
+	loading?: { done?: number; total?: number };
 	/** Why it is offline, has a problem or is signed out, in plain words. */
 	text?: string;
 	lastSyncedAt?: string;

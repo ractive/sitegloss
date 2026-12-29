@@ -188,10 +188,12 @@ export function startCloud(
 			problem(
 				`Could not read the account: ${message(error)} Close and open the ${PANEL} to try again.`,
 			);
+			update((s) => (s.cloud.read = true));
 			return;
 		}
 		const account = all[KEYS.account] as Account | undefined;
 		update((s) => {
+			s.cloud.read = true;
 			s.cloud.server = server;
 			s.cloud.account =
 				account === undefined
@@ -227,6 +229,19 @@ export function startCloud(
 		problem(answer.ok ? undefined : answer.error);
 		await refresh();
 		return answer.ok;
+	}
+
+	/**
+	 * Another team: said at once, whatever the worker is at. The answer comes
+	 * once the choice is written down, with that team's own state.
+	 */
+	async function choose(teamId: string): Promise<void> {
+		update((s) => (s.cloud.choosing = teamId));
+		await act({ type: "cloud:team", teamId });
+		update((s) => {
+			// Not over one chosen after it, which is still on its way.
+			if (s.cloud.choosing === teamId) s.cloud.choosing = undefined;
+		});
 	}
 
 	/** The rest of a sign-in, once the browser's window ended on `redirect`. */
@@ -281,16 +296,17 @@ export function startCloud(
 		})().finally(() => update((s) => (s.cloud.signingIn = false)));
 	}
 
-	void refresh().then(() => send({ type: "cloud:run" }));
+	const started = refresh().then(() => send({ type: "cloud:run" }));
 	let checkedAt = Number.NEGATIVE_INFINITY;
 	function shown(): void {
 		const now = Date.now();
 		if (now - checkedAt < SHOWN_CHECK_MS) return;
 		checkedAt = now;
-		// A change comes back as the worker's news, as any other.
-		void send({ type: "cloud:check" }).catch((error: unknown) =>
-			debugLog("cloud check", error),
-		);
+		// A change comes back as the worker's news, as any other. After the
+		// run a panel just opened asks for: the team's changes come first.
+		void started
+			.then(() => send({ type: "cloud:check" }))
+			.catch((error: unknown) => debugLog("cloud check", error));
 	}
 
 	return {
@@ -298,7 +314,7 @@ export function startCloud(
 		shown,
 		cloudSignIn,
 		cloudSignOut: () => void act({ type: "cloud:sign-out" }),
-		cloudTeam: (teamId) => void act({ type: "cloud:team", teamId }),
+		cloudTeam: (teamId) => void choose(teamId),
 		cloudSyncNow: () => void act({ type: "cloud:run", retry: true }),
 		cloudDecide: (share) => void act({ type: "cloud:decide", share }),
 		cloudShare: (caseId) => void act({ type: "cloud:share", caseId }),

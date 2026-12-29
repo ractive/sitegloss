@@ -671,11 +671,19 @@ export interface SyncDeps {
 	 * for Try again): a burst of changes is one download per case.
 	 */
 	quietMs?: number;
+	/**
+	 * Wait this long after the last change to a case before a run to a folder
+	 * (DEC-096): a burst of changes is one file per case, not one each.
+	 */
+	folderQuietMs?: number;
+	/** But no longer than this after the first change that waits. */
+	folderMostMs?: number;
 }
 
 /**
- * The writer. `request()` after any change; runs never overlap, and changes
- * that come during a run start one more run after it.
+ * The writer. `changed()` after a case changed, `request()` for anything
+ * else; runs never overlap, and changes that come during a run start one more
+ * run after it.
  */
 export class Sync {
 	readonly #deps: SyncDeps;
@@ -683,6 +691,12 @@ export class Sync {
 	#force = false;
 	/** When the last request came. */
 	#last = 0;
+	/** When the first change came that waits for a run. */
+	#since: number | undefined;
+	/** Something other than a change asked, or `hurry`: a folder does not wait. */
+	#atOnce = false;
+	/** Ends the wait for a quiet moment, to look at it anew. */
+	#wake: (() => void) | undefined;
 	#running: Promise<void> | undefined;
 
 	constructor(deps: SyncDeps) {
@@ -694,11 +708,50 @@ export class Sync {
 	 * (Try again, a new choice): also after a failure only the user can end.
 	 */
 	request(force = false): Promise<void> {
-		this.#dirty = true;
 		this.#force ||= force;
+		this.#atOnce = true;
+		return this.#ask();
+	}
+
+	/**
+	 * A case changed: as `request`, once it is quiet. What still waits when
+	 * the worker or the browser stops is written by the run at the next start,
+	 * which finds the case newer than its file.
+	 */
+	changed(): Promise<void> {
+		this.#since ??= Date.now();
+		return this.#ask();
+	}
+
+	/** A folder may be out of reach soon (the panel closed): write what waits for it now. */
+	hurry(): void {
+		if (!this.#dirty) return;
+		this.#atOnce = true;
+		this.#wake?.();
+	}
+
+	#ask(): Promise<void> {
+		this.#dirty = true;
 		this.#last = Date.now();
+		this.#wake?.();
 		this.#running ??= this.#loop();
 		return this.#running;
+	}
+
+	/** How long to wait yet for a quiet moment. */
+	#wait(target: SyncChoice["target"] | undefined): number {
+		const { quietMs = 0, folderQuietMs = 0, folderMostMs = 0 } = this.#deps;
+		if (this.#force) return 0;
+		const now = Date.now();
+		// Each write to Downloads is a download Chrome shows: any run waits.
+		if (target === "downloads") return this.#last + quietMs - now;
+		if (target === undefined || this.#atOnce) return 0;
+		return (
+			Math.min(
+				this.#last + folderQuietMs,
+				(this.#since ?? now) + folderMostMs,
+			) - now
+		);
 	}
 
 	/** Resolves once no run is at work (tests). */
@@ -709,22 +762,25 @@ export class Sync {
 	async #loop(): Promise<void> {
 		try {
 			while (this.#dirty) {
-				// Downloads only: each write there is a download Chrome shows; a
-				// folder is written at once.
-				const quiet =
-					(
-						await this.#deps.store
-							.choice()
-							.catch((error: unknown) => debugLog("sync choice", error))
-					)?.target === "downloads"
-						? (this.#deps.quietMs ?? 0)
-						: 0;
 				for (;;) {
-					const wait = this.#last + quiet - Date.now();
-					if (this.#force || wait <= 0) break;
-					await new Promise((r) => setTimeout(r, wait));
+					// Read each time: another target may be chosen meanwhile.
+					const choice = await this.#deps.store
+						.choice()
+						.catch((error: unknown) => debugLog("sync choice", error));
+					const wait = this.#wait(choice?.target);
+					if (wait <= 0) break;
+					await new Promise<void>((resolve) => {
+						const timer = setTimeout(resolve, wait);
+						this.#wake = () => {
+							clearTimeout(timer);
+							resolve();
+						};
+					});
+					this.#wake = undefined;
 				}
 				this.#dirty = false;
+				this.#atOnce = false;
+				this.#since = undefined;
 				const force = this.#force;
 				this.#force = false;
 				try {

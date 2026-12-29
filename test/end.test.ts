@@ -162,9 +162,13 @@ test("the target is cleared and the toolbar hidden: it adds to no case until sho
 	note(overlay, a);
 	await settle(a, () => asked.some((r) => r.type === "case:save"));
 	await settle(a, () => a.state().drafts === 0);
+	const drawn = () => overlay.marks.querySelectorAll("[data-number]").length;
+	expect(drawn()).toBe(1);
 	await a.end("c_open");
 	expect(a.state().visible).toBe(false);
 	expect(a.state().target).toBeUndefined();
+	// Also where the loaded case had not taken the mark over yet.
+	expect(drawn()).toBe(0);
 	// Shown again only for a case (DEC-026): the next one.
 	a.show({ target: { caseId: "c_next", title: "Next", nextMark: 1 } });
 	expect(a.state().target?.caseId).toBe("c_next");

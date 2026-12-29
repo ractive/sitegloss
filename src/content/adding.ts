@@ -1383,7 +1383,10 @@ export class MarkAdder {
 		this.#message = "";
 		this.#renumber();
 		this.#renderToolbar();
-		this.#render();
+		// The toolbar is hidden by now, where `#render` draws nothing: what it
+		// drew of the case goes all the same.
+		if (this.overlay.addingMarks) this.#render();
+		else this.overlay.render([], null, null, []);
 	}
 
 	/**

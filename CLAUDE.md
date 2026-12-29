@@ -40,7 +40,8 @@ with `kb/design/overview.md` and `kb/iterations/`.
 
 - Layout: `src/background.ts` (service worker), `src/content/` (overlay, drawing, save,
   highlighting; `activity.ts` is the page's one state machine), `src/sidepanel/`
-  (`state.ts` the panel's one state, `view.ts` draws it, `main.ts` the actions; `ai.ts`
+  (`state.ts` the panel's one state, `view.ts` draws it, `main.ts` the actions,
+  `case-list.ts` its copy of the list of cases; `ai.ts`
   shows the AI connection), `src/worker/` (the service worker's parts: `connection.ts`
   the connection to the AI app, `tools.ts` its tools), `src/lib/` (case format, element
   details with the allow-list of what is recorded, matching and `candidates.ts`, zip,

@@ -21,6 +21,7 @@ import {
 import {
 	type Db,
 	markElement,
+	overlayOf,
 	putCases,
 	READ_DB,
 	resetPanel,
@@ -28,6 +29,8 @@ import {
 	shadow,
 	showToolbar,
 	testWaits,
+	typeInField,
+	worker,
 } from "./steps.ts";
 
 const id = (name: string) => `document.getElementById(${JSON.stringify(name)})`;
@@ -226,6 +229,75 @@ inFullSet("the page a mark was made on", () => {
 				`document.querySelector("#case-view h2")?.textContent`,
 			),
 		).toBe("Home case");
+		await page.send("Page.close");
+	}, 60_000);
+
+	/** The page does nothing for `ms`, from `inMs` on: a heavy route, an `alert()`, a pause in DevTools. */
+	const block = (page: Page, inMs: number, ms: number) =>
+		page.eval(
+			`(setTimeout(() => { for (const end = Date.now() + ${ms}; Date.now() < end; ); }, ${inMs}), true)`,
+		);
+
+	test("a page that does not answer for a while is not loaded anew under a mark being made", async () => {
+		await resetPanel(h);
+		const { page, tabId } = await visit(`${h.base}/`);
+		// Mark 1 is not found, so its link routes within the page first.
+		await page.eval(
+			`(document.querySelector("h1").remove(), (window.same = true))`,
+		);
+		await home();
+		await h.control.click(`document.querySelector('[data-case="${caseId}"]')`);
+		const row = `document.querySelector('[data-mark="m1"]')`;
+		await h.control.waitFor(
+			`${row}?.textContent.includes("Not found on this page")`,
+			15_000,
+		);
+		await h.control.eval(`${id("add-marks")}.click()`);
+		await page.waitFor(`${shadow('[data-action="tool-box"]')} !== null`);
+		await page.click(shadow('[data-action="tool-box"]'));
+		await page.drag({ x: 500, y: 300 }, { x: 640, y: 360 });
+		await typeInField(page, "Half typed");
+		await h.control.eval(
+			`${row}.querySelector('.mark-page [data-mark-link="made"]').click()`,
+		);
+		await page.waitFor(`location.search === "?q=shoes"`);
+		// Asked 3 s after the link: silent then, for longer than the panel's limit.
+		await block(page, 1500, 7000);
+		await Bun.sleep(11_000);
+		expect(await page.eval(`window.same === true`)).toBe(true);
+		expect((await overlayOf(h, tabId))?.drafts).toBe(1);
+		await page.send("Page.close");
+	}, 60_000);
+
+	test("a case deleted while the page does not answer leaves the page once it does", async () => {
+		await resetPanel(h);
+		const { page, tabId } = await visit(`${h.base}/`);
+		await home();
+		const c = (await readDb()).cases.find((x) => x.id === caseId) as Case;
+		// As an AI app loads a case: only the page knows, the panel stays on Home.
+		await h.control.eval(
+			`chrome.scripting.executeScript({ target: { tabId: ${tabId} }, files: ["content.js"] }).then(() => chrome.tabs.sendMessage(${tabId}, { type: "case:load", case: ${JSON.stringify(c)} }))`,
+		);
+		await page.waitFor(`${shadow('[data-review="1"]')} !== null`);
+		await block(page, 0, 5000);
+		const sw = await worker(h);
+		// Deleted elsewhere: the panel hears it from the worker.
+		await sw.eval(
+			`new Promise((resolve, reject) => {
+				const open = indexedDB.open("sitegloss");
+				open.onerror = () => reject(open.error);
+				open.onsuccess = () => {
+					const tx = open.result.transaction("cases", "readwrite");
+					tx.objectStore("cases").delete(${JSON.stringify(caseId)});
+					tx.oncomplete = () => {
+						open.result.close();
+						chrome.runtime.sendMessage({ type: "cases:changed", caseId: ${JSON.stringify(caseId)} }).catch(() => undefined);
+						resolve(true);
+					};
+				};
+			})`,
+		);
+		await page.waitFor(`${shadow('[data-review="1"]')} === null`, 15_000);
 		await page.send("Page.close");
 	}, 60_000);
 });

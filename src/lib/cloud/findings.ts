@@ -141,12 +141,14 @@ function bookWithout(book: CaseBook): CaseBook {
 /**
  * Every server's books in the cloud's database (`kv`, not scoped; `scoped`
  * gives one server's part), once: the cases first, then the books and
- * queues. Answers whether all went; then the marker is set.
+ * queues. Answers whether all went; then the marker is set. `changed` is told
+ * of each case changed.
  */
 export async function findingsIntoThreadsOnce(
 	store: CaseStore,
 	kv: Kv,
 	scoped: (server: string) => Kv,
+	changed?: (caseId: string) => void,
 ): Promise<boolean> {
 	if ((await kv.get(FINDINGS_KEY)) === FINDINGS) return true;
 	const servers = new Set<string>();
@@ -159,6 +161,7 @@ export async function findingsIntoThreadsOnce(
 	const whole = await findingsOutOfBooks(
 		store,
 		[...servers].map((server) => scoped(server)),
+		changed,
 	);
 	if (whole) await kv.set({ [FINDINGS_KEY]: FINDINGS });
 	return whole;
@@ -173,6 +176,7 @@ export async function findingsIntoThreadsOnce(
 export async function findingsOutOfBooks(
 	store: CaseStore,
 	parts: readonly Kv[],
+	changed?: (caseId: string) => void,
 ): Promise<boolean> {
 	let whole = true;
 	const failed = new Set<string>();
@@ -197,11 +201,13 @@ export async function findingsOutOfBooks(
 	for (const [caseId, findings] of owned) {
 		if (findings.length === 0) continue;
 		try {
-			if ((await store.getCase(caseId)) !== undefined)
+			if ((await store.getCase(caseId)) !== undefined) {
 				await store.updateCase(caseId, (c) => {
 					if (c === undefined) throw new Error("the case went meanwhile");
 					return { value: withoutServers(c, findings) };
 				});
+				changed?.(caseId);
+			}
 		} catch (error) {
 			whole = false;
 			failed.add(caseId);

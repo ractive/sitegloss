@@ -89,6 +89,7 @@ import {
 	HAND_BACK_NOTE,
 	HAND_OVER_NOTE,
 	hostOf,
+	loadingText,
 	renderCloudBanner,
 	renderCloudSection,
 	teamOf,
@@ -302,6 +303,9 @@ const newCaseButton = byId<HTMLButtonElement>("new-case");
 const newCaseTitle = newCaseButton.title;
 const casesList = byId<HTMLDivElement>("cases");
 const casesHeading = byId<HTMLHeadingElement>("cases-heading");
+const casesLoading = byId<HTMLParagraphElement>("cases-loading");
+const casesLoadingText = byId<HTMLSpanElement>("cases-loading-text");
+const casesLoadingCount = byId<HTMLSpanElement>("cases-loading-count");
 /** The cases of the page in front, under "This page", with the offer to open one. */
 const here = byId<HTMLDivElement>("here");
 const hereText = byId<HTMLParagraphElement>("here-text");
@@ -938,6 +942,16 @@ let casesKey: string | undefined;
 let importKey: string | undefined;
 
 function renderCases(state: PanelState, actions: Actions): void {
+	// Under an open case or Settings nothing is drawn: the list is drawn as it
+	// is then when it shows again, in that same drawing (`casesKey`).
+	if (home.hidden) return;
+	const cases = state.cases ?? [];
+	// "No cases yet" is said only once that is known: the list was read, and no
+	// team's cases are on their way (`renderLoading` says so in its place).
+	const unknown =
+		state.cases === undefined ||
+		!state.cloud.read ||
+		loadingText(state.cloud) !== undefined;
 	const url = state.tab?.url ?? "";
 	const local = (c: Case) => caseSync(state.cloud, c.id).kind === "local";
 	const team = (c: Case) => caseSync(state.cloud, c.id).kind === "synced";
@@ -948,7 +962,8 @@ function renderCases(state: PanelState, actions: Actions): void {
 		url,
 		// The filter, and who it is for (DEC-071).
 		mine === undefined ? null : [state.mine, state.cloud.account?.userId],
-		state.cases.map((c) => [
+		cases.length === 0 && [unknown, state.casesProblem],
+		cases.map((c) => [
 			c.id,
 			c.updatedAt,
 			c.importedAt,
@@ -989,9 +1004,9 @@ function renderCases(state: PanelState, actions: Actions): void {
 	// (DEC-050): elsewhere (localhost, staging) a case is opened by hand. A
 	// closed case is not promoted there: the page's closed cases are folded
 	// under the main action, and not in the list's Closed group again.
-	const { open: own, closed: ownClosed } = pageCases(state.cases, url);
-	const open = state.cases.filter((c) => c.closed === undefined);
-	const closed = state.cases.filter(
+	const { open: own, closed: ownClosed } = pageCases(cases, url);
+	const open = cases.filter((c) => c.closed === undefined);
+	const closed = cases.filter(
 		(c) => c.closed !== undefined && !ownClosed.includes(c),
 	);
 	const others = open.filter((c) => !own.includes(c));
@@ -1049,7 +1064,7 @@ function renderCases(state: PanelState, actions: Actions): void {
 	newCaseButton.classList.toggle("primary", own.length === 0);
 	casesHeading.textContent = own.length > 0 ? "Other cases" : "Cases";
 	casesList.replaceChildren(
-		...(mine === undefined || state.cases.length === 0
+		...(mine === undefined || cases.length === 0
 			? []
 			: [
 					mineFilter(
@@ -1062,11 +1077,15 @@ function renderCases(state: PanelState, actions: Actions): void {
 							: open.filter(mine).reduce((n, c) => n + flaggedCount(c), 0),
 					),
 				]),
-		state.cases.length === 0
+		cases.length === 0
 			? h(
 					"div",
 					{ class: "empty" },
-					...emptyList(state.cloud).map((t) => h("p", {}, t)),
+					...(state.casesProblem !== undefined
+						? [h("p", { class: "hint", role: "alert" }, state.casesProblem)]
+						: unknown
+							? []
+							: emptyList(state.cloud).map((t) => h("p", {}, t))),
 				)
 			: other.length === 0
 				? h(
@@ -1107,6 +1126,18 @@ function renderCases(state: PanelState, actions: Actions): void {
 			casesHeading.focus();
 		}
 	}
+}
+
+/** Above the list, or in its place: the team's cases are being loaded (`loadingText`). */
+function renderLoading(state: PanelState): void {
+	const said = loadingText(state.cloud);
+	casesLoading.hidden = said === undefined;
+	const words = said?.text ?? "";
+	const count = said?.count ?? "";
+	if (casesLoadingText.textContent !== words)
+		casesLoadingText.textContent = words;
+	if (casesLoadingCount.textContent !== count)
+		casesLoadingCount.textContent = count;
 }
 
 /**
@@ -1355,7 +1386,7 @@ function renderHome(state: PanelState, actions: Actions): void {
 	);
 	importButton.disabled = busy;
 	importButton.title = busy ? IMPORT_BUSY : importTitle;
-	exportAll.disabled = busy || state.exportingAll || state.cases.length === 0;
+	exportAll.disabled = busy || state.exportingAll || !state.cases?.length;
 	exportAll.title = busy ? EXPORT_ALL_BUSY : exportAllTitle;
 	renderSaved(
 		exportAllSaved,
@@ -1363,6 +1394,7 @@ function renderHome(state: PanelState, actions: Actions): void {
 		state.askingDownloads === "all",
 		actions,
 	);
+	renderLoading(state);
 	renderCases(state, actions);
 	applyHomeFocus(state);
 	renderImportPrompt(state, actions);
@@ -6064,7 +6096,8 @@ function renderViews(state: PanelState, actions: Actions): void {
 		holdDelete(undefined);
 		caseView.replaceChildren();
 	}
-	// Under an open case and Settings too: Home is as it is when it shows
-	// again ("← All cases", or a case the panel opened from the page).
+	// Under an open case and Settings too, all but the list (`renderCases`):
+	// Home is as it is when it shows again ("← All cases", or a case the
+	// panel opened from the page).
 	renderHome(state, actions);
 }

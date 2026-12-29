@@ -6102,3 +6102,49 @@ kept in step with `PRIVACY.md`, which changes again.
   `::stop-commands::` markers, so no line of it is read as a workflow command. Tests:
   `test/amo-privacy.test.ts` (the text, the check of AMO's rendering, what stops it, the
   token), `test/workflows.test.ts` (the workflow's shape).
+
+## DEC-096: A team's first sync shows as it comes; the panel reads its list once; a folder waits for a quiet moment (29 December 2026)
+
+Measured with 30 cases of six images each and 60 ms per request: the first sync of a team
+showed nothing for 3.9 s, the panel said "No cases yet" meanwhile, a switch back to the team
+read every case a second time, one by one, and each changed case made the panel read its
+whole list twice.
+
+- **Told as it is stored.** The first sync tells each case once it is stored, open cases
+  and the newest first, so one that stops midway leaves no stored case unsaid. The cursor is
+  still kept only at the end: a first sync that stopped starts from the team's whole state
+  again. Images of several cases are fetched side by side, six at a time over all of them
+  (it was four per case, one case after the other).
+- **What the panel says.** Until the chosen team's cases were read whole once, "Loading the
+  team's cases…" with "3 of 30" stands with the list, "The team's cases are not all here
+  yet." when it stopped (the account's section says why). "No cases yet" only once the
+  list was read and no such sync is due. Choosing a team shows "Switching to “name”…" at once,
+  and the status of the team before is gone with it, not with the first answer.
+- **Nothing to send: the changes first.** The account, the members and the API document are
+  asked for beside or after them. With anything to send the role is still read first, and a
+  change made while the changes come is sent by the role read after them. A server's "no" to
+  the changes is followed by the look at the teams at once.
+- **Taken up again without a second read.** The team's whole state settles the cases that wait
+  to be read whole; one by one only where it did not have them. For a case synced before,
+  signed out of or switched away from (`resumed`), the deletes made here meanwhile are
+  forgotten before that state is applied, exactly as before the single read: those marks
+  come back, and are never deleted for the team. Until its whole state was applied, nothing
+  of such a case is sent.
+- **The panel's list** (`src/sidepanel/case-list.ts`) is read whole once, before the page in
+  front is asked anything, then only the cases said to have changed, one reading per 100 ms
+  of changes (over 50 of them: the whole list). It is not drawn while Home is hidden, and as
+  it is then when Home shows again. A tab switch reads nothing. Home waits
+  2 s for the page in front and shows the tab without its answer then; a page that answers
+  later is taken over then. Everything that would load, draw or clear on a page waits for its
+  answer, however long: silence is not "nothing here", it may hold a mark not saved yet. A change to the case on the
+  page in front is drawn there at once, not with the list's reading; and a toolbar that ends
+  takes off what it drew also where the loaded case had not taken it over yet.
+- **A folder waits, too** (it was written at once, DEC-025): 5 s without a change, at most a
+  minute from the first change that waits. Start, Try again, a new choice and Chrome's
+  permission given again do not wait. When the panel closes, what waits is written at once,
+  as Chrome takes the folder's permission back soon after the last page of the extension
+  closes (DEC-021); a write that comes too late, like a worker or browser that stops during
+  the wait, is made up for by the run at the next start or once access is allowed again, which
+  finds the case newer than its file. Downloads keeps its 2 s.
+- Tests: `test/cloud-first-sync.test.ts`, `test/case-list.test.ts`, `test/sync.test.ts`,
+  `test/view.test.ts`, `test/cloud-worker.test.ts`.

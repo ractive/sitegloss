@@ -259,7 +259,10 @@ test("once: the servers are found by their keys, a queue alone too; the marker o
 	const scoped = (server: string) => scopedKv(kv, server);
 	// The case cannot be written: its book keeps its findings, no marker;
 	// what waits in a queue goes without them all the same.
-	expect(await findingsIntoThreadsOnce(failing, kv, scoped)).toBe(false);
+	const changed: string[] = [];
+	const told = (id: string) => void changed.push(id);
+	expect(await findingsIntoThreadsOnce(failing, kv, scoped, told)).toBe(false);
+	expect(changed).toEqual([]);
 	expect(await kv.get(FINDINGS_KEY)).toBeUndefined();
 	expect(JSON.stringify(await kv.get("@https://a.test case:c_f"))).toContain(
 		"findings",
@@ -270,7 +273,8 @@ test("once: the servers are found by their keys, a queue alone too; the marker o
 	// Again with a store that works: whole, and the marker.
 	const store = new MemoryStore();
 	await store.replaceCase(tess.store.cases.get("c_f") as Case, new Map());
-	expect(await findingsIntoThreadsOnce(store, kv, scoped)).toBe(true);
+	expect(await findingsIntoThreadsOnce(store, kv, scoped, told)).toBe(true);
+	expect(changed).toEqual(["c_f"]);
 	expect(await kv.get(FINDINGS_KEY)).toBe(FINDINGS);
 	expect(
 		JSON.stringify(await kv.get("@https://a.test case:c_f")),

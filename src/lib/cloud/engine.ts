@@ -321,6 +321,29 @@ export const HAND_OVER_READS = 25;
 /** What `#post` answers for a flag a server no longer takes (DEC-087): it waits, unsaid. */
 const FLAG_WAITS = "sitegloss:flag-waits";
 
+/**
+ * The server's images that `incoming` brings and the case here lacks, by its
+ * book: of new screenshots, the crops of new marks, and images added to
+ * marks that are not in the shadow (DEC-058).
+ */
+function picturesWanted(
+	incoming: Incoming,
+	book: CaseBook | undefined,
+): ImageRef[] {
+	const shots = new Set(Object.values(book?.shots ?? {}));
+	const marks = new Set(Object.values(book?.marks ?? {}));
+	return [
+		...incoming.shots.filter((s) => !shots.has(s.id)).map((s) => s.image),
+		...incoming.marks.filter((m) => !marks.has(m.id)).map((m) => m.crop),
+		...incoming.marks.flatMap((m) => {
+			const had = new Set(
+				(book?.shadow?.marks[m.id]?.content.images ?? []).map((x) => x.id),
+			);
+			return (m.images ?? []).filter((x) => !had.has(x.id)).map((x) => x.image);
+		}),
+	];
+}
+
 /** The answer `#post` gives itself for a flag that was not answered by the server's rules: it waits. */
 const flagWaits = (op: Op): OpResult => ({
 	opId: op.opId,
@@ -348,11 +371,80 @@ export const ACCOUNT_FRESH_MS = 10 * 60_000;
 /** How old the account's teams must be before a look of the panel asks again (DEC-045). */
 export const ACCOUNT_CHECK_MS = 60_000;
 
-/** How many images are fetched at once. */
-const FETCHES = 4;
+/** How many images are fetched at once, over all the cases of a run. */
+export const FETCHES = 6;
+
+/**
+ * Images of the cases still to come are fetched ahead while fewer than this
+ * many wait for their case's turn: they are held in memory until then.
+ */
+const FETCH_AHEAD = 4 * FETCHES;
+
+/** While the team's cases are first read, their count is said this often at most. */
+const COUNT_EVERY_MS = 500;
 
 /** Aborts a store transaction that has nothing to write. */
 const NOTHING = new Error("nothing to write");
+
+/**
+ * Ends a run's fetch between two cases, for a choice of the user's that
+ * waits (another team, signing out). The cursor is not stored, so the rest
+ * is read again by the next run of that team, as after a worker that stopped.
+ */
+const STOPPED = new Error("the user chose something else");
+
+/** What the team changed, as read from the server and not yet taken in here. */
+interface Came {
+	/** The team's revision after it. */
+	cursor: number;
+	/** The cursor stored here before. */
+	stored: number | undefined;
+	/** The team's whole state. */
+	whole: boolean;
+	/** Whole because the server's history is another one. */
+	reset: boolean;
+	/** Read whole because it was marked so (`KEYS.whole`). */
+	again: boolean;
+	cases: Map<string, WireCase>;
+	shots: Map<string, WireShot>;
+	marks: Map<string, WireMark>;
+	comments: Map<string, WireComment>;
+	removed: Map<string, { type: string; caseId?: string }>;
+}
+
+/** Images of the server's fetched for a case, by their SHA-256, and those not to be had. */
+interface Pictures {
+	got: Map<string, StoredImage>;
+	refused: Set<string>;
+}
+
+const noPictures = (): Pictures => ({ got: new Map(), refused: new Set() });
+
+/** Open cases first, the one changed last before the others. */
+const openAndNewestFirst = (
+	[, a]: [string, Incoming],
+	[, b]: [string, Incoming],
+): number =>
+	Number(Boolean(a.case?.closed)) - Number(Boolean(b.case?.closed)) ||
+	(b.case?.updatedAt ?? "").localeCompare(a.case?.updatedAt ?? "");
+
+/** Read within `ACCOUNT_FRESH_MS`, for the team asked about. */
+const membersFresh = (
+	stored: TeamMembers | undefined,
+	teamId: string,
+	now: number,
+	freshMs = ACCOUNT_FRESH_MS,
+): boolean => stored?.teamId === teamId && now - stored.at < freshMs;
+
+/**
+ * A time ahead of the clock (the clock was set back) is no fresh read; nor
+ * is a record without the case's fields (a build before DEC-089).
+ */
+const opsFresh = (stored: ServerOps | undefined, now: number): boolean =>
+	stored !== undefined &&
+	stored.at <= now &&
+	now - stored.at < ACCOUNT_FRESH_MS &&
+	stored.caseFields !== undefined;
 
 const describe = (error: unknown) =>
 	error instanceof Error ? error.message : String(error);
@@ -371,6 +463,13 @@ export class CloudSync {
 	readonly #have = new Set<string>();
 	/** How often this engine wrote the cases' store. */
 	#stored = 0;
+	/** Something went to the server since the last fetch, or has to come back from it. */
+	#fetchDue = false;
+	/** Choices of the user's waiting for the run at work (`STOPPED`). */
+	#choices = 0;
+	/** Images being fetched now, and those waiting for one to be done. */
+	#fetching = 0;
+	readonly #waitingFetches: (() => void)[] = [];
 	/** Who is signed in, by the server's id: only their own comments are deleted from here. */
 	#me: string | undefined;
 	/** The cases and the books as the run's push read them, and at which writes. */
@@ -415,6 +514,24 @@ export class CloudSync {
 		// The caller of `next` gets the failure; the chain only waits for it.
 		this.#chain = next.catch(() => undefined);
 		return next;
+	}
+
+	/**
+	 * A choice that makes the run at work pointless: its fetch ends at the
+	 * next case instead of being waited for, which a first read of a large
+	 * team can take minutes.
+	 */
+	#choice<T>(work: () => Promise<T>): Promise<T> {
+		this.#choices++;
+		let waits = true;
+		const over = () => {
+			if (waits) this.#choices--;
+			waits = false;
+		};
+		return this.#exclusive(() => {
+			over();
+			return work();
+		}).finally(over);
 	}
 
 	/**
@@ -510,7 +627,7 @@ export class CloudSync {
 
 	/** Sync with another of the user's teams (or the first one chosen). */
 	chooseTeam(teamId: string): Promise<void> {
-		return this.#exclusive(async () => {
+		return this.#choice(async () => {
 			const account = await this.account();
 			if (account === undefined || !account.teams.some((t) => t.id === teamId))
 				return;
@@ -582,7 +699,15 @@ export class CloudSync {
 			changed.filter((b) => b.reread?.why === "resumed").map((b) => b.caseId),
 		);
 		const { expired: _e, liveDeletes: _l, ...rest } = account;
-		await kv.set({ [KEYS.account]: { ...rest, teamId } });
+		// With its own state, in one write: what the team before had come to
+		// ("Up to date") is never said of this one.
+		await kv.set({
+			[KEYS.account]: { ...rest, teamId },
+			[KEYS.status]: { ...OFF, state: "syncing" } satisfies CloudStatus,
+		});
+		this.#problems = [];
+		this.#notes = [];
+		await this.#say(await this.#status("syncing"));
 	}
 
 	/** What synced stays here as it is, on this device only. */
@@ -616,7 +741,7 @@ export class CloudSync {
 	 * is kept. (The tokens are the caller's to end.)
 	 */
 	signOut(): Promise<void> {
-		return this.#exclusive(async () => {
+		return this.#choice(async () => {
 			await this.#detachAll();
 			await this.#deps.kv.remove(KEYS.account);
 			await this.#deps.kv.remove(KEYS.members);
@@ -856,6 +981,9 @@ export class CloudSync {
 		const notes = [...this.#notes];
 		const notSent: Record<string, Record<string, string>> = {};
 		const role = teamOf(await this.account());
+		const first =
+			role !== undefined &&
+			typeof (await this.#deps.kv.get(KEYS.cursor)) !== "number";
 		const mayAdd = (role?.permissions ?? []).includes(PERMISSION["mark.patch"]);
 		let undecided = 0;
 		const joins = { cases: 0, marks: 0 };
@@ -947,6 +1075,7 @@ export class CloudSync {
 		}
 		return {
 			state,
+			...(first ? { loading: {} } : {}),
 			problems,
 			...(notes.length > 0 ? { notes } : {}),
 			...(Object.keys(notSent).length > 0 ? { notSent } : {}),
@@ -1013,7 +1142,15 @@ export class CloudSync {
 		try {
 			// "Syncing" is said once there is something to send or to store: a
 			// look that finds nothing new changes nothing the panel shows.
-			account = await this.#refresh(api, account);
+			const looked = (await this.#maySeeFirst(account, chosen))
+				? await this.#seeFirst(api, chosen)
+				: undefined;
+			account = await this.#refresh(
+				api,
+				account,
+				// The server said no to the team: its word on the teams, now.
+				looked === "refused" ? 0 : ACCOUNT_FRESH_MS,
+			);
 			const team = teamOf(account);
 			if (team === undefined) {
 				await this.#books.publishModes();
@@ -1023,9 +1160,13 @@ export class CloudSync {
 				});
 				return;
 			}
-			await this.#members(api, team.id);
-			const flags = await this.#serverOps(api);
+			const [, flags] = await Promise.all([
+				this.#members(api, team.id),
+				this.#serverOps(api),
+			]);
 			this.#read = undefined;
+			// Every case was just read whole by this build, flags and all.
+			if (looked === "whole" && flags) await this.#flagsReadFor(team);
 			await this.#readThreadsOnce(team);
 			await this.#readHandOverOnce(team);
 			if (flags) await this.#readFlagsOnce(team);
@@ -1035,9 +1176,13 @@ export class CloudSync {
 			// server is never sent blind (the team may have it: from the
 			// same file, or made by an answer that was lost): it waits for
 			// the fetch, and for a read of its own where one is due.
+			this.#fetchDue = false;
 			let more = await this.#push(api, team, false);
+			// Fetched already, and nothing went since: that was this run's fetch.
 			// (A whole state read leaves cases to send that had a record before.)
-			more = (await this.#pull(api, team)) || more;
+			if (looked === undefined || looked === "refused" || this.#fetchDue)
+				more = (await this.#pull(api, team)) || more;
+			else more ||= looked === "whole";
 			for (let pass = 0; more && pass < 2; pass++) {
 				await this.#reread(api, team);
 				more = await this.#push(api, team, true);
@@ -1052,6 +1197,8 @@ export class CloudSync {
 				done.problems.length > 0 ? { ...done, state: "problem" } : done,
 			);
 		} catch (error) {
+			// The choice that waits says what is next.
+			if (error === STOPPED) return;
 			await this.#books
 				.publishModes()
 				.catch((error: unknown) => debugLog("publish modes", error));
@@ -1110,6 +1257,80 @@ export class CloudSync {
 		}
 	}
 
+	/**
+	 * Whether this run may fetch before it asks who the user is, who the
+	 * members are and what the server takes: one of these is due again, and
+	 * nothing here would be sent before the fetch. What is sent after it goes
+	 * by the role read in between. In doubt no: a case with no book yet gets
+	 * one in `#push`, which the fetch needs to ask before it joins two cases.
+	 */
+	async #maySeeFirst(account: Account, team: Team): Promise<boolean> {
+		const kv = this.#deps.kv;
+		const now = this.#now().getTime();
+		if (
+			now - account.checkedAt < ACCOUNT_FRESH_MS &&
+			membersFresh(
+				(await kv.get(KEYS.members)) as TeamMembers | undefined,
+				team.id,
+				now,
+			) &&
+			opsFresh((await kv.get(KEYS.ops)) as ServerOps | undefined, now)
+		)
+			return false;
+		if ((await kv.get(KEYS.queue)) !== undefined) return false;
+		const cases = await this.#deps.store.listCases();
+		const books = await this.#books.all();
+		const here = new Set(cases.map((c) => c.id));
+		for (const c of cases) {
+			const book = books.get(c.id);
+			if (book === undefined) return false;
+			if (
+				book.mode === "synced" &&
+				book.shadow !== undefined &&
+				!(book.reread !== undefined && blocks(book.reread)) &&
+				book.cleanAt !== c.updatedAt
+			)
+				return false;
+		}
+		// Deleted here, or missing: `#push` finds out which, and a delete goes first.
+		return ![...books.values()].some(
+			(b) => b.mode === "synced" && !here.has(b.caseId),
+		);
+	}
+
+	/**
+	 * The fetch before anything else is asked (`#maySeeFirst`); once the
+	 * server has answered, the members and its operations are asked for
+	 * beside the images. `refused`: the server said no to this team, which
+	 * the caller finds out about. Nothing here outlives it.
+	 */
+	async #seeFirst(
+		api: Api,
+		team: Team,
+	): Promise<"whole" | "changes" | "refused"> {
+		let came: Came;
+		try {
+			came = await this.#changes(api, team);
+		} catch (error) {
+			if (
+				error instanceof ApiFailure &&
+				(error.status === 403 || error.status === 404)
+			)
+				return "refused";
+			throw error;
+		}
+		const beside = Promise.allSettled([
+			this.#members(api, team.id),
+			this.#serverOps(api),
+		]);
+		try {
+			return (await this.#take(api, team, came)) ? "whole" : "changes";
+		} finally {
+			// What failed there is asked for again by the run, which says it.
+			await beside;
+		}
+	}
+
 	/** The user's teams and what they may do there, asked for now and then. */
 	async #refresh(
 		api: Api,
@@ -1156,7 +1377,7 @@ export class CloudSync {
 		const stored = (await this.#deps.kv.get(KEYS.members)) as
 			| TeamMembers
 			| undefined;
-		if (stored?.teamId === teamId && now - stored.at < freshMs) return false;
+		if (membersFresh(stored, teamId, now, freshMs)) return false;
 		let members: Member[] | undefined;
 		try {
 			members = await api.members(teamId);
@@ -1182,14 +1403,8 @@ export class CloudSync {
 		if (now) this.#gateForced = true;
 		const at = this.#now().getTime();
 		const stored = (await this.#deps.kv.get(KEYS.ops)) as ServerOps | undefined;
-		// A time ahead of the clock (the clock was set back) is no fresh read;
-		// nor is a record without the case's fields (a build before DEC-089).
-		const fresh =
-			stored !== undefined &&
-			stored.at <= at &&
-			at - stored.at < ACCOUNT_FRESH_MS &&
-			stored.caseFields !== undefined;
-		if (fresh && !now) return serverTakes(stored, "mark.attention");
+		if (opsFresh(stored, at) && !now)
+			return serverTakes(stored, "mark.attention");
 		let next: ServerOps;
 		try {
 			// One read for both gates: the flag's and the hand-back's.
@@ -1377,7 +1592,6 @@ export class CloudSync {
 	 */
 	async #reread(api: Api, team: Team): Promise<void> {
 		const now = this.#now().getTime();
-		const changed: string[] = [];
 		for (const book of (await this.#books.all()).values()) {
 			const mark = book.reread;
 			if (
@@ -1418,38 +1632,17 @@ export class CloudSync {
 			)
 				continue;
 			try {
-				// A book taken up again: what was deleted here while it did not
-				// sync is forgotten, so that what the team still has of it
-				// comes back with this read instead of being deleted there.
-				const forgotten =
-					mark.why === "resumed"
-						? await this.#forgetDeletes(book)
-						: new Set<string>();
-				const applied = await this.#applyCase(
-					api,
-					team,
-					book.caseId,
-					{
-						case: row,
-						shots: shots ?? [],
-						marks: marks ?? [],
-						removedMarks: [],
-						removedShots: [],
-						// The whole thread, in the server's order (a server before
-						// DEC-046 has none to say).
-						...(comments === undefined ? {} : { comments }),
-					},
-					true,
-					false,
-				);
-				if (applied.changed) changed.push(book.caseId);
-				const back = (marks ?? []).filter((m) => forgotten.has(m.id)).length;
-				if (back > 0)
-					this.#notes.push({
-						caseId: book.caseId,
-						title: row.title,
-						text: `${back === 1 ? "1 mark" : `${back} marks`} deleted while not syncing ${back === 1 ? "is" : "are"} back: the team still has ${back === 1 ? "it" : "them"}.`,
-					});
+				const applied = await this.#applyWhole(api, team, book, {
+					case: row,
+					shots: shots ?? [],
+					marks: marks ?? [],
+					removedMarks: [],
+					removedShots: [],
+					// The whole thread, in the server's order (a server before
+					// DEC-046 has none to say).
+					...(comments === undefined ? {} : { comments }),
+				});
+				if (applied.changed) this.#deps.onChange?.([book.caseId]);
 				// Not deleted by anyone, and not here: said once, so a case
 				// that is back is no surprise.
 				if (mark.why === "missing" && applied.changed)
@@ -1460,12 +1653,6 @@ export class CloudSync {
 					});
 				if (applied.incomplete !== undefined) {
 					await this.#readLater(book.caseId, "failed", applied.incomplete);
-					continue;
-				}
-				const after = await this.#books.get(book.caseId);
-				if (after?.reread !== undefined) {
-					const { reread: _r, ...read } = after;
-					await this.#books.put(read);
 				}
 			} catch (error) {
 				if (error instanceof ApiFailure) throw error;
@@ -1476,7 +1663,52 @@ export class CloudSync {
 				);
 			}
 		}
-		if (changed.length > 0) this.#deps.onChange?.(changed);
+	}
+
+	/**
+	 * Bring a case that waits to be read whole (`reread`) up to all the
+	 * server has of it, from a read of that case or of the team's whole
+	 * state; it waits no more, unless an image did not come.
+	 *
+	 * Of a book taken up again (`resumed`), what was deleted here while it
+	 * did not sync is forgotten first, so that what the team still has of it
+	 * comes back with this read instead of being deleted there.
+	 */
+	async #applyWhole(
+		api: Api,
+		team: Team,
+		book: CaseBook,
+		incoming: Incoming & { case: WireCase },
+		pictures?: Pictures,
+	): Promise<{ changed: boolean; incomplete: string | undefined }> {
+		const forgotten =
+			book.reread?.why === "resumed"
+				? await this.#forgetDeletes(book)
+				: new Set<string>();
+		const applied = await this.#applyCase(
+			api,
+			team,
+			book.caseId,
+			incoming,
+			true,
+			false,
+			pictures,
+		);
+		const back = incoming.marks.filter((m) => forgotten.has(m.id)).length;
+		if (back > 0)
+			this.#notes.push({
+				caseId: book.caseId,
+				title: incoming.case.title,
+				text: `${back === 1 ? "1 mark" : `${back} marks`} deleted while not syncing ${back === 1 ? "is" : "are"} back: the team still has ${back === 1 ? "it" : "them"}.`,
+			});
+		if (applied.incomplete === undefined) {
+			const after = await this.#books.get(book.caseId);
+			if (after?.reread !== undefined) {
+				const { reread: _r, ...read } = after;
+				await this.#books.put(read);
+			}
+		}
+		return applied;
 	}
 
 	/**
@@ -2054,6 +2286,7 @@ export class CloudSync {
 
 	/** One request; a request the server takes none of is sent again piece by piece. */
 	async #post(api: Api, team: Team, batch: Op[]): Promise<OpResult[]> {
+		this.#fetchDue = true;
 		try {
 			const answer = await api.ops(team.id, batch);
 			const results = new Map(
@@ -2538,6 +2771,7 @@ export class CloudSync {
 		if (done.clean) return;
 		// Not the user's to delete for the team: it comes back from there.
 		await this.#deps.kv.set({ [KEYS.whole]: true });
+		this.#fetchDue = true;
 		this.#problems.push({
 			caseId: book.caseId,
 			...(book.title === undefined ? {} : { title: book.title }),
@@ -2657,14 +2891,25 @@ export class CloudSync {
 			);
 		// The team is done once none is left: not looked at again, also not
 		// after another team or a gate that said no for a while.
-		if (before.length <= HAND_OVER_READS)
-			await kv.set({
-				[KEYS.flagsRead]: [...(Array.isArray(done) ? done : []), team.id],
-			});
+		if (before.length <= HAND_OVER_READS) await this.#flagsReadFor(team);
+	}
+
+	/** No case of the team has to be read for its flags any more. */
+	async #flagsReadFor(team: Team): Promise<void> {
+		const kv = this.#deps.kv;
+		const stored = (await kv.get(KEYS.flagsRead)) as string[] | undefined;
+		const done = Array.isArray(stored) ? stored : [];
+		if (!done.includes(team.id))
+			await kv.set({ [KEYS.flagsRead]: [...done, team.id] });
 	}
 
 	/** Fetch what the team changed; whether it was the team's whole state. */
 	async #pull(api: Api, team: Team): Promise<boolean> {
+		return this.#take(api, team, await this.#changes(api, team));
+	}
+
+	/** Read what the team changed since the last time, all of it, and store nothing. */
+	async #changes(api: Api, team: Team): Promise<Came> {
 		const kv = this.#deps.kv;
 		const stored = (await kv.get(KEYS.cursor)) as number | undefined;
 		const again = (await kv.get(KEYS.whole)) === true;
@@ -2680,6 +2925,7 @@ export class CloudSync {
 		// was larger than one may be.
 		let limit: number | undefined;
 		for (let page = 0; page < 100_000; page++) {
+			if (this.#choices > 0) throw STOPPED;
 			let changes: Changes;
 			try {
 				changes = await api.changes(team.id, since, limit);
@@ -2734,17 +2980,40 @@ export class CloudSync {
 			since = changes.cursor;
 			if (!changes.more) break;
 		}
+		return {
+			cursor: since as number,
+			stored,
+			whole,
+			reset,
+			again,
+			cases,
+			shots,
+			marks,
+			comments,
+			removed,
+		};
+	}
+
+	/**
+	 * Take in what the team changed, one case after the other, each told as
+	 * it is stored (`onChange`), so the cases of a first read show one by one
+	 * and none stored by a run that stops midway goes untold. The cursor is
+	 * stored at the end: a run that stops takes everything again.
+	 */
+	async #take(api: Api, team: Team, came: Came): Promise<boolean> {
+		const kv = this.#deps.kv;
+		const { whole, reset, cases, shots, marks, comments, removed } = came;
 		if (
 			cases.size + shots.size + marks.size + comments.size + removed.size ===
 				0 &&
 			!whole
 		) {
-			if (since !== stored) await kv.set({ [KEYS.cursor]: since });
+			if (came.cursor !== came.stored)
+				await kv.set({ [KEYS.cursor]: came.cursor });
 			return false;
 		}
 
 		await this.#say(await this.#status("syncing"));
-		const changed = new Set<string>();
 		const books = await this.#books.all();
 		const groups = new Map<string, Incoming>();
 		const group = (caseId: string): Incoming => {
@@ -2786,7 +3055,7 @@ export class CloudSync {
 					await this.#deps.store.deleteCase(id, true);
 					await this.#books.remove(id);
 					books.delete(id);
-					changed.add(id);
+					this.#deps.onChange?.([id]);
 				}
 			} else if (r.type === "comment") {
 				// No case named (DEC-046): found by the comment's id, where a
@@ -2802,34 +3071,64 @@ export class CloudSync {
 				if (r.type === "shot") group(r.caseId).removedShots.push(id);
 			}
 		}
-		for (const [caseId, incoming] of groups) {
-			try {
-				const applied = await this.#applyCase(
-					api,
-					team,
-					caseId,
-					incoming,
-					whole,
-					reset,
-				);
-				if (applied.changed) changed.add(caseId);
-				if (applied.incomplete !== undefined)
-					await this.#readLater(caseId, "failed", applied.incomplete);
-			} catch (error) {
-				if (error instanceof ApiFailure) throw error;
-				// The cursor goes on, the case does not: it is marked to be read
-				// again by itself, and that stays said until it is stored.
-				if ((await this.#books.get(caseId)) === undefined)
-					await this.#books.put({
-						...emptyBook(caseId, "synced", team.id),
-						...(incoming.case?.title ? { title: incoming.case.title } : {}),
-					});
-				await this.#readLater(
-					caseId,
-					"failed",
-					`What the team changed could not be stored here: ${describe(error)}`,
-				);
+		const order = [...groups].sort(openAndNewestFirst);
+		const ahead = this.#fetchAhead(api, team, order, books);
+		const count = await this.#countLoading(whole, order.length);
+		try {
+			for (const [caseId, incoming] of order) {
+				if (this.#choices > 0) throw STOPPED;
+				try {
+					const pictures = await ahead.of(caseId);
+					// Taken up again after a time without syncing: this is the
+					// team's whole state, so also the case's, and settles it as a
+					// read of the case by itself would. Not on the word of a
+					// server that lost its history.
+					const book = await this.#books.get(caseId);
+					const row = incoming.case;
+					const applied =
+						whole &&
+						!reset &&
+						row !== undefined &&
+						book?.mode === "synced" &&
+						book.reread?.why === "resumed"
+							? await this.#applyWhole(
+									api,
+									team,
+									book,
+									{ ...incoming, case: row },
+									pictures,
+								)
+							: await this.#applyCase(
+									api,
+									team,
+									caseId,
+									incoming,
+									whole,
+									reset,
+									pictures,
+								);
+					if (applied.changed) this.#deps.onChange?.([caseId]);
+					if (applied.incomplete !== undefined)
+						await this.#readLater(caseId, "failed", applied.incomplete);
+				} catch (error) {
+					if (error instanceof ApiFailure) throw error;
+					// The cursor goes on, the case does not: it is marked to be
+					// read again by itself, and that stays said until it is stored.
+					if ((await this.#books.get(caseId)) === undefined)
+						await this.#books.put({
+							...emptyBook(caseId, "synced", team.id),
+							...(incoming.case?.title ? { title: incoming.case.title } : {}),
+						});
+					await this.#readLater(
+						caseId,
+						"failed",
+						`What the team changed could not be stored here: ${describe(error)}`,
+					);
+				}
+				await count();
 			}
+		} finally {
+			await ahead.end();
 		}
 		if (whole) {
 			// What the server does not name it does not have (any more).
@@ -2855,65 +3154,173 @@ export class CloudSync {
 				});
 			}
 		}
-		await kv.set({ [KEYS.cursor]: since });
-		if (again) await kv.remove(KEYS.whole);
-		if (changed.size > 0) this.#deps.onChange?.([...changed]);
+		await kv.set({ [KEYS.cursor]: came.cursor });
+		if (came.again) await kv.remove(KEYS.whole);
+		// Read whole once: what the run says from here on is no loading.
+		if (this.#said?.loading !== undefined) {
+			const { loading: _, ...said } = this.#said;
+			await this.#say(said);
+		}
 		return whole;
 	}
 
 	/**
-	 * Fetch images of the team, a few at a time. An image is taken only when
+	 * Says how many of the team's cases are here while they are read for the
+	 * first time (`CloudStatus.loading`), now and then; call it after each
+	 * case. Nothing at any other time.
+	 */
+	async #countLoading(
+		whole: boolean,
+		total: number,
+	): Promise<() => Promise<void>> {
+		const base = this.#said;
+		if (!whole || base?.loading === undefined) return async () => undefined;
+		let done = 0;
+		let saidAt = this.#now().getTime();
+		await this.#say({ ...base, loading: { done, total } });
+		return async () => {
+			done++;
+			const now = this.#now().getTime();
+			if (now - saidAt < COUNT_EVERY_MS && done < total) return;
+			saidAt = now;
+			await this.#say({ ...base, loading: { done, total } });
+		};
+	}
+
+	/**
+	 * The images of the cases to come, fetched while the ones before are
+	 * stored: `of` a case, when it is its turn, waits for its own. Only a
+	 * help: what a case lacks then is fetched by `#applyCase`. A failure of
+	 * the run's (no network) comes at the turn of the case it hit, so the
+	 * cases before it are stored. `end`: nothing more is fetched, and nothing
+	 * is under way any more when it answers.
+	 */
+	#fetchAhead(
+		api: Api,
+		team: Team,
+		order: readonly [string, Incoming][],
+		books: ReadonlyMap<string, CaseBook>,
+	) {
+		const over = { yes: false };
+		const under = new Map<string, Promise<Pictures>>();
+		let next = 0;
+		/** Images asked for whose case has not had its turn. */
+		let held = 0;
+		const sizes = new Map<string, number>();
+		const start = () => {
+			for (; next < order.length && held < FETCH_AHEAD; next++) {
+				const [caseId, incoming] = order[next] as [string, Incoming];
+				const book = books.get(caseId);
+				// A case that may not be taken at all (kept on this device, or
+				// asked about first): its images are fetched if it is.
+				const refs =
+					book !== undefined &&
+					(book.mode !== "synced" || book.shadow === undefined)
+						? []
+						: picturesWanted(incoming, book);
+				const pictures = noPictures();
+				const work = this.#fetch(api, team, refs, pictures, over).then(
+					() => pictures,
+				);
+				// Its case's turn gets the failure, if that comes.
+				work.catch(() => undefined);
+				under.set(caseId, work);
+				sizes.set(caseId, refs.length);
+				held += refs.length;
+			}
+		};
+		start();
+		return {
+			of: async (caseId: string): Promise<Pictures> => {
+				const pictures = await under.get(caseId);
+				under.delete(caseId);
+				held -= sizes.get(caseId) ?? 0;
+				start();
+				return pictures ?? noPictures();
+			},
+			end: async (): Promise<void> => {
+				over.yes = true;
+				await Promise.allSettled(under.values());
+			},
+		};
+	}
+
+	/** One image's fetch, once fewer than `FETCHES` are under way, first come first served. */
+	async #inTurn<T>(work: () => Promise<T>): Promise<T> {
+		if (this.#fetching >= FETCHES)
+			await new Promise<void>((go) => this.#waitingFetches.push(go));
+		else this.#fetching++;
+		try {
+			return await work();
+		} finally {
+			// The place goes to the next in line, or is free.
+			const next = this.#waitingFetches.shift();
+			if (next === undefined) this.#fetching--;
+			else next();
+		}
+	}
+
+	/**
+	 * Fetch images of the team into `into`, a few at a time over all the
+	 * cases of the run (`#inTurn`). An image is taken only when
 	 * it is the one asked for: its SHA-256 is the name it was asked by, it is
 	 * a WebP, and it is no larger than the API holds. Anything else (also an
 	 * image the server does not have) is not stored; its SHA-256 is in the
 	 * answer, for the caller to leave out what needs it and to say so.
+	 * `over`: once it says so, nothing more is asked for.
 	 */
 	async #fetch(
 		api: Api,
 		team: Team,
 		refs: readonly ImageRef[],
-		into: Map<string, StoredImage>,
+		into: Pictures,
+		over: { readonly yes: boolean } = { yes: false },
 	): Promise<Set<string>> {
-		const refused = new Set<string>();
-		const todo = refs.filter((r) => !into.has(r.sha256));
-		let next = 0;
-		const work = async () => {
-			for (let ref = todo[next++]; ref !== undefined; ref = todo[next++]) {
-				if (into.has(ref.sha256) || refused.has(ref.sha256)) continue;
-				let blob: Blob;
-				try {
-					blob = await api.getBlob(team.id, ref.sha256);
-				} catch (error) {
-					// Not there, or larger than an image may be: this image's
-					// matter. Anything else is the run's (no network, no access).
-					if (
-						error instanceof ApiFailure &&
-						(error.code === TOO_LARGE ||
-							(error.kind === "refused" && error.status === 404))
-					) {
-						refused.add(ref.sha256);
-						continue;
-					}
-					throw error;
-				}
+		const { got, refused } = into;
+		const todo = new Map(
+			refs
+				.filter((r) => !got.has(r.sha256) && !refused.has(r.sha256))
+				.map((r) => [r.sha256, r]),
+		);
+		/** One failed for the run: the others waiting their turn are not asked for. */
+		let failed = false;
+		const one = async (ref: ImageRef) => {
+			if (over.yes || failed) return;
+			let blob: Blob;
+			try {
+				blob = await api.getBlob(team.id, ref.sha256);
+			} catch (error) {
+				// Not there, or larger than an image may be: this image's
+				// matter. Anything else is the run's (no network, no access).
 				if (
-					blob.size > MAX_IMAGE_BYTES ||
-					blob.type !== "image/webp" ||
-					(await this.#hash(blob)) !== ref.sha256
+					error instanceof ApiFailure &&
+					(error.code === TOO_LARGE ||
+						(error.kind === "refused" && error.status === 404))
 				) {
 					refused.add(ref.sha256);
-					continue;
+					return;
 				}
-				into.set(ref.sha256, {
-					blob,
-					width: ref.width,
-					height: ref.height,
-				});
-				this.#have.add(ref.sha256);
+				failed = true;
+				throw error;
 			}
+			if (
+				blob.size > MAX_IMAGE_BYTES ||
+				blob.type !== "image/webp" ||
+				(await this.#hash(blob)) !== ref.sha256
+			) {
+				refused.add(ref.sha256);
+				return;
+			}
+			got.set(ref.sha256, { blob, width: ref.width, height: ref.height });
+			this.#have.add(ref.sha256);
 		};
-		await Promise.all(Array.from({ length: FETCHES }, work));
-		return refused;
+		// All of them are over before this is: none adds to `#have` after a
+		// team was chosen anew.
+		const ends = await Promise.allSettled(
+			[...todo.values()].map((ref) => this.#inTurn(() => one(ref))),
+		);
+		for (const end of ends) if (end.status === "rejected") throw end.reason;
+		return new Set(refs.map((r) => r.sha256).filter((sha) => refused.has(sha)));
 	}
 
 	/** Bring one case here up to what came; whether the case here changed. */
@@ -2924,6 +3331,8 @@ export class CloudSync {
 		came: Incoming,
 		whole: boolean,
 		lost: boolean,
+		/** What of its images was fetched already (`#fetchAhead`). */
+		pictures: Pictures = noPictures(),
 	): Promise<{ changed: boolean; incomplete: string | undefined }> {
 		let incoming = came;
 		const store = this.#deps.store;
@@ -2970,7 +3379,7 @@ export class CloudSync {
 				return { changed: false, incomplete: undefined };
 			}
 		}
-		const fetched = new Map<string, StoredImage>();
+		const fetched = pictures.got;
 		const crops = new Map<string, StoredImage>();
 		const options = {
 			teamId: team.id,
@@ -2982,26 +3391,11 @@ export class CloudSync {
 		// The images of what is new, before the store is touched.
 		const knownShots = new Set(Object.values(given?.shots ?? {}));
 		const knownMarks = new Set(Object.values(given?.marks ?? {}));
-		/** Images added to marks that are not here yet (DEC-058): not in the shadow. */
-		const newImages = (m: WireMark) => {
-			const had = new Set(
-				(given?.shadow?.marks[m.id]?.content.images ?? []).map((x) => x.id),
-			);
-			return (m.images ?? []).filter((x) => !had.has(x.id));
-		};
 		const refused = await this.#fetch(
 			api,
 			team,
-			[
-				...incoming.shots
-					.filter((s) => !knownShots.has(s.id))
-					.map((s) => s.image),
-				...incoming.marks
-					.filter((m) => !knownMarks.has(m.id))
-					.map((m) => m.crop),
-				...incoming.marks.flatMap((m) => newImages(m).map((x) => x.image)),
-			],
-			fetched,
+			picturesWanted(incoming, given),
+			pictures,
 		);
 		// A new mark or screenshot whose image was not the image named is
 		// left out (with the marks on such a screenshot), and that is said;
@@ -3082,7 +3476,7 @@ export class CloudSync {
 				} catch (error) {
 					if (!(error instanceof NeedsImage) || i > 2000) throw error;
 					if (error.remote !== undefined) {
-						const no = await this.#fetch(api, team, [error.remote], fetched);
+						const no = await this.#fetch(api, team, [error.remote], pictures);
 						if (no.size > 0)
 							throw new Error(
 								"an image the server sent is not the image named",

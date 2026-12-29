@@ -177,6 +177,13 @@ const sync = new Sync({
 		typeof SITEGLOSS_TEST_BUILD !== "undefined" && SITEGLOSS_TEST_BUILD
 			? 200
 			: 2000,
+	// The same for a folder, where a whole case is zipped anew each time
+	// (DEC-096); longer, as nobody sees it wait.
+	folderQuietMs:
+		typeof SITEGLOSS_TEST_BUILD !== "undefined" && SITEGLOSS_TEST_BUILD
+			? 200
+			: 5000,
+	folderMostMs: 60_000,
 	// The define itself, so other builds drop the test's folder.
 	...(typeof SITEGLOSS_TEST_BUILD !== "undefined" && SITEGLOSS_TEST_BUILD
 		? { folder: testFolder }
@@ -326,7 +333,7 @@ function capture(tabId: number, windowId: number): Promise<string> {
 
 /** Tell the panels, and the folder sync of a case that changed. */
 async function tell(message: Broadcast): Promise<void> {
-	if (message.type === "cases:changed") void sync.request();
+	if (message.type === "cases:changed") void sync.changed();
 	try {
 		await chrome.runtime.sendMessage(message);
 	} catch {
@@ -576,8 +583,10 @@ chrome.runtime.onMessage.addListener(
 			(request?.type === "cases:changed" || request?.type === "sync:run") &&
 			fromExtensionPage(sender)
 		) {
-			void sync.request(request.type === "sync:run" && request.force === true);
-			if (request.type === "cases:changed") cloud.request();
+			if (request.type === "cases:changed") {
+				void sync.changed();
+				cloud.request();
+			} else void sync.request(request.force === true);
 			return false;
 		}
 		// The account and the team sync: asked by a page of the extension
@@ -608,7 +617,7 @@ const ready = Connection.start({
 	capture,
 	handed: (tabId, caseId, adding) => tabCases.record(tabId, caseId, adding),
 	changed: () => {
-		void sync.request();
+		void sync.changed();
 		cloud.request();
 	},
 	// Whose comments are this app's own, and what deleting a case means,
@@ -677,6 +686,9 @@ chrome.runtime.onConnect.addListener((port) => {
 	port.onMessage.addListener(keep);
 	port.onDisconnect.addListener(() => {
 		gone = true;
+		// Chrome takes the folder's permission back once no page of the
+		// extension is open: what waits for a quiet moment does not wait.
+		sync.hurry();
 	});
 	void ready.then(
 		(c) => {
