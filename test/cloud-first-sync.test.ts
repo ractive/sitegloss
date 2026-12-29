@@ -161,6 +161,24 @@ describe("a team taken up again", () => {
 			expect(book(tess, id)?.reread).toBeUndefined();
 	});
 
+	test("what is sent after the first read is no loading any more", async () => {
+		await team("c_1", "c_2");
+		await tess.engine.signOut();
+		for (const id of ["c_1", "c_2"])
+			await change(tess, id, (c, now) => withComment(c, "m1", "Offline", now));
+		const said: [CloudStatus["state"] | undefined, unknown][] = [];
+		const ops = tess.api.ops.bind(tess.api);
+		tess.api.ops = async (...given) => {
+			said.push([status(tess)?.state, status(tess)?.loading]);
+			return ops(...given);
+		};
+		await signIn(tess);
+		expect(said).toEqual([
+			["syncing", undefined],
+			["syncing", undefined],
+		]);
+	});
+
 	test("a mark deleted while not syncing is never deleted for the team, also when the read stops before its case, in a worker that starts anew", async () => {
 		await team("c_1", "c_2", "c_3");
 		for (const id of ["c_2", "c_3"]) await addMark(tess, id, "Second");

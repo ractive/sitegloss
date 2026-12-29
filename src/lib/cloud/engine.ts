@@ -3156,6 +3156,11 @@ export class CloudSync {
 		}
 		await kv.set({ [KEYS.cursor]: came.cursor });
 		if (came.again) await kv.remove(KEYS.whole);
+		// Read whole once: what the run says from here on is no loading.
+		if (this.#said?.loading !== undefined) {
+			const { loading: _, ...said } = this.#said;
+			await this.#say(said);
+		}
 		return whole;
 	}
 
