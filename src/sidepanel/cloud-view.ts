@@ -526,9 +526,9 @@ export function renderCloudSection(
 			: cloud.account.expired
 				? "signed-out"
 				: (cloud.status?.state ?? "off");
-	// The chooser is drawn anew when a server was chosen in it: the keyboard
-	// stays where it was.
-	const choosing = document.activeElement?.id === "cloud-server-choice";
+	// A chooser is drawn anew when a server or a team was chosen in it: the
+	// keyboard stays where it was.
+	const focused = document.activeElement?.id ?? "";
 	box.replaceChildren(
 		...(cloud.account === undefined ? signedOut(cloud) : signedIn(cloud)),
 		...(cloud.problem === undefined
@@ -541,7 +541,8 @@ export function renderCloudSection(
 					),
 				]),
 	);
-	if (choosing) document.getElementById("cloud-server-choice")?.focus();
+	if (focused === "cloud-server-choice" || focused === "cloud-team")
+		document.getElementById(focused)?.focus();
 }
 
 /** What the banner asks or says; none: no banner. */

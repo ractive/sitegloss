@@ -7907,9 +7907,12 @@ describe("the hand-over in the panel (DEC-071)", () => {
 		};
 		render(state, noActions);
 		expect(el("cloud-status").textContent).toStartWith("Last synced");
+		el("cloud-team").focus();
 		state.cloud.choosing = "t_2";
 		render(state, noActions);
 		expect(el("cloud-status").textContent).toBe("Switching to “Shop”…");
+		// The arrow keys go on in it.
+		expect(window.document.activeElement).toBe(el("cloud-team") as never);
 		expect(el("cases-loading").hidden).toBe(false);
 		// The first choice among several teams, too.
 		if (state.cloud.account) state.cloud.account.teamId = undefined;
