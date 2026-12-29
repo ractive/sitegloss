@@ -6133,8 +6133,10 @@ whole list twice.
 - **The panel's list** (`src/sidepanel/case-list.ts`) is read whole once, before the page in
   front is asked anything, then only the cases said to have changed, one reading per 100 ms
   of changes (over 50 of them: the whole list). It is not drawn while Home is hidden, and as
-  it is then when Home shows again. A tab switch reads nothing. The question to the page in
-  front has 2 s; a page that answers later is taken over then. A change to the case on the
+  it is then when Home shows again. A tab switch reads nothing. Home waits
+  2 s for the page in front and shows the tab without its answer then; a page that answers
+  later is taken over then. Everything that would load, draw or clear on a page waits for its
+  answer, however long: silence is not "nothing here", it may hold a mark not saved yet. A change to the case on the
   page in front is drawn there at once, not with the list's reading; and a toolbar that ends
   takes off what it drew also where the loaded case had not taken it over yet.
 - **A folder waits, too** (it was written at once, DEC-025): 5 s without a change, at most a

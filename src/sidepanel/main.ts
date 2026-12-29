@@ -464,8 +464,10 @@ async function loadIfNotShown(
 	tries = 0,
 ): Promise<void> {
 	if (p === undefined || pendingShow !== p) return;
-	const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+	// However long it takes: what a silent page holds is not known, and nothing
+	// loads under it. The tab only then: it may have gone on meanwhile.
 	const page = await overlayState(tabId);
+	const tab = await chrome.tabs.get(tabId).catch(() => undefined);
 	if (pendingShow !== p) return;
 	const step = afterSoftRoute({
 		tabUrl: tab?.url,
@@ -923,8 +925,12 @@ async function handCase(
 	if (!answer.ok) throw new Error(answer.error);
 }
 
-/** The overlay's state on the tab, however long it takes; `undefined` where it is not injected. */
-async function askOverlay(tabId: number): Promise<OverlayState | undefined> {
+/**
+ * The overlay's state on the tab; `undefined` where it is not injected. It
+ * waits for as long as the page takes (in an `alert()`, paused in DevTools,
+ * frozen): silence never counts as a page that holds nothing of Sitegloss's.
+ */
+async function overlayState(tabId: number): Promise<OverlayState | undefined> {
 	try {
 		return await askTab(tabId, { type: "overlay:state" });
 	} catch {
@@ -932,18 +938,8 @@ async function askOverlay(tabId: number): Promise<OverlayState | undefined> {
 	}
 }
 
-/** A page that has not answered (yet): in an `alert()`, paused in DevTools, frozen. */
+/** A page that has not answered yet. */
 const SILENT = "silent";
-
-/** What the page answered, or `SILENT` after `ASK_TAB_MS`. */
-const inTime = <T>(answer: Promise<T>): Promise<T | typeof SILENT> =>
-	Promise.race([answer, sleep(ASK_TAB_MS).then((): typeof SILENT => SILENT)]);
-
-/** `askOverlay`, with a page that does not answer in time taken for one without it. */
-async function overlayState(tabId: number): Promise<OverlayState | undefined> {
-	const answer = await inTime(askOverlay(tabId));
-	return answer === SILENT ? undefined : answer;
-}
 
 /** Firefox's "Access local files on your computer" for Sitegloss. */
 const firefoxFileAccess = () =>
@@ -954,8 +950,12 @@ async function refreshTab(): Promise<void> {
 	refreshing++;
 	try {
 		const tab = await activeTab();
-		const asked = tab?.id === undefined ? undefined : askOverlay(tab.id);
-		const overlay = asked === undefined ? undefined : await inTime(asked);
+		const asked = tab?.id === undefined ? undefined : overlayState(tab.id);
+		// Home shows the tab without waiting for a page that is silent.
+		const overlay = await Promise.race([
+			asked,
+			sleep(ASK_TAB_MS).then((): typeof SILENT => SILENT),
+		]);
 		const size = tab === undefined ? undefined : await tabSize(tab);
 		const files = FIREFOX ? await firefoxFileAccess() : undefined;
 		// Firefox tells a file's address, which Chrome hides, also where
