@@ -6148,3 +6148,16 @@ whole list twice.
   finds the case newer than its file. Downloads keeps its 2 s.
 - Tests: `test/cloud-first-sync.test.ts`, `test/case-list.test.ts`, `test/sync.test.ts`,
   `test/view.test.ts`, `test/cloud-worker.test.ts`.
+
+## DEC-097: Known holes in packages are looked for every day, in the whole lockfile (30 December 2026)
+
+Dependabot alerts read `package.json` and not `bun.lock`, so they know the packages named
+there and none that those bring along.
+
+- **`audit.yml` runs `bun audit` every day.** It turns red, and GitHub sends its notice as for
+  a failed nightly run (DEC-053), only for a hole in what the extension ships. Holes in
+  development tools are listed in the run's log.
+- **It does not run on pull requests or releases:** a hole published today must not stop a
+  change that has nothing to do with it.
+- `bun audit fix` moved `cross-spawn` and `ws`, both brought along by development tools only;
+  nothing in the shipped extension was affected.

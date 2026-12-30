@@ -1,0 +1,40 @@
+name: Known holes in packages
+
+# Every day, `bun audit` over all of bun.lock (DEC-097). GitHub's Dependabot
+# alerts read only package.json, so they miss every package that another
+# package brings along.
+#
+# Red only for a hole in what the extension ships (`--production`). Holes in
+# development tools are listed in the log. Not run on pull requests: a hole
+# published today must not stop a change that has nothing to do with it.
+#
+# GitHub mails a failed scheduled run to the account that last changed the
+# schedule below. `bun audit fix` moves what the version ranges allow.
+
+on:
+  schedule:
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      # No install: bun audit reads bun.lock.
+      - name: Everything, development tools included (only listed)
+        run: bun audit || true
+      # Also red when npm's registry does not answer.
+      - name: What the extension ships
+        run: bun audit --production
