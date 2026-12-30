@@ -9,7 +9,8 @@ name: Known holes in packages
 # published today must not stop a change that has nothing to do with it.
 #
 # GitHub mails a failed scheduled run to the account that last changed the
-# schedule below. `bun audit fix` moves what the version ranges allow.
+# schedule below. `bun audit fix` moves what the version ranges allow; for a
+# package pinned in package.json it changes the pin as well.
 
 on:
   schedule:
